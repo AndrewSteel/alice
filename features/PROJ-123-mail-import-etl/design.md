@@ -162,3 +162,5 @@ Deploy-Schritte für den Menschen:
 - AK-57 ✅ Settings-Tab zeigt Status, letzte Synchronisierung und Anzahl importierter Mails. Stand bei der Abnahme (Erstimport lief noch): 3.925 Mails importiert, 0 Fehler, `extract` 3.920 `done`, `classify` 589 `done` / 3.335 `pending` (Hintergrundlast), `database` durchgehend `skipped`. Chat und Sprache währenddessen ohne spürbare Verzögerung.
 
 **Offen:** Ende des Erstimports und ersten Nachtlauf des Mail-Imports (`last_nightly` beim Deploy noch leer) sowie die Abgleich-Ebenen 5/6 im nächsten Vollständigkeitsabgleich ansehen.
+
+**Nachkontrolle 2026-11-29 (beim Deploy von PROJ-124):** Erstimport abgeschlossen (7.598 Mails, Postfach `active`, kein Fehler). Nachtlauf des Mail-Imports läuft (zuletzt 2026-11-29 01:30, `done`, 1 Fundort entfernt / 1 Mail `deleted`, nicht blockiert). Vollständigkeitsabgleich: Ebenen 5 „IMAP ↔ Register“ und 6 „Register ↔ Mail-Archiv“ in den Nachtläufen vom 2026-11-28/29 und im Abgleich auf Abruf ohne Lücken. Damit ist der offene Punkt erledigt.
