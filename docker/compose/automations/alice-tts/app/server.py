@@ -14,7 +14,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import Any
+from dataclasses import dataclass
+from typing import Any, Optional
 
 import numpy as np
 from wyoming.audio import AudioChunk, AudioStart, AudioStop
@@ -39,9 +40,18 @@ def to_pcm16(chunk: Any) -> bytes:
     return (samples * 32767.0).astype("<i2").tobytes()
 
 
-def build_info(registry: VoiceRegistry) -> Info:
+@dataclass
+class RegistryHolder:
+    """The loaded voices, or None while loading / after a failed load."""
+
+    registry: Optional[VoiceRegistry] = None
+    error: Optional[str] = None
+
+
+def build_info(registry: Optional[VoiceRegistry]) -> Info:
+    """`installed` is False until the voices are loaded."""
     attribution = Attribution(name="Gradium", url="https://github.com/gradium-ai/xn-ptts")
-    voices = [
+    voices = [] if registry is None else [
         TtsVoice(
             name=f"{code}:{label}",
             attribution=attribution,
@@ -57,7 +67,7 @@ def build_info(registry: VoiceRegistry) -> Info:
             TtsProgram(
                 name="phonon",
                 attribution=attribution,
-                installed=True,
+                installed=registry is not None,
                 description="Phonon text to speech (alice-tts)",
                 version=None,
                 voices=voices,
@@ -67,19 +77,25 @@ def build_info(registry: VoiceRegistry) -> Info:
 
 
 class TtsHandler(AsyncEventHandler):
-    def __init__(self, registry: VoiceRegistry, *args: Any, **kwargs: Any) -> None:
+    def __init__(self, holder: RegistryHolder, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
-        self._registry = registry
+        self._holder = holder
 
     async def handle_event(self, event: Event) -> bool:
         if Describe.is_type(event.type):
-            await self.write_event(build_info(self._registry).event())
+            await self.write_event(build_info(self._holder.registry).event())
             return True
         if Synthesize.is_type(event.type):
             synth = Synthesize.from_event(event)
             language = synth.voice.language if synth.voice else None
+            registry = self._holder.registry
+            if registry is None:
+                reason = self._holder.error or "voices are still loading"
+                logger.error("Synthesis rejected — TTS not ready: %s", reason)
+                await self.write_event(Error(text=f"TTS not ready: {reason}").event())
+                return False
             try:
-                await self._synthesize(synth.text, language)
+                await self._synthesize(registry, synth.text, language)
             except (ConnectionError, BrokenPipeError):
                 logger.info("Client closed the connection during synthesis")
                 return False
@@ -93,8 +109,8 @@ class TtsHandler(AsyncEventHandler):
             return True
         return True
 
-    async def _synthesize(self, text: str, language: str | None) -> None:
-        voice = self._registry.select(language)
+    async def _synthesize(self, registry: VoiceRegistry, text: str, language: str | None) -> None:
+        voice = registry.select(language)
         rate = voice.engine.sample_rate
         await self.write_event(
             AudioStart(rate=rate, width=SAMPLE_WIDTH, channels=CHANNELS).event()

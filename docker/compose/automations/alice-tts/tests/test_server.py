@@ -145,3 +145,17 @@ async def test_describe_lists_voices(tts_server):
     info = Info.from_event(event)
     assert info.tts[0].installed
     assert sorted(v.name for v in info.tts[0].voices) == ["de:Lena", "en:Zoey"]
+
+
+async def test_not_ready_answers_error_and_describe_not_installed(tts_server, holder):
+    """EC-1: while the voices are not loaded, Synthesize gets an Error (gateway → AK-11)."""
+    host, port, _ = tts_server
+    holder.registry = None
+    holder.error = "German voice could not be loaded: Authentication required"
+    events = await _synthesize(host, port, "Hallo.", "de")
+    assert len(events) == 1 and Error.is_type(events[0].type)
+    assert "Authentication required" in Error.from_event(events[0]).text
+    async with AsyncClient.from_uri(f"tcp://{host}:{port}") as client:
+        await client.write_event(Describe().event())
+        info = Info.from_event(await asyncio.wait_for(client.read_event(), timeout=5))
+    assert info.tts and not info.tts[0].installed

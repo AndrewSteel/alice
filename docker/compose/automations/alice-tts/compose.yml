@@ -15,12 +15,13 @@ services:
       # Phonon model + voice cache (downloaded once with HF_TOKEN)
       - /srv/hot/phonon:/data
     healthcheck:
-      # Healthy once the models are loaded and the Wyoming server answers.
+      # Healthy when the Wyoming server answers; voice loading state is in the
+      # log (python -m app.healthcheck --ready checks that the voices are loaded).
       test: ["CMD", "python", "-m", "app.healthcheck"]
       interval: 20s
       timeout: 5s
       retries: 5
-      start_period: 300s
+      start_period: 30s
     restart: unless-stopped
     networks:
       # automation = reached by alice-speech-gateway (tcp://alice-tts:10200)

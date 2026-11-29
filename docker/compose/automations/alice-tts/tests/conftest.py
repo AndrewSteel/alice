@@ -99,15 +99,22 @@ def registry() -> VoiceRegistry:
 
 
 @pytest.fixture
-async def tts_server(registry):
+def holder(registry):
+    from app.server import RegistryHolder
+
+    return RegistryHolder(registry=registry)
+
+
+@pytest.fixture
+async def tts_server(holder):
     """Run the Wyoming handler on an ephemeral port; yields (host, port, registry)."""
     from app.server import TtsHandler
 
     async def on_connect(reader, writer):
-        await TtsHandler(registry, reader, writer).run()
+        await TtsHandler(holder, reader, writer).run()
 
     server = await asyncio.start_server(on_connect, "127.0.0.1", 0)
     port = server.sockets[0].getsockname()[1]
-    yield "127.0.0.1", port, registry
+    yield "127.0.0.1", port, holder.registry
     server.close()
     await server.wait_closed()
