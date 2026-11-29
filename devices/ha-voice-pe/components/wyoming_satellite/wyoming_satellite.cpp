@@ -123,7 +123,7 @@ void WyomingSatellite::start() {
   }
   this->rx_buffer_.clear();
   // Pre-reserve before mic callbacks fragment the heap.
-  // Must exceed the largest single Wyoming event: header (~150 B) + piper audio payload
+  // Must exceed the largest single Wyoming event: header (~150 B) + TTS audio payload
   // (up to ~8 KB per chunk) = ~8.3 KB. Use 16 KB for 2× headroom.
   this->rx_buffer_.reserve(16384);
   // Bypass on-device VAD: start utterance immediately so the gateway receives

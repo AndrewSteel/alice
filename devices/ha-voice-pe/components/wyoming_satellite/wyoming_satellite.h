@@ -38,7 +38,7 @@ namespace wyoming_satellite {
 static const uint32_t MIC_SAMPLE_RATE = 16000;
 // Speaker: i2s_audio_speaker is configured at 48 kHz so audio can be driven
 // directly without the speaker_mixer chain's ~6 s startup delay.
-// The gateway resamples Piper (22050 Hz) to 48 kHz before sending.
+// The gateway resamples the TTS output (alice-tts / Phonon, 24 kHz) to 48 kHz before sending.
 static const uint32_t SAMPLE_RATE = 48000;  // used only for speaker AudioStreamInfo
 static const uint8_t SAMPLE_WIDTH = 2;
 static const uint8_t CHANNELS = 1;

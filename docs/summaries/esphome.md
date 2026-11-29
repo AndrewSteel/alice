@@ -285,7 +285,7 @@ end_utterance_() → audio-stop, mic_->stop()
 State=AWAIT_RESPONSE
         │
         │  Gateway: STT (Whisper) → "Licht im Büro an"
-        │           AI → HA-Aktion → TTS (Piper, 48 kHz)
+        │           AI → HA-Aktion → TTS (Phonon via alice-tts, auf 48 kHz umgerechnet)
         ▼
 audio-start empfangen → speaker 48 kHz start
 audio-chunk(s) empfangen → speaker_->play()

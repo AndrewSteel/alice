@@ -13,7 +13,7 @@ A local-first, speech-first personal assistant that unifies smart home control, 
 | Phase 1.2 | ✅ Deployed | HA-first intent routing with semantic matching                             |
 | Phase 1.5 | ✅ Deployed | JWT authentication, login screen, services sidebar                         |
 | Phase 1.6 | ✅ Deployed | DMS pipeline v2, user management, streaming infrastructure, RS256 auth     |
-| Phase 2.1 | ✅ Deployed | Speech gateway: Whisper STT + Piper TTS, WebApp voice, TTS latency tuning  |
+| Phase 2.1 | ✅ Deployed | Speech gateway: Whisper STT + TTS (Piper, since PROJ-144 Phonon), WebApp voice, TTS latency tuning |
 | Phase 2.2 | ✅ Deployed | HA Voice Integration, Speaker-ID, ESPHome feedback, chat storage & archive |
 | Phase 2.3 | ✅ Deployed | Mail IMAP integration, Vision-Chat Flip-Cards, DMS thumbnail generation    |
 | Phase 3   | ⏸ Paused   | DMS quality & coverage (classification/language fixes, completeness dashboard), Timer/Calendar/Tasks/Contacts/Websearch agents, HA variable intents & area context — temporarily closed 2026-11-01 for ETL replanning |
@@ -26,7 +26,7 @@ A local-first, speech-first personal assistant that unifies smart home control, 
 ```text
 CLIENT (React PWA + HA Voice Devices + ESPHome Wyoming Satellites)
     ↓
-SPEECH GATEWAY (alice-speech-gateway — Python: Whisper large-v3 STT, Piper TTS,
+SPEECH GATEWAY (alice-speech-gateway — Python: Whisper large-v3 STT, TTS via alice-tts (Phonon),
     Wyoming protocol (port 10300) + WebSocket (port 10301), Speaker-ID via embeddings)
     ↓
 CHAT SERVICE (alice-chat-stream — Python/FastAPI, SSE streaming)
@@ -74,7 +74,6 @@ DATA (Weaviate, PostgreSQL alice schema, Redis, NAS documents)
 | llama-3090 (llama.cpp router) | RTX 3090 | ~19.5 GB | Qwen3.8-27B Q4_K_M + F16 mmproj (chat/vision, id `qwen3.8-27b`, ctx 32768, parallel 1) OR Mistral-Small-3.2-24B Q4_K_M ~14 GB (DMS, id `mistral-small-3.2-24b`) — one model resident at a time |
 | weaviate-transformers         | RTX 3090 | ~0.8 GB | text2vec embeddings (MiniLM-L12-v2); CUDA allocator capped (`PYTORCH_CUDA_ALLOC_CONF`) — was ~3.3 GB |
 | weaviate-multi2vec            | RTX 3090 | ~1.4 GB | CLIP image+text embeddings (kept on GPU)|
-| alice-speech-gateway          | RTX 3090 | shared  | Piper TTS                              |
 | wyoming-whisper               | TITAN X  | shared  | Whisper large-v3 STT                   |
 | ollama-titan                  | TITAN X  | shared  | Ollama for Jupyter / GPU experiments (not in the Alice request path) |
 
@@ -99,7 +98,7 @@ slot) and the allocator cap on `weaviate-transformers` are what make it fit;
 | ----------------------- | ------------------------------------------------------------------------------------------- |
 | `alice-chat-stream`     | Primary chat endpoint: FastAPI/SSE streaming, JWT RS256 verification, vision_results events |
 | `alice-auth`            | JWT issuance (RS256), bcrypt password verification, OTP email                               |
-| `alice-speech-gateway`  | Wyoming + WebSocket speech bridge: Whisper STT, Piper TTS, Speaker-ID embedding             |
+| `alice-speech-gateway`  | Wyoming + WebSocket speech bridge: Whisper STT, TTS via alice-tts, Speaker-ID embedding     |
 | `alice-ha-sync`         | HA entity sync: conversation-filter, area registry, value placeholder expansion             |
 | `alice-mail-reader`     | IMAP reader: fetches mail metadata → Weaviate; exposes search API for n8n tools             |
 | `alice-dms-thumbnailer` | DMS thumbnail generation: PDF/Office/image → 400×400 JPEG; serves GET /thumbnail/{uuid}     |
@@ -109,7 +108,7 @@ slot) and the allocator cap on `weaviate-transformers` are what make it fit;
 | `alice-dms-txt`         | DMS extractor: plain text passthrough                                                       |
 | `n8n`                   | Workflow engine: HA + DMS + mail tools, DMS pipeline, auth/session webhooks                 |
 | `wyoming-whisper`       | Whisper large-v3 STT (Wyoming protocol, port 10300)                                         |
-| `wyoming-piper`         | Piper TTS (Wyoming protocol, port 10200)                                                    |
+| `alice-tts`             | Phonon 40m Multilingual TTS on the CPU (Wyoming protocol, port 10200); voice per language   |
 | `llama-3090`            | llama.cpp router (RTX 3090) — the single inference endpoint for chat, DMS and vision; dynamically loads Qwen3.8-27B (id `qwen3.8-27b`) / Mistral-Small-3.2-24B (id `mistral-small-3.2-24b`), one resident, no idle-unload; `alice-llm-model-warmup` reloads qwen at 07:00. External: `llama3090.happy-mining.de` (old `ollama3090…` → 301). |
 | `alice-llm-gateway`     | Priority gateway in front of `llama-3090` (PROJ-111): the only route to the GPU; hands the single slot to interactive callers (chat, OpenWebUI, external vhost) before background ones (n8n, extractor). Per-caller keys, Prometheus job `llm-gateway` |
 | `ollama-titan`          | Ollama on the TITAN X — Jupyter / GPU experiments only, not in the Alice request path       |
@@ -219,7 +218,7 @@ ESPHome satellite / HA Voice device
     → Whisper large-v3 STT (German, TITAN X)
     → alice-chat-stream (HTTP POST)
     → LLM response
-    → Piper TTS (de_DE-thorsten-high)
+    → alice-tts: Phonon 40m Multilingual TTS (CPU), voice by the user's language
     → Wyoming audio back to device
 
 Browser push-to-talk
@@ -265,7 +264,7 @@ Speaker recognition identifies the active user from voice embeddings stored in P
 ```text
 alice/
 ├── docker/compose/          # Docker Compose files per service category
-│   ├── ai/                  # llama-3090 (llama.cpp), Ollama (Jupyter), Whisper, Piper, OpenWebUI
+│   ├── ai/                  # llama-3090 (llama.cpp), Ollama (Jupyter), Whisper, OpenWebUI
 │   ├── automations/         # alice-chat-stream, alice-speech-gateway,
 │   │                        #   alice-mail-reader, alice-dms-thumbnailer,
 │   │                        #   alice-ha-sync, n8n, Weaviate, MQTT, DMS extractors
