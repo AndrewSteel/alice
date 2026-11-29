@@ -1,0 +1,4 @@
+# Phonon runtime (Rust, CPU, no PyTorch). Wheels target x86-64-v3 (AVX2).
+ptts>=0.8,<0.9
+numpy>=1.24,<3.0
+wyoming>=1.5,<2.0

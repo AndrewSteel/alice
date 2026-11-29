@@ -1,0 +1,33 @@
+services:
+  alice-tts:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: alice-tts
+    labels:
+      - "com.centurylinklabs.watchtower.enable=false"
+    init: true
+    env_file:
+      - .env
+    environment:
+      - HF_HOME=/data/hf
+    volumes:
+      # Phonon model + voice cache (downloaded once with HF_TOKEN)
+      - /srv/hot/phonon:/data
+    healthcheck:
+      # Healthy once the models are loaded and the Wyoming server answers.
+      test: ["CMD", "python", "-m", "app.healthcheck"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 300s
+    restart: unless-stopped
+    networks:
+      # automation = reached by alice-speech-gateway (tcp://alice-tts:10200)
+      automation:
+        aliases: [alice-tts]
+
+networks:
+  automation:
+    external: true
+    name: automation
