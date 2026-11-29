@@ -3,7 +3,7 @@ Integration tests for the /ws/voice transport loop (BUG-1 / BUG-3).
 
 These exercise `_voice_loop` directly with a fake WebSocket, a fake
 VoicePipeline and a fake BargeInController, so they run without a GPU,
-without alice-chat-stream and without Piper. They verify the wiring that
+without alice-chat-stream and without alice-tts. They verify the wiring that
 the QA pass found missing:
 
   - audio received DURING a running turn is routed to barge-in evaluation
@@ -280,14 +280,14 @@ async def test_client_disconnect_ends_loop(monkeypatch):
 
 async def test_ttserror_aborts_session_cleanly(monkeypatch):
     """
-    BUG-5 regression: a Piper outage (TTSError) inside a turn must not
+    BUG-5 regression: a TTS outage (TTSError) inside a turn must not
     crash the handler — `ws_voice` catches it, logs, and closes the socket.
     """
     monkeypatch.setattr(config, "SILENCE_TIMEOUT_SECONDS", 0.5)
 
     class ExplodingPipeline(FakePipeline):
         async def run_turn(self, audio, audio_format="webm"):
-            raise TTSError("Piper down")
+            raise TTSError("TTS down")
 
     pipeline = ExplodingPipeline([])
     barge_in = FakeBargeIn([])

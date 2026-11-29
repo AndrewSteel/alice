@@ -2,7 +2,7 @@
 Tests for VoicePipeline orchestration.
 
 The STT engine, chat client and TTS synthesiser are all faked, so these
-tests run without a GPU, without alice-chat-stream and without Piper.
+tests run without a GPU, without alice-chat-stream and without alice-tts.
 They verify: STT->AI->TTS happy path, sentence-streamed TTS, empty-STT
 spoken error, AI-timeout spoken error, and barge-in cancellation.
 """
@@ -32,7 +32,7 @@ def captured():
 def make_pipeline(captured, monkeypatch):
     """Factory: build a VoicePipeline with capturing callbacks + fake TTS."""
 
-    async def _fake_synthesize(text: str, target_rate=None, on_first_rate=None):
+    async def _fake_synthesize(text: str, target_rate=None, on_first_rate=None, language="de"):
         if on_first_rate is not None:
             await on_first_rate(22050)
         # One audio chunk per sentence — lets tests count spoken sentences.
@@ -163,7 +163,7 @@ async def test_tts_pipeline_parallelism(monkeypatch):
     """
     timeline: list[str] = []
 
-    async def _slow_synthesize(text: str, target_rate=None, on_first_rate=None):
+    async def _slow_synthesize(text: str, target_rate=None, on_first_rate=None, language="de"):
         if on_first_rate is not None:
             await on_first_rate(22050)
         timeline.append(f"synth-start:{text}")

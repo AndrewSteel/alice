@@ -3,7 +3,7 @@ Sentence accumulator — splits a token stream into complete sentences.
 
 The LLM emits tokens; TTS works best (and starts soonest) on whole
 sentences. This buffers tokens and flushes a sentence as soon as a
-terminator (. ! ? or newline) is seen, so sentence 1 reaches Piper while
+terminator (. ! ? or newline) is seen, so sentence 1 reaches the TTS service while
 the LLM is still generating sentence 2.
 
 Abbreviations are deliberately NOT handled — a rare mid-sentence split is

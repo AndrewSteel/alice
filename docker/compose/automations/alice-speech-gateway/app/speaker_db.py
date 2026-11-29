@@ -134,6 +134,22 @@ async def get_user(user_id: str) -> dict | None:
     return dict(row) if row else None
 
 
+async def get_language(user_id: str) -> str | None:
+    """
+    Return the stored language preference (user_profiles.preferences.sprache)
+    of a user, or None if there is no profile / no value (PROJ-144).
+    """
+    if _pool is None:
+        return None
+    async with _pool.acquire() as conn:
+        row = await conn.fetchrow(
+            """SELECT preferences->>'sprache' AS sprache
+               FROM alice.user_profiles WHERE user_id = $1""",
+            user_id,
+        )
+    return row["sprache"] if row else None
+
+
 async def username_exists(username: str) -> bool:
     """Check whether a username is already taken."""
     if _pool is None:
