@@ -128,3 +128,25 @@ Deploy-Schritte für den Menschen:
 - Bewusste Ausnahme zu AK-14 (vom Menschen im Issue #19 am 2026-11-27 entschieden, Option a): AK-14 verlangt, dass die erledigten Stufen der DMS-Quelle `done` bleiben. Die Stufe `database` geht durch den neuen Archiv-Fundort nach der PROJ-119-Regel auf `pending` und läuft kurz neu, damit die Fundorte in der Dokument-Tabelle aktuell bleiben (kein LLM, kein OCR). `extract`, `classify`, `rag` und `wiki` bleiben `done`.
 - Nachbesserung nach Abnahme Runde 1 (EC-4/AK-37): Ist für eine Anhangsposition mit gleichem Archivpfad schon ein Hash gespeichert und liefert die Datei jetzt einen anderen Hash (Datei im Archiv ersetzt), wird nichts registriert. Die bisherige Quelle, ihre `id` in der Mail und der gespeicherte Dateistand bleiben; Ebene 7 meldet weiter `attachment_changed`. Vorher wurde die geänderte Datei bei einem Neuaufbau ab `extract` still als neue Quelle übernommen.
 - Ebene 7: Ist `attachments` der Mail von Hand geschützt (`manual`), wird `attachment_reference_missing` nur gemeldet (keine Reparatur, die ohnehin scheitern würde).
+
+## Deployment
+
+**Datum:** 2026-11-27, von `dev` (Phase 4, Merge PR #20). Kein Staging. Abschluss der Live-Tests am 2026-11-29.
+
+**Schritte:**
+1. Migration `sql/migrations/2026-11-27_PROJ-124_mail_attachments.sql` (durch den Nutzer).
+2. Keine neuen Variablen; die optionalen `MAIL_ATTACHMENT_*` laufen mit Standardwerten.
+3. `./scripts/sync-compose.sh`, dann `make rebuild` + `health` für `alice-source-registry`, `alice-file-detection`, `alice-document-classify`, `alice-etl-rebuild` und zuletzt `alice-mail-import`; alle `healthy`.
+4. Nicht angefasst: `alice-mail-api`, `alice-mail-tools`, `alice-mail-reader`, nginx, Frontend.
+
+**Bestandslauf:** abgeschlossen. `/status` → `attachments`: 2.261 Mails, 3.740 Anhänge registriert, 2.723 neue Quellen (der Rest per Hash-Dedup als Fundort an bestehende Quellen), 267 nicht verarbeitete Anhänge (nur gezählt), 4.097 Links geschrieben, 0 Link-Fehler, 0 pausierte Mails.
+
+**Live-Tests:**
+- AK-45 ✅ Testmail mit PDF-Rechnung: Anhang als Quelle mit `parents` im Repo, extrahiert und klassifiziert, die Mail verlinkt die Anhangs-Markdown.
+- AK-46 ✅ Abgleich auf Abruf (Ergebnis 6, 2026-11-29, `complete`, Schutz nicht ausgelöst): Ebene 7 „Mail ↔ Anhangs-Quellen“ ohne Lücken, Ebenen 2–6 ebenso. Die Nachtläufe vom 2026-11-28 und 2026-11-29 hatten ebenfalls 0 Lücken in Ebene 7. Chat und Sprache: keine Beeinträchtigung gemeldet.
+
+**Beobachtungen:**
+- `extract` auf `failed_permanent` wie in der Spec vorgesehen: einige passwortgeschützte PDF-Anhänge („PDF ist passwortgeschützt.“).
+- Zwei Mails aus 08/2014 „Mail nicht zerlegbar“ (PROJ-123, AK-42): bereits beim Absender kaputt (abgeschnittene bzw. fehlende Multipart-Boundary). Rohmail liegt unverändert im Archiv, korrektes Verhalten.
+- Die archivierten `.eml` sind für einen Standard-Parser lesbar (7.559 geprüft). Mails mit Anhängen enthalten statt der Binärdaten Verweise `message/external-body; access-type=local-file` (RFC 2017). Thunderbird löst diese Verweise nicht auf und zeigt den Anhang nicht an; die Datei liegt unter `<id>.attachments/`.
+- Ebene 1 meldete im Abgleich 6 (nicht im Nachtlauf davor) 593 `file_missing` unter `/mnt/nas/pictures/{Backup,Bilder}`: dort tatsächlich entfernte Bilddateien, betrifft PROJ-116, nicht PROJ-124. Bereinigung durch den nächsten Nachtlauf der Datei-Erkennung (20-%-Grenze beachten).
