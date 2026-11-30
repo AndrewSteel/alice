@@ -14,6 +14,10 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app/ ./app/
 
+# Empty storage folder for the NAS account; in production the bind mount of /srv/warm/thumbnails
+# (compose.yml) covers it. Without that mount the thumbnails would be lost with the container.
+RUN mkdir -p /srv/warm/thumbnails && chown 1000:100 /srv/warm/thumbnails
+
 # LibreOffice needs a writable HOME when running as the NAS account without passwd entry
 ENV HOME=/tmp
 

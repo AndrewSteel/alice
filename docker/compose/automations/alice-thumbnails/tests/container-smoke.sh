@@ -2,7 +2,8 @@
 # Container smoke test (scripts/test-containers.sh):
 # 1. the service runs and reports the unreachable register (no register in the container test) with its
 #    reason: as a warning within THUMBNAIL_REGISTRY_GRACE_SECONDS (60 s), afterwards as unhealthy (AK-36);
-#    the storage folder (/tmp in the test, tests/container.env) counts as writable; /status and /files answer;
+#    the storage folder (empty folder of the image, no bind mount in the test) counts as writable;
+#    /status and /files answer;
 # 2. real rendering inside the image as the non-root NAS account: LibreOffice renders the first page/slide of
 #    every supported Office / OpenDocument / presentation variant, macros are not run, the time limit kills
 #    LibreOffice (tests/container_selftest.py);

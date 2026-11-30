@@ -1,7 +1,7 @@
 """Storage folder of the thumbnails: one `<id>.jpg` per source, written atomically (AK-19, AK-28).
 
-Temporary files start with a dot and end with `.tmp`; they never count as thumbnails. The folder is never
-created by the service: a missing mount must show up as unhealthy, not as a silently empty folder.
+Temporary files start with a dot and end with `.tmp`; they never count as thumbnails. The service never
+creates the folder itself: a missing or read-only folder shows up as unhealthy.
 """
 from __future__ import annotations
 
