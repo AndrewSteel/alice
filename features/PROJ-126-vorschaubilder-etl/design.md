@@ -127,3 +127,20 @@ Deploy-Schritte (Mensch):
 | `reset_kinds` im Register | Rücksetzung im Dienst / bei Mails per `keep_stages` | Konfiguration statt Sonderfall, Dokumente behalten ihr Bild trotz Titel-/Inhaltsänderungen |
 | Vorrang über Registrierzeit | eigene Prioritätsliste | gleiches Muster wie PROJ-125, eine Zahl statt einer ID-Liste |
 | Dateiliste über `GET /files` | Mount der Ablage in `alice-etl-rebuild` | Abgleich ohne Dateisystem, Prüfung beim Eigentümer der Ablage |
+
+## Umsetzung (Bau, 2026-11-30)
+- Gebaut wie oben beschrieben: Dienst `docker/compose/automations/alice-thumbnails/` (Port 8021, nur Netz `backend`, keine nginx-Route, Eintrag im `Makefile`), Migration `sql/migrations/2026-11-30_PROJ-126_thumbnails.sql` (= Abschnitt 23 in `init-schema.sql`), Register-Erweiterung `reset_kinds` in `alice-source-registry`, Ebene 8 in `alice-etl-rebuild`, beide alten Thumbnailer-Workflows mit `"active": false`.
+- **Register:** `_reset_dependents` wendet `resets_on_fields` nur noch auf die Arten in `reset_kinds` an (leer = alle, bestehende Stufen unverändert). `GET /stages` liefert `reset_kinds` mit.
+- **Darstellung** (`app/render.py`, läuft je Quelle als `python -m app.render` in eigener Prozessgruppe):
+  - PDF: PyMuPDF rendert nur das obere Quadrat der ersten Seite (bei Querformat das mittlere) mit 800 px Kantenlänge.
+  - Office: Vorprüfung (Passwort, kaputter Container) aus PROJ-117, ergänzt um `dot`, `dotm`, `xlt`, `xltx`, `xltm`, `pot`, `potx`, `potm`, `ppsm`. Damit hat jede heute registrierte Endung einen Weg; diese Zusatzendungen sind nur für eine spätere Erweiterung der Endungsliste da.
+  - Bilder: zusätzlich `gif`, `bmp`, `heif` (wie der alte Thumbnailer); 16-Bit-Graustufen werden auf 8 Bit gebracht.
+  - Mail-Karte: Betreff fett (höchstens 3 Zeilen, sonst „…“), Trennlinie, Mailtext. Der Mailtext ist der Inhaltsteil ohne die führenden Kopfzeilen `**Von:**`/`**An:**`/`**Cc:**`/`**Bcc:**`/`**Datum:**` und ohne den Abschnitt `## Anhänge`.
+  - Textvorschau: liest höchstens `max(4096, 4 × THUMBNAIL_TEXT_CHARS)` Bytes; ein durch diese Grenze abgeschnittenes UTF-8-Zeichen fällt weg und führt nicht zu Windows-1252.
+- **Kindprozess** (`app/runner.py`): Exit-Code 3 = endgültig, 4 = vorübergehend, Signal = „Erstellung abgestürzt (z. B. Speichermangel)“, alles andere = „Unerwarteter Fehler“. Nach jedem Ende wird die Prozessgruppe zusätzlich beendet (keine LibreOffice-Reste).
+- **Original verschwindet während der Darstellung:** Nach jedem Fehler einer Dokument-/Bildquelle prüft der Worker den Fundort erneut. Ist er weg (Freigabe fehlt bzw. Datei fehlt), geht die Arbeit ohne Fehlversuch zurück statt `failed_permanent`.
+- **Mail-Markdown nicht lesbar** (Register weg, 409 gesperrt): Arbeit ohne Fehlversuch zurück, mit 60 s Wartezeit.
+- **Ablage:** Der Dienst legt den Ablageordner nie selbst an. Ein fehlender Mount ist damit „unhealthy“ statt eines leeren Ordners im Container. Beim Start werden eigene temporäre Dateien entfernt, die älter als 2 × Zeitlimit + 60 s sind (andere Instanzen bleiben unberührt).
+- **Abgleich Ebene 8:** Lücke `thumbnail_missing` (Pfad `<id>.jpg`, bei gelöschter Quelle mit Zusatz „(Quelle gelöscht)“) → `retry` der Stufe im Register + Ereignis `reconcile_thumbnail_retry`; `thumbnail_orphan` für jede Datei, die nicht `<id>.jpg` einer registrierten Quelle ist. `THUMBNAIL_URL` ist im Code standardmäßig leer (Ebene aus), in `.env.example` mit dem Dienstnamen vorbelegt.
+- **Bekannte Folge, keine Abweichung:** Hängt der Mail-Import nachträglich Anhang-Links an den Inhaltsteil einer Mail (PROJ-124), ändert sich der Inhaltsteil, und die Karte wird einmal neu erzeugt. Während der Bestand abgearbeitet wird, meldet Ebene 3 des Abgleichs `thumbnail`-Stufen, die länger als 24 h `pending` sind (wie bei PROJ-125).
+- Abweichungen von der Spec: keine.
