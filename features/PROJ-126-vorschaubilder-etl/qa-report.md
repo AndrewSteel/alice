@@ -3,7 +3,7 @@
 **Datum:** 2026-11-30 · **Ergebnis:** bestanden (keine kritischen/hohen Fehler)
 
 ## Testumgebung
-- `scripts/test-services.sh alice-thumbnails`: 108 pytest-Tests. Darstellung mit echten, erzeugten Testdateien (PDF, Text, Bilder inkl. HEIC, Mail-Karte), Kindprozess mit Attrappen (Hängen, Absturz), Arbeitsschleife mit Register-Attrappe, End-to-End mit dem echten Register-Code gegen Wegwerf-PostgreSQL (inkl. Migration, zweimal angewendet) und temporärem Git-Repo.
+- `scripts/test-services.sh alice-thumbnails`: 111 pytest-Tests. Darstellung mit echten, erzeugten Testdateien (PDF, Text, Bilder inkl. HEIC, Mail-Karte), Kindprozess mit Attrappen (Hängen, Absturz), Arbeitsschleife mit Register-Attrappe, End-to-End mit dem echten Register-Code gegen Wegwerf-PostgreSQL (inkl. Migration, zweimal angewendet) und temporärem Git-Repo.
 - `scripts/test-services.sh alice-source-registry`: 125 Tests, davon 5 neue für die Rücksetzung der Stufe `thumbnail`.
 - `scripts/test-services.sh alice-etl-rebuild`: 54 Tests, davon 5 neue für Ebene 8.
 - `scripts/test-containers.sh alice-thumbnails`: Image gebaut, Healthcheck `healthy` (leerer Ablageordner aus dem Image), Rauchtest. Selbsttest mit echtem LibreOffice als NAS-Konto: 19 Office-/OpenDocument-/Präsentationsendungen aus zweiseitigen Dokumenten (Seite 1 rot, Seite 2 blau), Makro-Dokument, kaputtes DOCX, Zeitlimit mit LibreOffice, keine Zombies, keine LibreOffice-Reste.
@@ -22,10 +22,10 @@
 | AK-6 | ✅ | `test_pdf_first_page_top_crop`, Runner-Test, E2E (rot/blau); manuell `rechnung.pdf` |
 | AK-7 | ✅ | Container-Selbsttest: docx, doc, xlsx, xls, odt, ods, rtf, docm, dotx, ott, xlsm, ots → erste Seite; Makro nicht ausgeführt |
 | AK-8 | ✅ | Container-Selbsttest: pptx, pptm, ppt, ppsx, pps, odp, otp → erste Folie; manuell `folien.pptx` |
-| AK-9 | ✅ | `test_text_decoding` (UTF-8, mit BOM, ISO-8859-1, Windows-1252), `test_text_preview`; manuell `notiz.txt` (ISO-8859-1, Umlaute korrekt) |
+| AK-9 | ✅ | `test_text_decoding` (UTF-8, mit BOM, ISO-8859-1, Windows-1252), `test_text_preview`, `test_text_long_line_without_spaces` (Zeilen mit 100.000 bzw. 2.000 Zeichen ohne Leerzeichen: < 2 s); manuell `notiz.txt` (ISO-8859-1, Umlaute korrekt) |
 | AK-10 | ✅ | `test_image_centre_crop` (9 Endungen), `test_image_exif_rotation`, `test_heic_rotation`; manuell HEIC/JPG aufrecht |
 | AK-11 | ✅ | `test_mail_card`, `test_mail_text_without_header_and_attachments`, Worker-Test (Auftrag enthält nur Betreff + Inhaltsteil aus dem Register); kein Weaviate-/IMAP-Code im Dienst |
-| AK-12 | ✅ | `test_mail_very_long_text` (100.000 Zeichen) |
+| AK-12 | ✅ | `test_mail_very_long_text` (100.000 Zeichen Fließtext), `test_mail_long_token_without_spaces` (100.000 Zeichen ohne Leerzeichen, auch im Betreff, und langer Link: < 2 s), `test_wrap_breaks_long_words_and_stops_at_max_lines` |
 | AK-13 | ✅ | E2E: Anhang mit `parents` bekommt sein Bild auf demselben Weg |
 | AK-14 | ✅ | Worker- und E2E-Test `.xyz` → sofort `failed_permanent` „Format nicht unterstützt (.xyz)“, kein Bild; manuell bestätigt |
 | AK-15 | ✅ | E2E Passwort-PDF und kaputtes JPG → `failed_permanent` nach 1 Versuch; manuell bestätigt |
@@ -78,6 +78,8 @@
 
 ## Gefundene Fehler
 Keine offenen. Während des Baus behoben: kaputtes JPEG löste beim Öffnen einen unbehandelten `OSError` aus (jetzt `failed_permanent`).
+
+**Aus der Abnahme (Runde 1) behoben:** Mail-Karte und Textvorschau liefen bei langen Zeichenfolgen ohne Leerzeichen (Base64, Links, Trennlinien) in die Zeitgrenze von 120 s (AK-12). Ursache: Der Zeilenumbruch kürzte überlange Wörter zeichenweise und maß dabei jedes Mal das ganze Restwort neu. Jetzt wird der Umbruchpunkt per binärer Suche über höchstens so viele Zeichen bestimmt, wie die Zeile breit ist, und der Umbruch endet nach den Zeilen, die auf das Bild passen. Die neuen Tests laufen mit dem alten Code in die Zeitgrenze (> 60 s abgebrochen), mit dem neuen in Sekundenbruchteilen.
 
 ## Nicht live geprüft
 - Echtes NAS (Ausfall einer Freigabe): nachgebildet mit leerem Mount-Punkt bzw. gelöschter Datei.
