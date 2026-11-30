@@ -46,3 +46,12 @@ class Store:
             async with self.pool.acquire() as con:
                 await con.execute("DELETE FROM alice.image_describe_requests WHERE source_id = ANY($1::text[])",
                                   source_ids)
+
+    async def described_attachments(self) -> list[str]:
+        """Described, active image sources with mails in `parents` (title correction, AK-46)."""
+        async with self.pool.acquire() as con:
+            rows = await con.fetch(
+                "SELECT s.id FROM alice.sources s JOIN alice.source_stages st ON st.source_id = s.id "
+                "AND st.stage = 'extract' AND st.state = 'done' WHERE s.kind = 'image' AND NOT s.deleted "
+                "AND EXISTS (SELECT 1 FROM alice.source_parents p WHERE p.source_id = s.id) ORDER BY s.id")
+        return [r["id"] for r in rows]

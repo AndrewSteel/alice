@@ -101,7 +101,8 @@ class FakeGateway:
             prompt, images = content, []
         rec = {"prompt": prompt, "images": images, "sizes": [jpeg_size(i) for i in images],
                "auth": request.headers.get("authorization"), "model": body.get("model"),
-               "template_kwargs": body.get("chat_template_kwargs"), "at": time.monotonic()}
+               "template_kwargs": body.get("chat_template_kwargs"), "repeat_penalty": body.get("repeat_penalty"),
+               "at": time.monotonic()}
         self.requests.append(rec)
         self.active += 1
         self.max_active = max(self.max_active, self.active)
@@ -118,8 +119,11 @@ class FakeGateway:
             answer = answer(rec)
         if isinstance(answer, Exception):
             raise answer
+        finish = "stop"
+        if isinstance(answer, tuple):  # (answer, finish_reason), e.g. cut off at the length limit
+            answer, finish = answer
         text = answer if isinstance(answer, str) else json.dumps(answer, ensure_ascii=False)
-        out = {"choices": [{"message": {"role": "assistant", "content": text}}]}
+        out = {"choices": [{"message": {"role": "assistant", "content": text}, "finish_reason": finish}]}
         if self.model:
             out["model"] = self.model
         return httpx.Response(200, json=out)

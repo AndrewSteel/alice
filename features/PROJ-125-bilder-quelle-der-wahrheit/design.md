@@ -178,3 +178,19 @@ Deploy-Schritte (Mensch):
 - Neuaufbau (PROJ-120) mit Art `image` ab `extract` umfasst `extract` und `locate`, sobald beide Stufen für Bilder einmal übernommen wurden (Register-Mechanismus „served“). Der Bestand bleibt auch im Neuaufbau bis zur Freigabe gesperrt.
 - Tests anderer Dienste: Die Testlisten der Standardstufen (`DEFAULT_STAGES`) und zwei Erwartungen in `alice-etl-status` kennen jetzt `locate`. Zwei Register-Tests erwarten `locate: skipped` bei Dokumenten.
 - Abweichungen von der Spec: keine.
+
+## Nachbesserungen nach dem Deploy (lokal, 2026-11-30)
+
+Gefunden bei der Stichprobe (AK-41), umgesetzt lokal auf `dev`, Spec per `/refine` angepasst (AK-10 geändert, AK-44–51, EC-16).
+
+| Problem | Ursache | Änderung | Commit |
+|---|---|---|---|
+| Von 35 angestoßenen Bildern wurde nur eins beschrieben | `claim` holte bei Parallelität 1 ein angefragtes Bild, `forget` löschte aber alle Anfragen | `store.requested(free)`: nur so viele Anfragen holen und löschen, wie die Runde übernimmt | `e36515b` |
+| Jeder Ort ging an Geoapify | Altes Weaviate speichert `file_hash` als `sha256:<hex>`, `old_hash` entfernte das Präfix | Abfrage mit Präfix | `e36515b` |
+| Englische Ländernamen aus dem Altbestand | Altsystem speicherte `Germany` usw. | `country` aus `country_code` per Babel/CLDR (`Locale("de").territories`); ohne Code bleibt der alte Name. Neue Abhängigkeit `Babel` | `e36515b` |
+| Falsche Orte westlich/südlich (New York → Kirgisistan) | Altsystem hat das Vorzeichen von Süd-/West-Koordinaten verloren (0 negative Werte im Altbestand) | Übernahme nur, wenn die Altkoordinaten auf 0,001° mit dem EXIF übereinstimmen; sonst Geoapify | `0b92b4d` |
+| Titeldatum bei Mail-Anhängen = Tag der Archivablage | `time_prefix` nahm ohne `taken` immer `modified` | Ohne `taken`: Datum der ältesten Mail in `parents` (Feld `date` der Mail-Markdown, Ortszeit), sonst `modified`. Beim Start korrigiert `fix_attachment_titles` einmal alle beschriebenen Anhänge (nur der Zeitpunkt im Titel, ohne Token und ohne Vision-Aufruf) | dieser Commit |
+| Abschrift endet nicht (auf dem Kopf stehender Notenscan, dichtes Formular) | Wiederholungsschleife bis zur Längengrenze → kein JSON → 5 teure Fehlversuche | `repeat_penalty: 1.1`, Abschrift im Prompt auf ~3.000 Zeichen und „jede Zeile nur einmal“ begrenzt; bei `finish_reason: length` oder kein JSON sofort zweiter Aufruf ohne Abschrift (auch je Teilbild und für die Zusammenfassung); Log-Warnung „without the text in the image“ | dieser Commit |
+
+- Tests: 106 bestanden, 1 übersprungen (Live-Weaviate ohne `TEST_WEAVIATE_URL`). Der Test „Teilbild scheitert“ (AK-24) liefert jetzt zweimal kein JSON, weil einmal nur den zweiten Aufruf auslöst.
+- Betrieb: `IMAGE_MAX_TOKENS=8192` in der `.env`. Der Ort-Schritt der drei falsch verorteten Bilder wurde per Register-`retry` zurückgesetzt.

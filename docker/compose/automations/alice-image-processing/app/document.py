@@ -9,23 +9,42 @@ from zoneinfo import ZoneInfo
 PLACE_SEP = " – "  # separates the place in the title; never part of a short title (vision.clean_title)
 
 
-def time_prefix(taken: str | None, modified, tz: str) -> str:
-    """`YYYY-MM-DD hh.mm.ss` of `taken` (camera clock as read, EC-2), else `modified` of the original in
-    local time (AK-28)."""
+TIME_FORMAT = "%Y-%m-%d %H.%M.%S"
+TIME_PREFIX = re.compile(r"^\d{4}-\d{2}-\d{2} \d{2}\.\d{2}\.\d{2}(?= |$)")
+
+
+def parse_time(value) -> datetime | None:
+    """ISO timestamp (string or datetime) as an aware datetime; None if missing or invalid."""
+    if isinstance(value, datetime):
+        dt = value
+    elif isinstance(value, str) and value.strip():
+        try:
+            dt = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    else:
+        return None
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
+def time_prefix(taken: str | None, modified, tz: str, mail_date: datetime | None = None) -> str:
+    """`YYYY-MM-DD hh.mm.ss` of `taken` (camera clock as read, EC-2); else, for mail attachments, the date
+    of the oldest mail (AK-44/45); else `modified` of the original (AK-28, EC-16). Mail date and `modified`
+    in local time."""
     if isinstance(taken, str) and len(taken) >= 19:
         try:
-            return datetime.strptime(taken[:19], "%Y-%m-%dT%H:%M:%S").strftime("%Y-%m-%d %H.%M.%S")
+            return datetime.strptime(taken[:19], "%Y-%m-%dT%H:%M:%S").strftime(TIME_FORMAT)
         except ValueError:
             pass
-    if isinstance(modified, str) and modified.strip():
-        try:
-            dt = datetime.fromisoformat(modified.strip().replace("Z", "+00:00"))
-        except ValueError:
-            return ""
-        if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=timezone.utc)
-        return dt.astimezone(ZoneInfo(tz)).strftime("%Y-%m-%d %H.%M.%S")
-    return ""
+    dt = mail_date or parse_time(modified)
+    return dt.astimezone(ZoneInfo(tz)).strftime(TIME_FORMAT) if dt else ""
+
+
+def with_prefix(title: str, prefix: str) -> str | None:
+    """Title with its time prefix replaced by `prefix` (AK-46); None if the title has no time prefix."""
+    if not prefix or not TIME_PREFIX.match(title or ""):
+        return None
+    return prefix + title[TIME_PREFIX.match(title).end():]
 
 
 def place_label(location) -> str:

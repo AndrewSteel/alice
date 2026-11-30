@@ -3,7 +3,7 @@ import httpx
 import pytest
 
 from app.errors import TransientError
-from app.vision import VisionUnavailable, clean_title
+from app.vision import AnswerUnusable, VisionUnavailable, clean_title
 
 from .conftest import KEY, LONG_DESCRIPTION
 
@@ -71,7 +71,6 @@ async def test_failed_tile_fails_everything(vision, gateway):  # AK-24
 
 @pytest.mark.parametrize("answer,exc", [
     ("", TransientError),                                                  # empty
-    ("Das ist kein JSON", TransientError),                                 # unusable
     ({"description": LONG_DESCRIPTION, "title": ""}, TransientError),      # EC-7: no title
     ({"description": "", "title": "Strand"}, TransientError),
     (httpx.ReadTimeout("slow"), VisionUnavailable),                       # timeout
@@ -110,3 +109,41 @@ def _jpeg() -> str:
     buf = io.BytesIO()
     Image.new("RGB", (8, 8)).save(buf, "JPEG")
     return base64.b64encode(buf.getvalue()).decode()
+
+
+LOOP = '{"description": "%s", "title": "Noten", "text_in_image": "Wah - re Lieb\\nWah - re Lieb\\nWah - re' % LONG_DESCRIPTION
+
+
+async def test_cut_off_answer_second_call_without_text(vision, gateway):  # AK-49
+    gateway.answers.extend([(LOOP, "length"), {"description": LONG_DESCRIPTION, "title": "Notenblatt"}])
+    d = await vision.describe([_jpeg()], True, None)
+    assert len(gateway.requests) == 2
+    assert "text_in_image" in gateway.requests[0]["prompt"]
+    assert "text_in_image" not in gateway.requests[1]["prompt"] and "keinen Text" in gateway.requests[1]["prompt"]
+    assert d.title == "Notenblatt" and d.text == "" and d.text_skipped
+
+
+async def test_no_json_second_call_without_text(vision, gateway):  # AK-49
+    gateway.answers.extend(["Das ist kein JSON", {"description": LONG_DESCRIPTION, "title": "Strand"}])
+    d = await vision.describe([_jpeg()], True, None)
+    assert len(gateway.requests) == 2 and d.text_skipped and d.text == ""
+
+
+async def test_second_call_fails_too(vision, gateway):  # AK-50
+    gateway.answers.extend([(LOOP, "length"), (LOOP, "length")])
+    with pytest.raises(AnswerUnusable):
+        await vision.describe([_jpeg()], True, None)
+    assert len(gateway.requests) == 2  # no third call
+
+
+async def test_panorama_tile_cut_off(vision, gateway):  # AK-49 for tiles
+    gateway.answers.extend([(LOOP, "length"), {"description": "Ein Ausschnitt mit Noten und Text."}])
+    d = await vision.describe([_jpeg()] * 3, True, None)
+    assert len(gateway.requests) == 5 and d.text_skipped  # tile 1 twice, tiles 2-3, merge
+
+
+async def test_repetition_damped_and_text_limited(vision, gateway):  # AK-51
+    await vision.describe([_jpeg()], True, None)
+    r = gateway.requests[0]
+    assert r["repeat_penalty"] and r["repeat_penalty"] > 1
+    assert "3000 Zeichen" in r["prompt"] and "jede Zeile nur einmal" in r["prompt"]

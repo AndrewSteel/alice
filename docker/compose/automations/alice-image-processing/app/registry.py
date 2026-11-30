@@ -65,9 +65,10 @@ class RegistryClient:
     async def read_document(self, source_id: str) -> dict:
         return await self._call("GET", f"/sources/{source_id}/document")
 
-    async def write(self, source_id: str, stage: str, *, token: str, fields: dict, content: str | None = None,
-                    batch: bool = False) -> dict:
-        """With the claim token: discarded by the register if the stage was taken back meanwhile."""
+    async def write(self, source_id: str, stage: str, *, token: str | None, fields: dict,
+                    content: str | None = None, batch: bool = False) -> dict:
+        """With the claim token: discarded by the register if the stage was taken back meanwhile.
+        Without a token only for corrections outside a claim (title date, AK-46)."""
         body = {"stage": stage, "fields": fields, "batch": batch, "token": token}
         if content is not None:
             body["content"] = content
