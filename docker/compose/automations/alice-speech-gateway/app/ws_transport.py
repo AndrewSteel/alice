@@ -212,10 +212,10 @@ async def ws_voice(ws: WebSocket) -> None:
     except WebSocketDisconnect:
         logger.info("Voice client disconnected mid-stream", extra=log)
     except TTSError as exc:
-        # BUG-5: a Piper outage cannot be reported as spoken audio. Per the
+        # BUG-5: a TTS outage cannot be reported as spoken audio. Per the
         # spec (Fehlerbehandlung) we log it and close the socket cleanly
         # instead of letting the exception escape the handler.
-        logger.error("Voice session aborted — Piper unavailable: %s", exc, extra=log)
+        logger.error("Voice session aborted — TTS unavailable: %s", exc, extra=log)
         try:
             await ws.close(code=1011, reason="TTS unavailable")
         except RuntimeError:

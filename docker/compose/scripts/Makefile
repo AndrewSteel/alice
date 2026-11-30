@@ -37,11 +37,11 @@ STACKS ?= \
   automations/alice-etl-rebuild \
   automations/alice-etl-status \
   automations/alice-mail-import \
+  automations/alice-tts \
   automations/alice-image-processing \
   ai/ollama \
   ai/llama-3090 \
   ai/openwebui \
-  ai/piper \
   ai/jupyter
 
 #  ai/whisper \

@@ -52,8 +52,8 @@ SPEECH_LANGUAGE = _get("SPEECH_LANGUAGE", "de")
 CHAT_STREAM_URL = _get("CHAT_STREAM_URL", "http://alice-chat-stream:8003").rstrip("/")
 AI_TIMEOUT_SECONDS = float(_get("AI_TIMEOUT_SECONDS", "15"))
 
-# --- TTS ---
-PIPER_URI = _get("PIPER_URI", "tcp://wyoming-piper:10200")
+# --- TTS (alice-tts, Phonon over Wyoming) ---
+TTS_URI = _get("TTS_URI", "tcp://alice-tts:10200")
 
 # --- Wyoming server ---
 WYOMING_PORT = int(_get("WYOMING_PORT", "10300"))
@@ -131,6 +131,26 @@ LANGUAGES: list[dict[str, str]] = [
 # (unintelligible answer, unconfigured language, STT misrecognition). Matches
 # the PRD constraint "Sprache: primär Deutsch".
 DEFAULT_LANGUAGE_CODE = "de"
+
+# Legacy word-form values of user_profiles.preferences.sprache (see
+# alice-chat-stream/app/memory.py LANGUAGE_ALIASES).
+LANGUAGE_ALIASES: dict[str, str] = {
+    "deutsch": "de",
+    "englisch": "en",
+}
+
+
+def normalize_language(value: Optional[str]) -> str:
+    """
+    Turn a stored profile language into the code sent to the TTS service
+    (PROJ-144). Missing/blank → German; legacy word forms → ISO code. Other
+    codes are passed through unchanged: alice-tts falls back to the German
+    voice (and logs it) for any language it has no voice for.
+    """
+    code = (value or "").strip().lower()
+    if not code:
+        return DEFAULT_LANGUAGE_CODE
+    return LANGUAGE_ALIASES.get(code, code)
 
 
 def match_language(transcript: str) -> Optional[str]:

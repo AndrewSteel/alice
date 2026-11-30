@@ -2,7 +2,7 @@
 Integration tests for the Wyoming transport continued conversation (BUG-4).
 
 These exercise GatewayWyomingHandler directly without a real Wyoming TCP
-server, a GPU, alice-chat-stream, or Piper. VoicePipeline, get_engine, and
+server, a GPU, alice-chat-stream, or alice-tts. VoicePipeline, get_engine, and
 _service_token_for are all monkeypatched.
 
 Covered:

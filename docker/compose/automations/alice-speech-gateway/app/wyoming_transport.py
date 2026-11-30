@@ -3,7 +3,7 @@ Wyoming transport — HA Voice Device endpoint on port 10300.
 
 Handles direct Wyoming connections from ESPHome devices after wakeword
 detection. The gateway runs the full-voice pipeline (faster-whisper STT →
-alice-chat-stream → Piper TTS) and streams audio back over Wyoming protocol.
+alice-chat-stream → alice-tts (Phonon)) and streams audio back over Wyoming protocol.
 
 PROJ-43 additions:
   - Per-turn Speaker-ID: STT + Speaker-ID run in parallel on every turn.
@@ -15,7 +15,7 @@ PROJ-43 additions:
 
 Continued conversation: after each TTS response the session stays open and
 waits for the next AudioStart/AudioStop cycle. The session ends on a
-conversation_end signal from alice-chat-stream, a silence timeout, a Piper
+conversation_end signal from alice-chat-stream, a silence timeout, a TTS
 outage, or a device disconnect.
 
 Auth: no JWT from the device. The Wyoming port is only reachable inside the
@@ -317,7 +317,7 @@ class GatewayWyomingHandler(AsyncEventHandler):
                     is_first_turn=is_first_turn,
                 )
             except tts.TTSError:
-                logger.error("Wyoming Piper unavailable — ending session", extra=log)
+                logger.error("Wyoming TTS unavailable — ending session", extra=log)
                 break
             finally:
                 await self.write_event(AudioStop().event())
@@ -457,7 +457,7 @@ class GatewayWyomingHandler(AsyncEventHandler):
             async for chunk in tts.synthesize(message, target_rate=_SAMPLE_RATE):
                 await self._send_audio(chunk)
         except tts.TTSError:
-            logger.error("Cannot speak — Piper unavailable")
+            logger.error("Cannot speak — TTS unavailable")
         finally:
             await self.write_event(AudioStop().event())
 

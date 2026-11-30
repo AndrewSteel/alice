@@ -27,7 +27,7 @@ def captured():
 
 @pytest.fixture
 def make_pipeline(captured, monkeypatch):
-    async def _fake_synthesize(text: str, target_rate=None, on_first_rate=None):
+    async def _fake_synthesize(text: str, target_rate=None, on_first_rate=None, language="de"):
         if on_first_rate is not None:
             await on_first_rate(22050)
         yield f"AUDIO[{text}]".encode()

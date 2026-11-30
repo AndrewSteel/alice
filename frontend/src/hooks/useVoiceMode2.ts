@@ -4,9 +4,9 @@
  * useVoiceMode2 — full-voice conversation against `/api/speech/ws/voice`.
  *
  * Wire protocol (PROJ-40):
- *  - Binary frames from server  → raw 16-bit signed PCM mono @ 22050 Hz
- *    (wyoming-piper default; Piper does not transmit sample-rate metadata
- *    on the wire, so we hard-code it here).
+ *  - Binary frames from server  → raw 16-bit signed PCM mono at the rate
+ *    announced in the `{type:"audio_format", rate}` frame that precedes the
+ *    first audio of a session (alice-tts / Phonon: 24000 Hz).
  *  - JSON frames from server    → `{type:"session", session_id}` once on
  *    connect, then `{type:"status", status}` events. Status values:
  *      listening        → turn complete, ready for next utterance
@@ -45,10 +45,10 @@ export type VoiceMode2Status =
   | "ended";
 
 const WS_URL_BASE = "/api/speech/ws/voice";
-// Piper's default voice sample rate. The Wyoming AudioChunk events carry
-// this in the protocol, but the gateway only forwards `.audio` bytes — so
-// the browser must know it out-of-band.
-const TTS_SAMPLE_RATE = 22050;
+// Phonon's sample rate (alice-tts). The gateway announces the actual rate in
+// an `audio_format` frame before the first audio of a session; this is only
+// the fallback until that frame arrives.
+const TTS_SAMPLE_RATE = 24000;
 // Push roughly every 250 ms (PROJ-41 tech design) so the gateway can react
 // fast to silence/utterance-end.
 const RECORD_TIMESLICE_MS = 250;
@@ -102,7 +102,7 @@ export function useVoiceMode2(): UseVoiceMode2Result {
   const audioCtxRef = useRef<AudioContext | null>(null);
   const playbackQueueRef = useRef<AudioBufferSourceNode[]>([]);
   const nextStartTimeRef = useRef<number>(0);
-  // BUG-5: actual Piper sample rate sent by the gateway in the first
+  // BUG-5: actual TTS sample rate sent by the gateway in the first
   // audio_format frame; falls back to the hard-coded default until received.
   const ttsRateRef = useRef<number>(TTS_SAMPLE_RATE);
   // Kept current with the `stop` callback so the silence interval can call it
@@ -463,7 +463,7 @@ export function useVoiceMode2(): UseVoiceMode2Result {
                 break;
             }
           } else if (msg.type === "audio_format") {
-            // BUG-5: use the actual Piper sample rate instead of hard-coding 22050.
+            // BUG-5: use the actual TTS sample rate instead of a hard-coded one.
             if (typeof msg.rate === "number" && msg.rate > 0) {
               ttsRateRef.current = msg.rate;
             }

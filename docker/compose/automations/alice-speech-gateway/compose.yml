@@ -47,10 +47,10 @@ services:
       retries: 10
     restart: unless-stopped
     networks:
-      # frontend = same network as wyoming-piper and HA Voice Devices reach
+      # frontend = network HA Voice Devices reach
       frontend:
         aliases: [alice-speech-gateway]
-      # automation = reach alice-chat-stream
+      # automation = reach alice-chat-stream and alice-tts
       automation:
         aliases: [alice-speech-gateway]
       # backend = reach postgres for speaker profiles (PROJ-43)

@@ -2,11 +2,16 @@
 VoicePipeline — one instance per active voice session (Mode 2 + 3).
 
 Flow per user utterance:
-    STT → alice-chat-stream (SSE) → SentenceAccumulator → wyoming-piper
+    STT → alice-chat-stream (SSE) → SentenceAccumulator → alice-tts (Phonon)
     → audio chunks streamed to the client.
 
-Sentence-level streaming: a sentence is sent to Piper the moment it is
-complete, so TTS starts before the LLM finishes. Barge-in is handled by
+Sentence-level streaming: a sentence is sent to the TTS service the moment
+it is complete, so TTS starts before the LLM finishes.
+
+Voice language (PROJ-144): the LLM answer is spoken in the language of the
+user the turn runs for (WebApp: logged-in user, Voice PE: recognised
+speaker, otherwise German). Fixed German system texts — waiting message,
+spoken errors — always use German. Barge-in is handled by
 the transport layer (it owns the audio socket) which calls `interrupt()`.
 
 The pipeline is transport-agnostic: callers provide `send_status` and
@@ -21,7 +26,7 @@ import logging
 import wave as _wave
 from typing import Awaitable, Callable, Optional
 
-from . import config, tts
+from . import config, speaker_db, tts
 from .chat_client import ChatError, ChatTimeout, stream_reply
 from .sentence_accumulator import SentenceAccumulator
 from .stt import STTEngine, STTError
@@ -110,11 +115,11 @@ class VoicePipeline:
         self._stt = stt
         self._send_status = send_status
         self._send_audio = send_audio
-        # None → native Piper output (WebApp path, 22 050 Hz).
+        # None → native TTS output (WebApp path, 24 000 Hz for Phonon).
         # 48 000 → resample for the Wyoming/HA Voice PE I2S speaker.
         self._tts_target_rate = tts_target_rate
-        # Optional: called once with Piper's actual sample rate so the client
-        # can decode PCM at the correct rate (BUG-5).
+        # Optional: called once with the TTS service's actual sample rate so
+        # the client can decode PCM at the correct rate (BUG-5).
         self._send_audio_format = send_audio_format
         self._audio_format_sent = False
         self._interrupt = asyncio.Event()
@@ -123,6 +128,8 @@ class VoicePipeline:
         # PROJ-43: called with speaker user_id to mint a per-turn service JWT.
         # None → JWT is not updated per turn (WebApp path).
         self._jwt_factory = jwt_factory
+        # PROJ-144: language of the LLM answer for the current turn.
+        self._answer_language = config.DEFAULT_LANGUAGE_CODE
 
     def set_jwt(self, jwt_token: str) -> None:
         """
@@ -160,7 +167,7 @@ class VoicePipeline:
         turn so alice-chat-stream uses the correct user context.
 
         Returns a PipelineResult. STT/AI/TTS errors produce a spoken German
-        error message (except a Piper outage, which raises tts.TTSError).
+        error message (except a TTS outage, which raises tts.TTSError).
         """
         # Raw PCM has no container header; ffmpeg/Whisper requires one to detect the format.
         if audio_format == "pcm":
@@ -286,6 +293,9 @@ class VoicePipeline:
         """
         self.clear_interrupt()
         await self._send_status(STATUS_AI_PROCESSING)
+        # Read per turn, so a language change applies from the next request
+        # on and a running answer is never switched (EC-2).
+        self._answer_language = await self._resolve_language()
 
         accumulator = SentenceAccumulator()
         conversation_ended = False
@@ -293,10 +303,10 @@ class VoicePipeline:
 
         # Pipeline parallelism (spec criterion 4.4). Three concurrent stages:
         #   1. LLM token loop (here)  — splits tokens into sentences, queues them
-        #   2. Synthesis stage        — pulls sentences, calls Piper, queues audio
+        #   2. Synthesis stage        — pulls sentences, calls TTS, queues audio
         #   3. Send stage             — pulls audio chunks, streams to the client
         # Because synthesis and sending are separate tasks joined by a bounded
-        # audio queue, Piper synthesises sentence N+1 while sentence N audio is
+        # audio queue, TTS synthesises sentence N+1 while sentence N audio is
         # still being streamed to the client, and the LLM loop never blocks on
         # TTS. The consumer task owns stages 2 and 3.
         sentence_queue: asyncio.Queue[str | None] = asyncio.Queue(maxsize=4)
@@ -380,7 +390,7 @@ class VoicePipeline:
         Drive the synthesis + send stages for one turn.
 
         Runs the synthesis stage and the send stage as two concurrent tasks
-        joined by a bounded audio queue, so Piper synthesises sentence N+1
+        joined by a bounded audio queue, so TTS synthesises sentence N+1
         while sentence N audio is still being streamed to the client.
 
         Returns True if any audio was sent. The `None` sentinel on
@@ -400,7 +410,7 @@ class VoicePipeline:
         audio_queue: "asyncio.Queue[bytes | None]",
     ) -> bool:
         """
-        Stage 2 — pull sentences, synthesise via Piper, push audio chunks.
+        Stage 2 — pull sentences, synthesise via alice-tts, push audio chunks.
 
         Always pushes the `None` sentinel onto `audio_queue` on exit so the
         send stage terminates even on barge-in or error.
@@ -415,18 +425,17 @@ class VoicePipeline:
                     # Drain remaining sentences without synthesising them.
                     continue
                 is_thinking_msg = isinstance(sentence, _ThinkingMessage)
+                # The waiting message is a fixed German text (AK-6).
+                language = (
+                    config.DEFAULT_LANGUAGE_CODE if is_thinking_msg else self._answer_language
+                )
                 await self._send_status(STATUS_TTS_GENERATING)
-                logger.info("TTS sentence: %r", sentence, extra=self._log)
-                # BUG-5: announce Piper's actual sample rate on the first chunk
-                # of the session so the client can decode PCM at the right rate.
-                on_rate = None
-                if not self._audio_format_sent and self._send_audio_format is not None:
-                    async def _on_rate(rate: int) -> None:
-                        self._audio_format_sent = True
-                        await self._send_audio_format(rate)  # type: ignore[misc]
-                    on_rate = _on_rate
+                logger.info("TTS sentence (%s): %r", language, sentence, extra=self._log)
                 async for chunk in tts.synthesize(
-                    sentence, target_rate=self._tts_target_rate, on_first_rate=on_rate
+                    sentence,
+                    target_rate=self._tts_target_rate,
+                    on_first_rate=self._rate_callback(),
+                    language=language,
                 ):
                     if self._interrupt.is_set():
                         break
@@ -463,6 +472,43 @@ class VoicePipeline:
             logger.debug("TTS consumer ended with error during drain", extra=self._log)
 
     async def _speak(self, message: str) -> None:
-        """Speak a single short message (error / prompt). Re-raises TTSError."""
-        async for chunk in tts.synthesize(message, target_rate=self._tts_target_rate):
+        """Speak a fixed German message (error / prompt). Re-raises TTSError."""
+        async for chunk in tts.synthesize(
+            message,
+            target_rate=self._tts_target_rate,
+            on_first_rate=self._rate_callback(),
+            language=config.DEFAULT_LANGUAGE_CODE,
+        ):
             await self._send_audio(chunk)
+
+    def _rate_callback(self) -> Optional[Callable[[int], Awaitable[None]]]:
+        """
+        BUG-5: announce the TTS sample rate once per session, before the first
+        audio chunk — also when that first audio is a spoken error message.
+        """
+        if self._audio_format_sent or self._send_audio_format is None:
+            return None
+
+        async def _on_rate(rate: int) -> None:
+            if self._audio_format_sent:
+                return
+            self._audio_format_sent = True
+            await self._send_audio_format(rate)  # type: ignore[misc]
+
+        return _on_rate
+
+    async def _resolve_language(self) -> str:
+        """
+        Language of the LLM answer for this turn (PROJ-144): the stored
+        profile language of the user the turn runs for. Guests, users without
+        a profile and DB problems → German.
+        """
+        user_id = self.user_id
+        if not user_id or user_id == "guest" or not speaker_db.is_ready():
+            return config.DEFAULT_LANGUAGE_CODE
+        try:
+            stored = await speaker_db.get_language(user_id)
+        except Exception as exc:  # noqa: BLE001 — never fail a turn over the voice language
+            logger.warning("User language lookup failed: %s — using German", exc, extra=self._log)
+            return config.DEFAULT_LANGUAGE_CODE
+        return config.normalize_language(stored)
