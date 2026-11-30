@@ -22,9 +22,10 @@ async def test_new_parent_keeps_finished_stages(reg, repo_dir):  # PROJ-124 AK-1
                            parents=[mail], complete=True)
     assert r["id"] == sid and not r["created"] and r["changed"]
     st = await stages(reg, sid)
-    assert all(st[s]["state"] == "done" for s in ("extract", "classify", "rag", "wiki"))
-    # `database` stores the locations (PROJ-119), the new archive path resets it as before
-    assert st["database"]["state"] == "pending"
+    assert all(st[s]["state"] == "done" for s in ("extract", "classify", "wiki"))
+    # `database` stores the locations (PROJ-119), the new archive path resets it as before;
+    # `rag` carries `parents` at every chunk (PROJ-127): a new parent re-indexes (no LLM)
+    assert st["database"]["state"] == "pending" and st["rag"]["state"] == "pending"
     fm, _ = read_fm(repo_dir, (await reg.get_source(sid))["path"])
     assert fm["parents"] == [mail]
 

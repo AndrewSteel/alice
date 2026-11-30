@@ -896,7 +896,8 @@ class Registry:
     async def claim(self, stage: str, limit: int = 1, kinds: list[str] | None = None,
                     requires: list[str] | None = None, include_deleted: bool = False,
                     registered_since: datetime | None = None, registered_before: datetime | None = None,
-                    source_ids: list[str] | None = None) -> dict:
+                    source_ids: list[str] | None = None, settled: list[str] | None = None,
+                    changed_since: datetime | None = None) -> dict:
         """Take over due work exclusively (AK-15). Paused while the repo is unavailable (AK-30).
         `kinds` restricts the work to these source kinds (PROJ-117); such claims are served from the
         register, so the Redis queue is never drained of sources of other kinds.
@@ -906,16 +907,21 @@ class Registry:
         the `requires` check, so a stage can remove what it derived from them.
         `registered_since` / `registered_before` (PROJ-125): only sources registered at/after resp. before
         this time (new images before the backlog); `source_ids`: only these sources (triggered one by one).
-        Such claims are served from the register as well."""
+        Such claims are served from the register as well.
+        `settled` (PROJ-127): only sources whose listed stages are done, skipped or failed_permanent (rag
+        indexes documents whose classification failed for good); not checked for deleted sources.
+        `changed_since` (PROJ-127): only work that became due at/after this time (stage changed since),
+        without rebuild work: new and changed sources before the backlog."""
         async with self.pool.acquire() as con:
             await self._require_stage(con, stage)
             if not self.available:
                 return {"paused": True, "reason": self.unavailable_reason, "items": []}
             items = []
-            for name in requires or []:
+            for name in [*(requires or []), *(settled or [])]:
                 await self._require_stage(con, name)
             plain = (not kinds and not requires and not include_deleted and registered_since is None
-                     and registered_before is None and source_ids is None)
+                     and registered_before is None and source_ids is None and not settled
+                     and changed_since is None)
             ids = await self.queue.due(stage, limit * 5) if plain else None
             if ids is not None:
                 for sid in ids:
@@ -944,6 +950,11 @@ class Registry:
                            AND ($6::timestamptz IS NULL OR s.created_at >= $6)
                            AND ($7::timestamptz IS NULL OR s.created_at < $7)
                            AND ($8::text[] IS NULL OR ss.source_id = ANY($8::text[]))
+                           AND ($9::text[] IS NULL OR s.deleted OR NOT EXISTS (
+                                SELECT 1 FROM alice.source_stages r WHERE r.source_id = ss.source_id
+                                   AND r.stage = ANY($9::text[])
+                                   AND r.state NOT IN ('done', 'skipped', 'failed_permanent')))
+                           AND ($10::timestamptz IS NULL OR (ss.updated_at >= $10 AND ss.rebuild_run IS NULL))
                          ORDER BY ss.rebuild_run IS NOT NULL, COALESCE(ss.next_retry_at, ss.updated_at)
                          LIMIT $2 FOR UPDATE OF ss SKIP LOCKED)
                     UPDATE alice.source_stages ss SET {self._CLAIM_SET}
@@ -952,7 +963,7 @@ class Registry:
                        AND {claimable}
                     RETURNING {self._CLAIM_RETURN}
                     """, stage, limit - len(items), kinds or None, requires or None, ids is None,
-                    registered_since, registered_before, source_ids)
+                    registered_since, registered_before, source_ids, settled or None, changed_since)
                 items.extend(sorted((dict(r) for r in rows), key=lambda r: r["rebuild"]))
             await self._mark_served(con, stage, {it["kind"] for it in items})
         return {"paused": False, "reason": None, "items": items}
