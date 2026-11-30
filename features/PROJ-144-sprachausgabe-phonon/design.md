@@ -103,7 +103,7 @@ Deploy-Schritte für den Menschen:
 - **Abweichungen:** keine von der Spec. Historische Doku (`features/old/`, archivierte PRD, Phasen-Zusammenfassungen, Planung) bleibt unverändert; in der Phasentabelle des README ist Piper als Historie mit Hinweis auf PROJ-144 stehen geblieben.
 
 ## Deployment (2026-11-30)
-- Deployt von `dev` (PR #24): `alice-tts` neu, `alice-speech-gateway` neu gebaut, `wyoming-piper` gestoppt und entfernt. Gateway-`.env` unverändert gelassen: `TTS_URI` hat den Standardwert `tcp://alice-tts:10200`, ein altes `PIPER_URI` wird ignoriert.
+- Deployt von `dev` (PR #24): `alice-tts` neu, `alice-speech-gateway` neu gebaut, `wyoming-piper` gestoppt und entfernt. Gateway-`.env` unverändert gelassen: `TTS_URI` hat den Standardwert `tcp://alice-tts:10200`; ein `PIPER_URI` war dort nie gesetzt. `/srv/hot/piper-voices` ist ein eigenes ZFS-Dataset (`zpool_hot/hot/piper-voices`), Entfernen per `zfs destroy` durch den Menschen.
 - Hugging Face: Der erste Token war abgelaufen, danach fehlte die Freigabe des gated Repos. Mit gültigem Token und Freigabe lädt `alice-tts` Modell, Stimmenkatalog und nur die konfigurierten Stimmen in `/srv/hot/phonon` (73 MB). Neue Stimmen werden beim Start nachgeladen, dafür muss Hugging Face erreichbar und der Token gültig sein.
 - **Nebenbefund beim Gateway-Rebuild (behoben, a5bb211):** Der Neubau zog `huggingface_hub` 2.5; `speechbrain` 1.0.x braucht `requests` und `hf_hub_download(use_auth_token=…)`, beides fehlt ab `huggingface_hub` 1.0, die Sprecher-Erkennung war still aus. Fix: `huggingface_hub<1.0` in `alice-speech-gateway/constraints.txt`.
 
