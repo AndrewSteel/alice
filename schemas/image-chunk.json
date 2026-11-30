@@ -1,0 +1,361 @@
+{
+  "class": "ImageChunk",
+  "description": "Chunks of images (description, text in the image) from the source markdown (PROJ-127)",
+  "vectorizer": "text2vec-transformers",
+  "vectorIndexConfig": {
+    "distance": "cosine"
+  },
+  "moduleConfig": {
+    "text2vec-transformers": {
+      "vectorizeClassName": false
+    }
+  },
+  "properties": [
+    {
+      "name": "text",
+      "description": "Chunk text: head chunk (title, summary, key facts) or a piece of the full text. The only vectorized and keyword-searchable property",
+      "dataType": [
+        "text"
+      ],
+      "tokenization": "word",
+      "indexFilterable": false,
+      "indexSearchable": true,
+      "moduleConfig": {
+        "text2vec-transformers": {
+          "skip": false,
+          "vectorizePropertyName": false
+        }
+      }
+    },
+    {
+      "name": "source_id",
+      "description": "Source id in the register (alice.sources.id)",
+      "dataType": [
+        "text"
+      ],
+      "indexFilterable": true,
+      "indexSearchable": false,
+      "tokenization": "field",
+      "moduleConfig": {
+        "text2vec-transformers": {
+          "skip": true,
+          "vectorizePropertyName": false
+        }
+      }
+    },
+    {
+      "name": "chunk_kind",
+      "description": "head (exactly one per source) or text (full-text chunk)",
+      "dataType": [
+        "text"
+      ],
+      "indexFilterable": true,
+      "indexSearchable": false,
+      "tokenization": "field",
+      "moduleConfig": {
+        "text2vec-transformers": {
+          "skip": true,
+          "vectorizePropertyName": false
+        }
+      }
+    },
+    {
+      "name": "chunk_index",
+      "description": "Position of the chunk in the source (head = 0, full text from 1)",
+      "dataType": [
+        "int"
+      ],
+      "indexFilterable": true,
+      "indexRangeFilters": true,
+      "moduleConfig": {
+        "text2vec-transformers": {
+          "skip": true,
+          "vectorizePropertyName": false
+        }
+      }
+    },
+    {
+      "name": "page_type",
+      "description": "Kind of page marker: Seite, Folie or Blatt; empty without page markers",
+      "dataType": [
+        "text"
+      ],
+      "indexFilterable": true,
+      "indexSearchable": false,
+      "tokenization": "field",
+      "moduleConfig": {
+        "text2vec-transformers": {
+          "skip": true,
+          "vectorizePropertyName": false
+        }
+      }
+    },
+    {
+      "name": "page",
+      "description": "Page/slide number or sheet name the chunk comes from; empty without page markers",
+      "dataType": [
+        "text"
+      ],
+      "indexFilterable": true,
+      "indexSearchable": false,
+      "tokenization": "field",
+      "moduleConfig": {
+        "text2vec-transformers": {
+          "skip": true,
+          "vectorizePropertyName": false
+        }
+      }
+    },
+    {
+      "name": "page_number",
+      "description": "Page or slide number as a number (not for sheets)",
+      "dataType": [
+        "int"
+      ],
+      "indexFilterable": true,
+      "indexRangeFilters": true,
+      "moduleConfig": {
+        "text2vec-transformers": {
+          "skip": true,
+          "vectorizePropertyName": false
+        }
+      }
+    },
+    {
+      "name": "title",
+      "description": "Title of the source",
+      "dataType": [
+        "text"
+      ],
+      "indexFilterable": true,
+      "indexSearchable": false,
+      "tokenization": "word",
+      "moduleConfig": {
+        "text2vec-transformers": {
+          "skip": true,
+          "vectorizePropertyName": false
+        }
+      }
+    },
+    {
+      "name": "language",
+      "description": "Language of the source (ISO code)",
+      "dataType": [
+        "text"
+      ],
+      "indexFilterable": true,
+      "indexSearchable": false,
+      "tokenization": "field",
+      "moduleConfig": {
+        "text2vec-transformers": {
+          "skip": true,
+          "vectorizePropertyName": false
+        }
+      }
+    },
+    {
+      "name": "parents",
+      "description": "Source ids of the mails this source is an attachment of",
+      "dataType": [
+        "text[]"
+      ],
+      "indexFilterable": true,
+      "indexSearchable": false,
+      "tokenization": "field",
+      "moduleConfig": {
+        "text2vec-transformers": {
+          "skip": true,
+          "vectorizePropertyName": false
+        }
+      }
+    },
+    {
+      "name": "indexed_at",
+      "description": "Time the chunk was written",
+      "dataType": [
+        "date"
+      ],
+      "indexFilterable": true,
+      "indexRangeFilters": true,
+      "moduleConfig": {
+        "text2vec-transformers": {
+          "skip": true,
+          "vectorizePropertyName": false
+        }
+      }
+    },
+    {
+      "name": "generation",
+      "description": "Checksum of the indexed state of the source (replaced as a whole)",
+      "dataType": [
+        "text"
+      ],
+      "indexFilterable": true,
+      "indexSearchable": false,
+      "tokenization": "field",
+      "moduleConfig": {
+        "text2vec-transformers": {
+          "skip": true,
+          "vectorizePropertyName": false
+        }
+      }
+    },
+    {
+      "name": "taken",
+      "description": "Capture time (EXIF, camera clock)",
+      "dataType": [
+        "date"
+      ],
+      "indexFilterable": true,
+      "indexRangeFilters": true,
+      "moduleConfig": {
+        "text2vec-transformers": {
+          "skip": true,
+          "vectorizePropertyName": false
+        }
+      }
+    },
+    {
+      "name": "city",
+      "description": "City",
+      "dataType": [
+        "text"
+      ],
+      "indexFilterable": true,
+      "indexSearchable": false,
+      "tokenization": "word",
+      "moduleConfig": {
+        "text2vec-transformers": {
+          "skip": true,
+          "vectorizePropertyName": false
+        }
+      }
+    },
+    {
+      "name": "district",
+      "description": "District",
+      "dataType": [
+        "text"
+      ],
+      "indexFilterable": true,
+      "indexSearchable": false,
+      "tokenization": "word",
+      "moduleConfig": {
+        "text2vec-transformers": {
+          "skip": true,
+          "vectorizePropertyName": false
+        }
+      }
+    },
+    {
+      "name": "country",
+      "description": "Country",
+      "dataType": [
+        "text"
+      ],
+      "indexFilterable": true,
+      "indexSearchable": false,
+      "tokenization": "word",
+      "moduleConfig": {
+        "text2vec-transformers": {
+          "skip": true,
+          "vectorizePropertyName": false
+        }
+      }
+    },
+    {
+      "name": "country_code",
+      "description": "ISO 3166-1 alpha-2 country code",
+      "dataType": [
+        "text"
+      ],
+      "indexFilterable": true,
+      "indexSearchable": false,
+      "tokenization": "field",
+      "moduleConfig": {
+        "text2vec-transformers": {
+          "skip": true,
+          "vectorizePropertyName": false
+        }
+      }
+    },
+    {
+      "name": "camera_make",
+      "description": "Camera manufacturer",
+      "dataType": [
+        "text"
+      ],
+      "indexFilterable": true,
+      "indexSearchable": false,
+      "tokenization": "word",
+      "moduleConfig": {
+        "text2vec-transformers": {
+          "skip": true,
+          "vectorizePropertyName": false
+        }
+      }
+    },
+    {
+      "name": "camera_model",
+      "description": "Camera model",
+      "dataType": [
+        "text"
+      ],
+      "indexFilterable": true,
+      "indexSearchable": false,
+      "tokenization": "word",
+      "moduleConfig": {
+        "text2vec-transformers": {
+          "skip": true,
+          "vectorizePropertyName": false
+        }
+      }
+    },
+    {
+      "name": "latitude",
+      "description": "GPS latitude in decimal degrees",
+      "dataType": [
+        "number"
+      ],
+      "indexFilterable": true,
+      "indexRangeFilters": true,
+      "moduleConfig": {
+        "text2vec-transformers": {
+          "skip": true,
+          "vectorizePropertyName": false
+        }
+      }
+    },
+    {
+      "name": "longitude",
+      "description": "GPS longitude in decimal degrees",
+      "dataType": [
+        "number"
+      ],
+      "indexFilterable": true,
+      "indexRangeFilters": true,
+      "moduleConfig": {
+        "text2vec-transformers": {
+          "skip": true,
+          "vectorizePropertyName": false
+        }
+      }
+    },
+    {
+      "name": "section",
+      "description": "Section of the image markdown: Beschreibung or Text im Bild",
+      "dataType": [
+        "text"
+      ],
+      "indexFilterable": true,
+      "indexSearchable": false,
+      "tokenization": "field",
+      "moduleConfig": {
+        "text2vec-transformers": {
+          "skip": true,
+          "vectorizePropertyName": false
+        }
+      }
+    }
+  ]
+}
