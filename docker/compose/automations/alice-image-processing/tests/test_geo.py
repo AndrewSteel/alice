@@ -11,18 +11,18 @@ H = "ab" * 32
 
 
 async def test_takeover_first_filled_object(weaviate, weaviate_mock):  # AK-10, EC-5, EC-6
-    weaviate_mock.objects[H] = [{"country": None, "country_code": None, "city": None, "district": None},
+    weaviate_mock.objects["sha256:" + H] = [{"country": None, "country_code": None, "city": None, "district": None},
                                 {"country": "Italien", "country_code": "it", "city": None, "district": None},
                                 {"country": "Frankreich", "country_code": "FR", "city": "Paris", "district": None}]
     loc = await weaviate.lookup("sha256:" + H)
     assert loc == {"country": "Italien", "country_code": "IT", "city": None, "district": None}
-    assert f'valueText: "{H}"' in weaviate_mock.queries[0] and "file_hash" in weaviate_mock.queries[0]
+    assert f'valueText: "sha256:{H}"' in weaviate_mock.queries[0] and "file_hash" in weaviate_mock.queries[0]
     assert weaviate_mock.methods == ["POST /v1/graphql"]  # read only (AK-40)
 
 
 async def test_no_object_or_no_place(weaviate, weaviate_mock):  # AK-11
     assert await weaviate.lookup("sha256:" + H) is None
-    weaviate_mock.objects[H] = [{"country": "", "city": None}]
+    weaviate_mock.objects["sha256:" + H] = [{"country": "", "city": None}]
     assert await weaviate.lookup("sha256:" + H) is None
 
 
@@ -33,8 +33,8 @@ async def test_weaviate_down(weaviate, weaviate_mock):  # AK-12
 
 
 def test_old_hash():
-    assert old_hash("sha256:" + H.upper()) == H
-    assert old_hash(H) == H
+    assert old_hash("sha256:" + H.upper()) == "sha256:" + H
+    assert old_hash(H) == "sha256:" + H
     assert old_hash("sha256:1234") is None and old_hash('x" } }') is None
 
 
@@ -82,3 +82,14 @@ async def test_rate_limit_under_concurrency():
     stamps.sort()
     for t in stamps:
         assert sum(1 for s in stamps if t <= s < t + 1.0) <= 5
+
+
+async def test_takeover_country_in_german(weaviate, weaviate_mock):  # old system stored English names
+    weaviate_mock.objects["sha256:" + H] = [{"country": "Germany", "country_code": "de", "city": "Braunlage",
+                                             "district": None}]
+    assert await weaviate.lookup("sha256:" + H) == {"country": "Deutschland", "country_code": "DE",
+                                                    "city": "Braunlage", "district": None}
+    weaviate_mock.objects["sha256:" + H] = [{"country": "Russia", "country_code": "RU", "city": None}]
+    assert (await weaviate.lookup("sha256:" + H))["country"] == "Russland"
+    weaviate_mock.objects["sha256:" + H] = [{"country": "Atlantis", "country_code": None, "city": None}]
+    assert (await weaviate.lookup("sha256:" + H))["country"] == "Atlantis"  # no code: keep the old name

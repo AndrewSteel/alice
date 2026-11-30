@@ -289,7 +289,7 @@ class Describer(Base):
         items: list[dict] = []
         try:
             try:
-                requested = await self.store.requested()
+                requested = await self.store.requested(free)  # forget only what this round claims
                 self._db_up()
             except Exception as exc:
                 self._db_down(exc)

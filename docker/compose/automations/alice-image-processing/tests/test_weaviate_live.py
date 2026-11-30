@@ -31,9 +31,9 @@ async def weaviate_live():
         await c.delete("/v1/schema/Image")
         r = await c.post("/v1/schema", json=schema)
         assert r.status_code == 200, r.text
-        objs = [{"file_hash": H1, "country": None, "city": None},
-                {"file_hash": H1, "country": "Italien", "country_code": "IT", "city": "Rimini", "district": "Centro"},
-                {"file_hash": H2, "country": "Deutschland", "country_code": "DE"}]
+        objs = [{"file_hash": "sha256:" + H1, "country": None, "city": None},
+                {"file_hash": "sha256:" + H1, "country": "Italien", "country_code": "IT", "city": "Rimini", "district": "Centro"},
+                {"file_hash": "sha256:" + H2, "country": "Germany", "country_code": "DE"}]
         for o in objs:
             r = await c.post("/v1/objects", json={"class": "Image", "properties": {k: v for k, v in o.items() if v},
                                                   "vector": [0.1, 0.2, 0.3]})

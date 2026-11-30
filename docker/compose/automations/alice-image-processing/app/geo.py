@@ -8,6 +8,7 @@ import time
 from collections import deque
 
 import httpx
+from babel import Locale
 
 from .errors import TransientError
 
@@ -35,10 +36,20 @@ def filled(loc: dict | None) -> bool:
 
 
 def old_hash(register_hash: str) -> str | None:
-    """`sha256:<hex>` of the register → plain hex as stored by the old system; None if not sha256."""
+    """Register hash → `sha256:<hex>` as stored by the old system in `file_hash`; None if not sha256."""
     value = (register_hash or "").strip().lower()
     value = value[len("sha256:"):] if value.startswith("sha256:") else value
-    return value if _HEX.match(value) else None
+    return f"sha256:{value}" if _HEX.match(value) else None
+
+
+_COUNTRIES_DE = Locale("de").territories
+
+
+def german_country(loc: dict) -> dict:
+    """The old system stored English country names: derive the German name from the ISO code
+    (CLDR common names, like Geoapify's German answers); without a known code keep the old name."""
+    name = _COUNTRIES_DE.get(loc.get("country_code") or "")
+    return {**loc, "country": name} if name else loc
 
 
 class OldWeaviate:
@@ -76,7 +87,7 @@ class OldWeaviate:
         for obj in objects:
             loc = location(**{k: obj.get(k) for k in LOCATION_KEYS})
             if filled(loc):
-                return loc
+                return german_country(loc)
         return None
 
 

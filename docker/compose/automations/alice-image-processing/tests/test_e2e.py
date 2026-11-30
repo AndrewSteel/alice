@@ -219,7 +219,7 @@ async def test_without_exif(env):  # AK-7
 async def test_exif_from_original_not_from_weaviate(env, weaviate_mock):  # AK-9
     await backlog_boundary_now(env)
     sid = await env.register(gps=RIMINI)
-    weaviate_mock.objects[f"{env.counter:064x}"] = [{"country": "Italien", "country_code": "IT", "city": "Rimini",
+    weaviate_mock.objects[f"sha256:{env.counter:064x}"] = [{"country": "Italien", "country_code": "IT", "city": "Rimini",
                                                      "district": None, "camera_make": "Nikon",
                                                      "exif_datetime": "1999-01-01T00:00:00Z"}]
     await locate_all(env)
@@ -232,7 +232,7 @@ async def test_exif_from_original_not_from_weaviate(env, weaviate_mock):  # AK-9
 async def test_takeover_without_geoapify(env, weaviate_mock, geoapify_mock):  # AK-10
     await backlog_boundary_now(env)
     sid = await env.register(gps=RIMINI)
-    weaviate_mock.objects[f"{env.counter:064x}"] = [{"country": "Deutschland", "country_code": "de",
+    weaviate_mock.objects[f"sha256:{env.counter:064x}"] = [{"country": "Deutschland", "country_code": "de",
                                                      "city": "Köln", "district": "Ehrenfeld"}]
     await locate_all(env)
     assert (await doc(env, sid))["frontmatter"]["location"] == {"country": "Deutschland", "country_code": "DE",
@@ -250,7 +250,7 @@ async def test_weaviate_down_waits_then_takes_over(env, weaviate_mock, geoapify_
     assert any("Altes Weaviate nicht erreichbar" in w for w in env.locator.health()[1])
     # Weaviate is back: due again after the wait
     weaviate_mock.down = False
-    weaviate_mock.objects[f"{env.counter:064x}"] = [{"country": "Italien", "country_code": "IT", "city": "Rimini",
+    weaviate_mock.objects[f"sha256:{env.counter:064x}"] = [{"country": "Italien", "country_code": "IT", "city": "Rimini",
                                                      "district": None}]
     env.locator.weaviate_paused_until = 0
     async with env.pool.acquire() as con:
@@ -264,7 +264,7 @@ async def test_takeover_switched_off(env, weaviate_mock, geoapify_mock):  # AK-1
     env.workers(location_takeover=False)
     await backlog_boundary_now(env)
     sid = await env.register(gps=RIMINI)
-    weaviate_mock.objects[f"{env.counter:064x}"] = [{"country": "X", "city": "Y"}]
+    weaviate_mock.objects[f"sha256:{env.counter:064x}"] = [{"country": "X", "city": "Y"}]
     await locate_all(env)
     assert weaviate_mock.methods == [] and len(geoapify_mock.requests) == 1
     assert (await doc(env, sid))["frontmatter"]["location"]["city"] == "Rimini"
@@ -467,6 +467,21 @@ async def test_trigger_one_backlog_image(env, gateway):  # AK-33
         assert (await c.post(f"/describe/{b}")).status_code == 200
     await describe_all(env)
     assert len(gateway.requests) == 2
+
+
+async def test_trigger_many_backlog_images_one_at_a_time(env, gateway):  # AK-33 (sample of 30-50, concurrency 1)
+    from app import main
+
+    assert env.describer.s.concurrency == 1
+    ids = [await env.register() for _ in range(4)]
+    await backlog_boundary_now(env)
+    main.app.state.registry, main.app.state.store = env.client, env.store
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=main.app), base_url="http://img") as c:
+        for sid in ids:
+            assert (await c.post(f"/describe/{sid}")).status_code == 200
+    await describe_all(env)
+    assert [(await stage(env, sid))["state"] for sid in ids] == ["done"] * 4
+    assert len(gateway.requests) == 4 and await env.store.requested() == []
 
 
 async def test_concurrency_one(env, gateway):  # AK-34
