@@ -6,3 +6,8 @@
 # it, a conflicting dependency fails the build instead.
 torch==2.3.1+cu121
 torchaudio==2.3.1+cu121
+# speechbrain 1.0.x calls hf_hub_download(use_auth_token=...) and imports
+# requests; huggingface_hub >= 1.0 dropped both, which silently disabled
+# Speaker-ID on rebuild ("No module named 'requests'", then "unexpected
+# keyword argument 'use_auth_token'", 2026-11-30).
+huggingface_hub<1.0
