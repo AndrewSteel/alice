@@ -95,7 +95,7 @@ Alle Wege: Ergebnis wird quadratisch zugeschnitten (Dokument/Mail/Text oben, Bil
 - Pakete: `fastapi`, `uvicorn`, `httpx`, `asyncpg`, `pymupdf`, `Pillow`, `pillow-heif`; im Image `libreoffice-writer-nogui`, `libreoffice-calc-nogui`, `libreoffice-impress-nogui`, `fonts-dejavu-core`, `fonts-liberation`, `tini`.
 - Neue Umgebungsvariablen (Platzhalter in `.env.example` von `alice-thumbnails`): `REGISTRY_URL`, `POSTGRES_DSN`, `THUMBNAIL_DIR` (/srv/warm/thumbnails), `THUMBNAIL_CONCURRENCY` (2), `THUMBNAIL_TIMEOUT_SECONDS` (120), `THUMBNAIL_TEXT_CHARS` (2000), `THUMBNAIL_POLL_SECONDS` (10), `THUMBNAIL_HEARTBEAT_SECONDS` (60), `THUMBNAIL_NAS_ROOT` (/mnt/nas), `THUMBNAIL_MISSING_RETRY_SECONDS` (3600), `THUMBNAIL_NAS_RETRY_SECONDS` (60), `THUMBNAIL_REGISTRY_GRACE_SECONDS` (60).
 - `alice-etl-rebuild`: `THUMBNAIL_URL` (http://alice-thumbnails:8021; leer = Ebene 8 aus).
-- Compose: `alice-thumbnails` mit `nas-volumes.yml` (nur lesend), Bind-Mount `/srv/warm/thumbnails` (schreibend, Besitzer = NAS-Konto 1000:100), Netze `backend` (Register, Postgres, etl-rebuild).
+- Compose: `alice-thumbnails` mit `nas-volumes.yml` (nur lesend), Bind-Mount `/srv/warm/thumbnails` (schreibend, Besitzer = NAS-Konto, UID:GID aus `user` in `nas-volumes.yml`; Beispielwert 1000:100), Netze `backend` (Register, Postgres, etl-rebuild).
 
 ## F) Test- und Deploy-Plan
 | AK | Nachweis | Art |
@@ -114,7 +114,7 @@ Alle Wege: Ergebnis wird quadratisch zugeschnitten (Dokument/Mail/Text oben, Bil
 
 Deploy-Schritte (Mensch):
 1. Migration `sql/migrations/2026-11-30_PROJ-126_thumbnails.sql` anwenden.
-2. Ablageordner anlegen: `sudo mkdir -p /srv/warm/thumbnails && sudo chown 1000:100 /srv/warm/thumbnails`.
+2. Ablageordner anlegen: `sudo mkdir -p /srv/warm/thumbnails && sudo chown <UID:GID> /srv/warm/thumbnails` mit `<UID:GID>` = `user` aus `docker/compose/automations/nas-volumes.yml` (nicht pauschal 1000:100).
 3. `.env` für `alice-thumbnails` aus `.env.example` (lokal anlegen, wird mitsynchronisiert); in der `.env` von `alice-etl-rebuild` `THUMBNAIL_URL=http://alice-thumbnails:8021` ergänzen.
 4. In n8n `alice-dms-thumbnailer` und `alice-dms-thumbnailer-backfill` deaktivieren.
 5. Sync, `make rebuild s=automations/alice-source-registry`, `make rebuild s=automations/alice-etl-rebuild`, `make rebuild s=automations/alice-thumbnails`.
@@ -145,3 +145,11 @@ Deploy-Schritte (Mensch):
 - **Bekannte Folge, keine Abweichung:** Hängt der Mail-Import nachträglich Anhang-Links an den Inhaltsteil einer Mail (PROJ-124), ändert sich der Inhaltsteil, und die Karte wird einmal neu erzeugt. Während der Bestand abgearbeitet wird, meldet Ebene 3 des Abgleichs `thumbnail`-Stufen, die länger als 24 h `pending` sind (wie bei PROJ-125).
 - **Zeilenumbruch (Rückgabe aus der Abnahme, AK-12):** `wrap()` bestimmt den Umbruchpunkt überlanger Wörter per binärer Suche (gemessen werden nur Präfixe bis zur Zeilenbreite in Pixeln als Zeichenzahl) und hört nach `max_lines` Zeilen auf: Textvorschau und Mailtext so viele, wie auf das Bild passen, Betreff 4 (für das „…“ nach 3 Zeilen). Lange Zeichenfolgen ohne Leerzeichen brauchen damit Millisekunden statt mehr als 120 s.
 - Abweichungen von der Spec: keine.
+
+## Deployment (2026-11-30)
+
+- Deploy-Schritte 1–5 durchgeführt (Migration, Ablageordner, `.env`, n8n-Workflows `alice-dms-thumbnailer` und `-backfill` deaktiviert, Sync und Rebuilds).
+- **Problem beim Deploy:** Der Ablageordner war nach Schritt 2 im PR (`chown 1000:100`) nicht beschreibbar, denn der Container läuft als NAS-Konto aus `nas-volumes.yml`, und das hat auf dem Server eine andere UID. Der Dienst verhielt sich wie in EC-10 vorgesehen (Arbeit zurück, Pause, „unhealthy“, nichts `failed`). Behoben mit `chown` auf die UID:GID aus `nas-volumes.yml`; danach lief der Dienst ohne Neustart weiter. Deploy-Schritt 2 oben ist entsprechend korrigiert.
+- **Live-Test AK-37 (teilweise):** Dienst `healthy`, nach wenigen Minuten über 400 Vorschaubilder, keine Fehler. Stichprobe PDF (3×) und ODT optisch korrekt (erste Seite, oben zugeschnitten). Offen: Präsentation, HEIC-Foto, Mail-Karte, sobald der Bestand dort angekommen ist (Stand beim Deploy: rund 2.500 Dokumente, 7.600 Mails und 52.600 Bilder offen).
+- **Live-Test AK-38:** offen, erster nächtlicher Abgleich mit Ebene 8 am 2026-12-01.
+- Container `alice-dms-thumbnailer` bleibt für die Auslieferung des Altbestands in der WebApp und für `DELETE /thumbnail/{uuid}` aus `alice-dms-lifecycle`/`alice-mail-reconcile` in Betrieb, bis PROJ-128 umstellt.
