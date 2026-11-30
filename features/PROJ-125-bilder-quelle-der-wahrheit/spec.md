@@ -67,7 +67,8 @@ Das Feature hat keine Oberfläche. Getestet wird mit Testbildern als Originale, 
 
 ### Ort
 - Nur für Bilder mit GPS-Koordinaten; ohne GPS gilt der Schritt als `skipped`.
-- **Übernahme:** Gibt es in der alten Collection `Image` ein Objekt mit gleichem `file_hash` und gefülltem Ort, werden `country`, `country_code`, `city`, `district` übernommen, ohne Geoapify-Aufruf.
+- **Übernahme:** Gibt es in der alten Collection `Image` ein Objekt mit gleichem `file_hash`, gefülltem Ort **und denselben Koordinaten** wie im EXIF des Originals (Abweichung höchstens ca. 0,001°, etwa 100 m), werden `city`, `district` und `country_code` übernommen, ohne Geoapify-Aufruf. `country` wird aus `country_code` auf Deutsch gebildet (das alte System speicherte englische Ländernamen); ohne bekannten Code bleibt der alte Name.
+- Hintergrund: Das alte System hat bei Süd- und West-Koordinaten das Vorzeichen verloren; seine Orte dort sind falsch (z. B. New York → Kirgisistan). Passen die Koordinaten nicht oder fehlen sie im Altobjekt, wird Geoapify gefragt.
 - **Geoapify:** Fehlt das Objekt oder dessen Ort, wird der Ort per Reverse-Geocoding bei Geoapify ermittelt, Ortsnamen auf Deutsch.
 - **Altes Weaviate nicht erreichbar:** Der Schritt gilt als vorübergehend gescheitert und wird später wiederholt, ohne Geoapify-Aufruf und ohne Fehlversuch.
 - **Übernahme abschaltbar** per Konfiguration (Standard: an). Ausgeschaltet wird das alte Weaviate nicht mehr angesprochen; nötig spätestens mit PROJ-142.
@@ -85,12 +86,18 @@ Das Feature hat keine Oberfläche. Getestet wird mit Testbildern als Originale, 
   - Seitenverhältnis bis 2:1 bzw. 1:2: ein Bild, längste Seite auf 1024 px verkleinert (konfigurierbar).
   - Darüber: Zerlegung in höchstens 8 überlappende Teilbilder (ca. 3:2, ca. 10 % Überlappung, links → rechts bzw. oben → unten) plus ein Zusammenfassungs-Aufruf zu **einer** Beschreibung, **einem** Titel und **einer** zusammengeführten Abschrift.
   - Alles oder nichts: scheitert ein Teilbild oder die Zusammenfassung, scheitert die ganze Beschreibung; nie wird eine Teilbeschreibung gespeichert.
+- **Abschrift, die nicht endet:** Bei dichtem oder verdrehtem Text (Notensatz, Formulare, auf dem Kopf stehende Scans) kann das Modell beim Abschreiben in eine Wiederholungsschleife geraten. Deshalb:
+  - Die Anfrage dämpft Wiederholungen, und „Text im Bild“ ist im Prompt auf etwa 3.000 Zeichen begrenzt.
+  - Ist die Antwort trotzdem abgeschnitten (Längengrenze erreicht) oder kein gültiges JSON, folgt sofort ein zweiter Aufruf **ohne Abschrift** (nur Beschreibung und Kurztitel; bei Teilbildern gilt das für die betroffenen Aufrufe).
+  - Gelingt er, ist das Bild ohne Abschnitt „Text im Bild“ erledigt; das Log vermerkt die fehlende Abschrift; kein Fehlversuch.
+  - Scheitert auch der zweite Aufruf, gilt die normale Fehlerregel (Backoff, nach 5 Versuchen `failed_permanent`, sichtbar in PROJ-122).
   - Bilder über 250 Megapixel (konfigurierbar) werden abgelehnt.
 - `description_model` wird mit dem Modellnamen gesetzt.
 
 ### Titel
 - Format: `<Zeitpunkt> <Kurztitel>[ – <Ort>]`, z. B. `2024-07-12 14.03.22 Strand bei Sonnenuntergang – Rimini`.
-- `<Zeitpunkt>` = `taken` im Format `YYYY-MM-DD hh.mm.ss`, ersatzweise `modified` des Originals (wie PROJ-118).
+- `<Zeitpunkt>` = `taken` im Format `YYYY-MM-DD hh.mm.ss`; ersatzweise bei Quellen mit `parents` (Mail-Anhänge) das Datum der ältesten Mail in `parents`, sonst `modified` des Originals (wie PROJ-118). Das Mail-Datum gilt auch, wenn der Anhang zusätzlich als Datei in einem überwachten Ordner liegt.
+- Bereits beschriebene Bilder mit `parents`, ohne `taken` und mit `title` nicht in `manual`, deren Titel noch mit `modified` beginnt, korrigiert der Dienst selbstständig: nur der Zeitpunkt im Titel wird neu gesetzt (Kurztitel und Ortszusatz bleiben, kein Vision-Aufruf), die Markdown wird umbenannt.
 - `<Ort>` = `city`, ersatzweise `country`; ohne Ort entfällt der Zusatz. Kommt der Ort erst nach der Beschreibung, wird der Titel dann ergänzt.
 - Steht `title` in `manual`, wird er nie verändert. Dateiname folgt dem Titel (PROJ-115).
 
@@ -148,7 +155,8 @@ Das Feature hat keine Oberfläche. Getestet wird mit Testbildern als Originale, 
 - [ ] AK-9: Angenommen ein altes Weaviate-Objekt mit gleichem Hash und abweichenden EXIF-Werten, wenn das Bild verarbeitet wird, dann stehen im Frontmatter die Werte aus dem Original.
 
 ### Ort
-- [ ] AK-10: Angenommen ein Bild mit GPS und ein altes `Image`-Objekt mit gleichem `file_hash` und gefülltem Ort, wenn der Ort ermittelt wird, dann stehen `country`, `country_code`, `city`, `district` aus dem Altobjekt in `location`, und Geoapify wird nicht aufgerufen.
+- [ ] AK-10: Angenommen ein Bild mit GPS und ein altes `Image`-Objekt mit gleichem `file_hash`, gefülltem Ort und denselben Koordinaten, wenn der Ort ermittelt wird, dann stehen `country_code`, `city`, `district` aus dem Altobjekt und `country` als deutscher Name zu `country_code` in `location` (Altobjekt `Germany`/`DE` → `Deutschland`), und Geoapify wird nicht aufgerufen.
+- [ ] AK-48: Angenommen ein Bild mit GPS 40.7357/−73.9897 und ein Altobjekt mit gleichem `file_hash`, Koordinaten 40.7357/73.9897 und Ort `Kyrgyzstan`, wenn der Ort ermittelt wird, dann wird nicht übernommen, sondern Geoapify gefragt; ebenso bei einem Altobjekt ohne Koordinaten.
 - [ ] AK-11: Angenommen ein Bild mit GPS ohne Altobjekt (oder Altobjekt ohne Ort), wenn der Ort ermittelt wird, dann wird Geoapify mit deutscher Sprache aufgerufen und das Ergebnis in `location` geschrieben.
 - [ ] AK-12: Angenommen das alte Weaviate ist nicht erreichbar, wenn der Ort eines Bildes ermittelt werden soll, dann wird Geoapify nicht aufgerufen, der Ort bleibt offen ohne Fehlversuch, und nach Rückkehr von Weaviate wird er übernommen bzw. ermittelt.
 - [ ] AK-13: Angenommen die Übernahme ist per Konfiguration abgeschaltet, wenn der Ort ermittelt wird, dann wird Weaviate nicht angesprochen und Geoapify direkt gefragt.
@@ -167,12 +175,19 @@ Das Feature hat keine Oberfläche. Getestet wird mit Testbildern als Originale, 
 - [ ] AK-24: Angenommen ein Panorama, bei dem ein Teilbild-Aufruf scheitert, wenn es beschrieben wird, dann wird keine Beschreibung geschrieben, und der Schritt Beschreibung bekommt einen Fehlversuch mit Backoff.
 - [ ] AK-25: Angenommen ein Bild über 250 Megapixel bzw. eine kaputte Bilddatei, wenn es beschrieben wird, dann steht die Beschreibung sofort auf `failed_permanent` mit lesbarem Grund, ohne Vision-Aufruf.
 - [ ] AK-26: Angenommen das Vision-Modell antwortet leer, mit Timeout oder das Gateway ist nicht erreichbar, wenn ein Bild beschrieben wird, dann bekommt die Beschreibung einen Fehlversuch mit Backoff, und die Markdown bleibt unverändert.
+- [ ] AK-49: Angenommen das (gemockte) Modell liefert für ein Bild zuerst eine an der Längengrenze abgeschnittene Antwort, wenn es beschrieben wird, dann folgt sofort ein zweiter Aufruf ohne Abschrift-Anforderung; liefert dieser Beschreibung und Kurztitel, ist die Beschreibung erledigt, die Markdown hat keinen Abschnitt „Text im Bild“, der Versuchszähler bleibt 0, und das Log nennt die fehlende Abschrift.
+- [ ] AK-50: Angenommen beide Aufrufe aus AK-49 scheitern, wenn das Bild beschrieben wird, dann bekommt die Beschreibung genau einen Fehlversuch mit Backoff, und die Markdown bleibt unverändert.
+- [ ] AK-51: Angenommen ein Bild wird beschrieben, wenn die Anfrage an das Gateway geht, dann enthält sie eine Dämpfung von Wiederholungen, und der Prompt begrenzt „Text im Bild“ auf etwa 3.000 Zeichen.
 
 ### Titel
 - [ ] AK-27: Angenommen ein Bild mit `taken` 2024-07-12 14:03:22, Kurztitel „Strand bei Sonnenuntergang“ und `city` Rimini, wenn es fertig verarbeitet ist, dann ist `title` = `2024-07-12 14.03.22 Strand bei Sonnenuntergang – Rimini`, und die Markdown ist entsprechend umbenannt.
 - [ ] AK-28: Angenommen ein Bild ohne `taken` und ohne Ort, wenn es beschrieben wird, dann beginnt der Titel mit `modified` des Originals und hat keinen Ortszusatz.
 - [ ] AK-29: Angenommen der Ort kommt erst nach der Beschreibung, wenn er geschrieben wird, dann wird der Titel um den Ort ergänzt.
 - [ ] AK-30: Angenommen `title` steht in `manual`, wenn Beschreibung oder Ort geschrieben werden, dann bleibt `title` unverändert.
+- [ ] AK-44: Angenommen ein Bild-Anhang ohne `taken` mit zwei Mails in `parents` (Mail-Daten 2014-07-31 16:06:22 und 2015-01-02 08:00:00), dessen Original im Mail-Archiv eine spätere Änderungszeit hat, wenn es beschrieben wird, dann beginnt der Titel mit `2014-07-31 16.06.22` (Ortszeit wie bei `modified`).
+- [ ] AK-45: Angenommen ein Bild-Anhang ohne `taken`, der zusätzlich als Datei in einem überwachten Ordner liegt, wenn er beschrieben wird, dann beginnt der Titel mit dem Datum der ältesten Mail, nicht mit `modified` der NAS-Datei.
+- [ ] AK-46: Angenommen ein bereits beschriebener Bild-Anhang ohne `taken`, dessen Titel mit `modified` beginnt, wenn der Dienst läuft, dann ist der Zeitpunkt im Titel durch das Mail-Datum ersetzt, Kurztitel und Ortszusatz sind unverändert, die Markdown ist umbenannt, und das Vision-Modell wurde nicht aufgerufen; steht `title` in `manual`, bleibt er unverändert.
+- [ ] AK-47: Angenommen ein Bild mit `taken`, wenn es Mails in `parents` hat, dann beginnt der Titel weiterhin mit `taken`.
 
 ### Reihenfolge, Last und Bestand
 - [ ] AK-31: Angenommen der Bestand ist gesperrt, wenn Bestandsbilder und neue Bilder offen sind, dann werden nur die neuen Bilder beschrieben; der Ort wird für beide ermittelt.
@@ -211,6 +226,7 @@ Das Feature hat keine Oberfläche. Getestet wird mit Testbildern als Originale, 
 - EC-13: Handkorrektur und Beschreibung kurz nacheinander → Handkorrektur zuerst committet, Beschreibung respektiert `manual` (PROJ-115).
 - EC-14: Restart von Redis oder des Dienstes → keine Auswirkung, Arbeit kommt aus dem Register; hängende Arbeit fällt nach Zeitüberschreitung zurück (PROJ-115).
 - EC-15: Mitternacht während das Tageslimit erreicht ist → am neuen Tag läuft das Geocoding selbstständig weiter.
+- EC-16: Bild-Anhang, dessen Mail-Datum fehlt oder ungültig ist → Rückfall auf `modified`, kein Fehler.
 
 ## Technische Anforderungen
 - Testbar ohne NAS, GPU und Internet: Testbilder (mit/ohne EXIF, alle Formate, Panorama, gedreht), Wegwerf-Postgres/Redis/Weaviate (alte Collection `Image` mit Testobjekten), PROJ-115 mit temporärem Git-Repo, Vision-Modell als OpenAI-kompatibler Fake, Geoapify als HTTP-Mock.
@@ -240,3 +256,8 @@ Das Feature hat keine Oberfläche. Getestet wird mit Testbildern als Originale, 
 - Geoapify: Tageslimit 3.000, 5/s, Limit erreicht = warten ohne Fehlversuch, deutsche Ortsnamen; Grenzen wie im alten Prozess (2026-11-26)
 - Ausführliche Beschreibung (~800–1.500 Zeichen), Verbot spekulativer Orts-/Gebäudenamen, Ort als Hinweis im Prompt, Bestand erst nach abgenommener Stichprobe von 30–50 Bildern: Erkenntnisse aus PROJ-114 (erfundenes „Edogawa-Tor der Edo-Burg“), ~52.000 Bilder ≈ 107 h GPU-Zeit sollen nur einmal laufen (2026-11-26)
 - Kein Mail-Kontext im Prompt für Bild-Anhänge: Bildinhalt soll für sich beschrieben werden; bei Bedarf später (2026-11-26)
+- Titelzeitpunkt bei Mail-Anhängen ohne `taken` = Datum der ältesten Mail statt `modified`: Die Stichprobe nach dem Deploy (AK-41) zeigte als Zeitpunkt den Tag der Ablage im Mail-Archiv (2026-11-27); immer Mail-Datum, sobald `parents` vorhanden ist, auch bei zusätzlichem NAS-Fundort (einfach, nachvollziehbar, die Mail ist meist der Ursprung); bereits geschriebene Titel korrigiert der Dienst ohne Vision-Aufruf. Dieselbe Regel für Dokument-Anhänge folgt per `/refine PROJ-118` (dort ~1.900 betroffene Titel) (2026-11-30)
+- Ortsübernahme nur bei übereinstimmenden Koordinaten (Toleranz ca. 0,001°): Das alte System hat das Vorzeichen von Süd-/West-Koordinaten verloren (keine negative Breite/Länge im Altbestand), die Übernahme hätte z. B. New York als Kirgisistan geführt; gefunden im Live-Test (2026-11-30)
+- Deutscher Ländername aus `country_code` bei der Übernahme: Altbestand hat englische Ländernamen, Geoapify liefert deutsche; Ausgabe soll einheitlich Deutsch sein (2026-11-30)
+- Abschrift, die nicht endet: Wiederholungen dämpfen, Abschrift auf ~3.000 Zeichen begrenzen, bei abgeschnittener Antwort sofort zweiter Aufruf ohne Abschrift: in der Stichprobe gerieten ein auf dem Kopf stehender Notenscan und ein dichtes Formular in eine Wiederholungsschleife (1,5–7,7 min je Versuch bis zur Längengrenze, 5 Versuche bis `failed_permanent`); die Beschreibung ist wichtiger als die Abschrift. Endgültig gescheiterte Bilder sieht der Admin in PROJ-122 und korrigiert ggf. das Original (z. B. drehen), PROJ-116 setzt die Stufen dann zurück (2026-11-30)
+- Barcelona-Fall aus der Stichprobe (Ortsname aus Beschriftung, passt nicht zum GPS-Ort) akzeptiert: Einzelfall, Titel von Hand korrigierbar; Prompt-Regel bleibt (2026-11-30)
