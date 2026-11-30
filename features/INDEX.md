@@ -52,7 +52,7 @@ Status: `Roadmap` → `Planned` (Spec fertig) → `Architected` → `In Progress
 | PROJ-141 | 4.5 | Modell-Warmup im LLM-Gateway — ersetzt `alice-llm-model-warmup` | Roadmap | |
 | PROJ-142 | 4.5 | n8n-Abschaltung + Altbestand aufräumen — alte Workflows, Weaviate-Collections und Redis-Keys entfernen, n8n-Container und Stack-Pack `n8n` raus, Doku angleichen | Roadmap | |
 | PROJ-143 | 4.2 | Proaktive Mail-Benachrichtigungen — Chat-Benachrichtigung an `haushalt`/`admin` bei neuen als „Wichtig“ eingestuften Mails (früher in `alice-mail-sync`, entfällt mit PROJ-123); Abhängigkeit von PROJ-123; ausgegliedert beim PROJ-123-Spec-Interview 2026-11-26 | Roadmap | |
-| PROJ-144 | 4.5 | Sprachausgabe auf Phonon 40m Multilingual — Piper TTS (`wyoming-piper`, nur Deutsch) im Speech-Gateway durch Phonon 40m Multilingual ersetzen (WebApp-Voice und Voice PE) | Approved | features/PROJ-144-sprachausgabe-phonon/ |
+| PROJ-144 | 4.5 | Sprachausgabe auf Phonon 40m Multilingual — Piper TTS (`wyoming-piper`, nur Deutsch) im Speech-Gateway durch Phonon 40m Multilingual ersetzen (WebApp-Voice und Voice PE) | Deployed | features/PROJ-144-sprachausgabe-phonon/ |
 
 ## Bau-Reihenfolge Phase 4
 

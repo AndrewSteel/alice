@@ -289,7 +289,7 @@ class Describer(Base):
         items: list[dict] = []
         try:
             try:
-                requested = await self.store.requested()
+                requested = await self.store.requested(free)  # forget only what this round claims
                 self._db_up()
             except Exception as exc:
                 self._db_down(exc)
@@ -491,7 +491,8 @@ class Locator(Base):
         if info.gps:
             if self.weaviate is not None:
                 try:
-                    loc = await self.weaviate.lookup(src.get("hash") or item.get("hash") or "")
+                    loc = await self.weaviate.lookup(src.get("hash") or item.get("hash") or "",
+                                                     info.gps["latitude"], info.gps["longitude"])
                     self.weaviate_reason = ""
                 except WeaviateUnavailable as exc:  # no Geoapify, no failed attempt (AK-12)
                     self.weaviate_reason = str(exc)

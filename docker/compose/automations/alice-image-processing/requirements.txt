@@ -5,3 +5,4 @@ asyncpg>=0.29,<0.31
 Pillow>=10.0,<12.0
 pillow-heif>=0.16,<1.0
 tzdata
+Babel>=2.14,<3.0

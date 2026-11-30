@@ -145,7 +145,7 @@ class FakeGeoapify:
 
 
 class FakeWeaviate:
-    """GraphQL stand-in: objects by file_hash (plain hex, like the old system)."""
+    """GraphQL stand-in: objects by file_hash (`sha256:<hex>`, like the old system)."""
 
     def __init__(self):
         self.objects: dict[str, list[dict]] = {}

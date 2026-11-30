@@ -101,3 +101,20 @@ Deploy-Schritte für den Menschen:
 - **Zusätzlich behoben:** Die Abtastrate wird jetzt auch gemeldet, wenn die erste Ausgabe einer Sitzung eine gesprochene Fehlermeldung ist (vorher nur bei LLM-Sätzen; die WebApp hätte sonst mit dem alten Standardwert abgespielt). Der Standardwert im Frontend ist jetzt 24 kHz.
 - **Start ohne Modell / Healthcheck (Änderung gegenüber dem ersten Entwurf):** Ursprünglich sollte der Dienst erst nach dem Laden lauschen und sich bei einem Ladefehler beenden; der Container-Test hätte dann Testwerte (öffentliches Testmodell) in `tests/container.env` gebraucht. Diese Datei lehnt der Secret-Scan der Factory ab (`*.env`). Deshalb lauscht der Dienst jetzt sofort, der Healthcheck prüft, dass der Wyoming-Server antwortet, und ob die Stimmen geladen sind, steht im Log bzw. prüft `python -m app.healthcheck --ready`. Der Container-Rauchtest prüft EC-1 (Phonon-Laufzeit im Image, klare Fehlermeldung, Fehler-Event statt Audio); echte Synthese im Image wurde mit Phonon 31m manuell geprüft (siehe QA-Bericht).
 - **Abweichungen:** keine von der Spec. Historische Doku (`features/old/`, archivierte PRD, Phasen-Zusammenfassungen, Planung) bleibt unverändert; in der Phasentabelle des README ist Piper als Historie mit Hinweis auf PROJ-144 stehen geblieben.
+
+## Deployment (2026-11-30)
+- Deployt von `dev` (PR #24): `alice-tts` neu, `alice-speech-gateway` neu gebaut, `wyoming-piper` gestoppt und entfernt. Gateway-`.env` unverändert gelassen: `TTS_URI` hat den Standardwert `tcp://alice-tts:10200`; ein `PIPER_URI` war dort nie gesetzt. `/srv/hot/piper-voices` ist ein eigenes ZFS-Dataset (`zpool_hot/hot/piper-voices`), Entfernen per `zfs destroy` durch den Menschen.
+- Hugging Face: Der erste Token war abgelaufen, danach fehlte die Freigabe des gated Repos. Mit gültigem Token und Freigabe lädt `alice-tts` Modell, Stimmenkatalog und nur die konfigurierten Stimmen in `/srv/hot/phonon` (73 MB). Neue Stimmen werden beim Start nachgeladen, dafür muss Hugging Face erreichbar und der Token gültig sein.
+- **Nebenbefund beim Gateway-Rebuild (behoben, a5bb211):** Der Neubau zog `huggingface_hub` 2.5; `speechbrain` 1.0.x braucht `requests` und `hf_hub_download(use_auth_token=…)`, beides fehlt ab `huggingface_hub` 1.0, die Sprecher-Erkennung war still aus. Fix: `huggingface_hub<1.0` in `alice-speech-gateway/constraints.txt`.
+
+### Live-Tests
+- ✅ AK-14: Stimmen gewählt: `TTS_VOICE_DE=Jette`, `TTS_VOICE_EN=Everly`; Log `alice-tts ready, voices: {'de': 'Jette', 'en': 'Everly'}`.
+- ✅ AK-15 (WebApp, Smartphone): Sprache `de` → deutsche Antwort von Jette; Sprache `en` → englische LLM-Antwort von Everly; Wartebotschaft laut Log mit `language=de`.
+- ✅ AK-15 (Voice PE, Deutsch): deutsche Antwort von Jette. Englisch am Voice PE nicht live geprüft: der Sprecher wurde nicht erkannt (conf 0,32/0,37 → Gast → Deutsch, wie AK-4); Sprecher-Erkennung ist PROJ-103.
+- ✅ AK-16: erster Audio-Chunk 52–82 ms (direkt Gateway → alice-tts, je 3 Sätze de/en, gesamter kurzer Satz 450–570 ms); Piper vorher ca. 470 ms.
+- ✅ AK-17: der Prozess von `alice-tts` erscheint nicht in `nvidia-smi`.
+
+### Beobachtet, nicht Teil von PROJ-144 (später gesondert)
+- „Wie spät ist es?“ / „What time is it?“ landet im Schnellpfad als Timer-Abfrage („Es läuft gerade kein Timer.“). Diese feste deutsche Antwort wird bei Nutzersprache `en` mit Everly gesprochen.
+- Feste Texte (Wartebotschaft, Schnellpfad-Antworten) sind deutsch; Übersetzung laut Spec außerhalb des Umfangs.
+- STT ist fest Deutsch: englische Sprache wird teils ins Deutsche transkribiert („Erzähl mir ein kurzes Faktum über den Mond.“); das LLM antwortet bei deutscher Eingabe teils deutsch, das dann Everly spricht.
