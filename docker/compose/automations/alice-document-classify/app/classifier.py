@@ -203,7 +203,7 @@ class Classifier:
             fields["transactions"] = await self.transactions(content, lang, progress)
             fields.update(normalize.balance_check(fields))
         out["title"] = normalize.build_title(data["title"], original_name(fm), fm.get("modified"),
-                                             fm.get("captured"), self.s.timezone)
+                                             fm.get("captured"), self.s.timezone, (mail or {}).get("time"))
         out["summary"] = data["summary"]
         out["summary_language_uncertain"] = lang_uncertain
         out["fields"] = fields

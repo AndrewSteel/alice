@@ -110,6 +110,7 @@ class FakeRegistry:
         self.discard = False
         self.running = 0
         self.max_running = 0
+        self.classified: list[str] = []  # attachments with classify done (title date correction)
 
     def add(self, sid, content="Rechnung", **fm):
         self.docs[sid] = {"id": sid, "frontmatter": frontmatter(id=sid, **fm), "content": content}
@@ -134,6 +135,10 @@ class FakeRegistry:
                           "title": self.docs[sid]["frontmatter"]["title"]})
         self.calls.append(("claim", limit, len(items)))
         return {"paused": False, "reason": None, "items": items}
+
+    async def classified_attachments(self):
+        self._check()
+        return list(self.classified)
 
     async def read_document(self, sid):
         self._check()

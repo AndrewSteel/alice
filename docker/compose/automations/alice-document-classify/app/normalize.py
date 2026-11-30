@@ -292,12 +292,21 @@ def _when(value, tz: ZoneInfo) -> datetime | None:
     return dt.astimezone(tz)
 
 
-def title_prefix(modified, captured, timezone: str) -> str:
-    """`YYYY-MM-DD hh.mm.ss` of the original's change time in local time; without valid `modified`
-    the capture time (EC-6)."""
+def title_prefix(modified, captured, timezone: str, mail_time: datetime | None = None) -> str:
+    """`YYYY-MM-DD hh.mm.ss` in local time: for mail attachments the date of the oldest mail (AK-51/52),
+    else the original's change time; without valid `modified` the capture time (EC-6, EC-16)."""
     tz = ZoneInfo(timezone)
-    dt = _when(modified, tz) or _when(captured, tz)
+    dt = _when(mail_time, tz) or _when(modified, tz) or _when(captured, tz)
     return dt.strftime("%Y-%m-%d %H.%M.%S") if dt else ""
+
+
+_PREFIX = re.compile(r"^\d{4}-\d{2}-\d{2} \d{2}\.\d{2}\.\d{2}(?= |$)")
+
+
+def with_prefix(title: str, prefix: str) -> str | None:
+    """Title with its time prefix replaced (AK-53); None if the title has no time prefix."""
+    m = _PREFIX.match(title or "") if prefix else None
+    return prefix + title[m.end():] if m else None
 
 
 def clean_title(value) -> str:
@@ -316,7 +325,8 @@ def clean_title(value) -> str:
     return t
 
 
-def build_title(llm_title, fallback: str, modified, captured, timezone: str) -> str:
+def build_title(llm_title, fallback: str, modified, captured, timezone: str,
+                mail_time: datetime | None = None) -> str:
     t = clean_title(llm_title) or clean_title(fallback) or "Dokument"
-    prefix = title_prefix(modified, captured, timezone)
+    prefix = title_prefix(modified, captured, timezone, mail_time)
     return f"{prefix} {t}" if prefix else t

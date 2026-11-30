@@ -46,7 +46,11 @@ class RegistryClient:
     async def read_document(self, source_id: str) -> dict:
         return await self._call("GET", f"/sources/{source_id}/document")
 
-    async def write(self, source_id: str, *, fields: dict, token: str, batch: bool) -> dict:
+    async def classified_attachments(self) -> list[str]:
+        """Active document attachments whose classify stage is done (title date correction, AK-53)."""
+        return (await self._call("GET", f"/maintenance/attachments?kind=document&stage={STAGE}")).get("ids") or []
+
+    async def write(self, source_id: str, *, fields: dict, token: str | None, batch: bool) -> dict:
         """Frontmatter only, never the content part. With the claim token: discarded by the register
         if the stage was taken back meanwhile (hand correction, deleted source)."""
         return await self._call("PUT", f"/sources/{source_id}/document",

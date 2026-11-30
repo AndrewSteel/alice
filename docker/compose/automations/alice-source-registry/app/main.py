@@ -17,6 +17,7 @@ Endpoints:
   GET  /stages, POST /stages                      list / add pipeline stages
   POST /stages/{stage}/claim                      take over due work exclusively
   POST /sources/{id}/stages/{stage}/done|fail|release|retry|heartbeat
+  GET  /maintenance/attachments?kind=&stage=   attachments with this stage done (title date correction)
        (fail with "permanent": true, release with "delay_seconds", claim with "kinds": PROJ-117)
        (claim with "requires", document write with "token", stages with "resets_on_fields": PROJ-118)
        (claim with "include_deleted", resets_on_fields "locations"/"deleted": PROJ-119)
@@ -456,6 +457,13 @@ async def flush(request: Request):
     reg = _reg(request)
     reg.require_available()
     return {"flushed": await reg.flush_due(force=True)}
+
+
+@app.get("/maintenance/attachments")
+async def attachments(request: Request, kind: str = Query(..., max_length=10),
+                      stage: str = Query(..., pattern=STAGE_PATTERN)):
+    """IDs of active attachments of `kind` whose `stage` is done (title date correction)."""
+    return {"ids": await _reg(request).attachments_done(kind, stage)}
 
 
 @app.post("/maintenance/resync-queue")

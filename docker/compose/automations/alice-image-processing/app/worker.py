@@ -304,7 +304,13 @@ class Describer(Base):
         get the date of the oldest mail instead; short title and place stay, no vision call (AK-46)."""
         fixed = 0
         for sid in await self.store.described_attachments():
-            fm = (await self.registry.read_document(sid)).get("frontmatter") or {}
+            try:
+                fm = (await self.registry.read_document(sid)).get("frontmatter") or {}
+            except RegistryUnavailable:
+                raise
+            except Exception as exc:  # markdown locked or gone: skip this one
+                logger.info("Title of %s not checked: %s", sid, exc.__class__.__name__)
+                continue
             if fm.get("taken") or "title" in (fm.get("manual") or []) or not fm.get("description_model"):
                 continue
             mail_date = await self.mail_date(fm)
