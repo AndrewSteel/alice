@@ -319,7 +319,7 @@ class Describer(Base):
             wanted = document.with_prefix(fm.get("title") or "", document.time_prefix(None, None, self.s.timezone,
                                                                                        mail_date))
             if wanted and wanted != fm.get("title"):
-                res = await self.registry.write(sid, self.stage, token=None, fields={"title": wanted})
+                res = await self.registry.write(sid, self.stage, token=None, fields={"title": wanted}, batch=True)
                 if not res.get("discarded"):
                     fixed += 1
         if fixed:

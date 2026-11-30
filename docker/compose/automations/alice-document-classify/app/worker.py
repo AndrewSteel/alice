@@ -284,7 +284,7 @@ class Worker:
             wanted = normalize.with_prefix(fm["title"], normalize.title_prefix(None, None, self.s.timezone,
                                                                                mail["time"]))
             if wanted and wanted != fm["title"]:
-                res = await self.registry.write(sid, fields={"title": wanted}, token=None, batch=self.s.batch)
+                res = await self.registry.write(sid, fields={"title": wanted}, token=None, batch=True)  # batch commits
                 if not res.get("discarded"):
                     fixed += 1
         if fixed:

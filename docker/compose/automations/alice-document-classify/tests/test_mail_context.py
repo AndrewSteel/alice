@@ -93,7 +93,7 @@ async def test_existing_titles_corrected_once(settings, registry, classifier, ga
     w = Worker(settings, registry, classifier)
     assert await w.fix_attachment_titles() == 1
     assert registry.written["attaaaaaaaaa"]["fields"] == {"title": "2014-07-31 16.06.22 Rechnung Stadtwerke Juli 2014"}
-    assert registry.written["attaaaaaaaaa"]["token"] is None
+    assert registry.written["attaaaaaaaaa"]["token"] is None and registry.written["attaaaaaaaaa"]["batch"]
     assert set(registry.written) == {"attaaaaaaaaa"} and gateway.calls("classify") == []
     registry.docs["attaaaaaaaaa"]["frontmatter"]["title"] = registry.written["attaaaaaaaaa"]["fields"]["title"]
     registry.written.clear()
