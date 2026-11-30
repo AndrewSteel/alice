@@ -178,7 +178,9 @@ class Registry:
         `meta` (PROJ-119): changed register fields (`locations`, `deleted`) that only reset stages
         naming them in resets_on_fields, not every resets_on_content_change stage.
         `keep` (PROJ-124): stages this write never resets (e.g. classify of a mail whose attachment links
-        were added)."""
+        were added).
+        `reset_kinds` (PROJ-126): resets_on_fields of a stage only apply to these source kinds (empty = all),
+        e.g. thumbnail: title/content of mails only."""
         changed = sorted({str(c) for c in changed})
         meta = sorted({str(c) for c in meta})
         if not changed and not meta:
@@ -188,10 +190,11 @@ class Registry:
             UPDATE alice.source_stages ss
                SET state = 'pending', attempts = 0, last_error = NULL, next_retry_at = NULL,
                    claim_token = NULL, started_at = NULL, rebuild_run = NULL
-              FROM alice.pipeline_stages ps
-             WHERE ps.name = ss.stage
+              FROM alice.pipeline_stages ps, alice.sources s
+             WHERE ps.name = ss.stage AND s.id = ss.source_id
                AND ((ps.resets_on_content_change AND cardinality($3::text[]) > 0)
-                    OR ps.resets_on_fields && ($3::text[] || $4::text[]))
+                    OR (ps.resets_on_fields && ($3::text[] || $4::text[])
+                        AND (cardinality(ps.reset_kinds) = 0 OR s.kind = ANY(ps.reset_kinds))))
                AND ss.source_id = $1 AND ss.state NOT IN ('skipped', 'pending')
                AND ss.stage IS DISTINCT FROM $2 AND NOT (ss.stage = ANY($5::text[]))
             RETURNING ss.stage
@@ -841,8 +844,8 @@ class Registry:
     # ================================================================ stages
     async def list_stages(self) -> list[dict]:
         async with self.pool.acquire() as con:
-            rows = await con.fetch("SELECT name, position, skip_kinds, resets_on_content_change, resets_on_fields "
-                                   "FROM alice.pipeline_stages ORDER BY position, name")
+            rows = await con.fetch("SELECT name, position, skip_kinds, resets_on_content_change, resets_on_fields, "
+                                   "reset_kinds FROM alice.pipeline_stages ORDER BY position, name")
         return [dict(r) for r in rows]
 
     async def add_stage(self, *, name: str, position: int, skip_kinds: list[str],
