@@ -117,3 +117,11 @@ class MailImportClient(_Client):
 
     async def repair(self, items: list[dict], timeout: float) -> dict:
         return await self._call("POST", "/reconcile/repair", json={"items": items}, timeout=timeout)
+
+
+class ThumbnailClient(_Client):
+    """alice-thumbnails (PROJ-126): file names in the storage folder for level 8 (source <-> thumbnail)."""
+    name = "Vorschaubild-Dienst"
+
+    async def files(self, timeout: float) -> dict:
+        return await self._call("GET", "/files", timeout=timeout)

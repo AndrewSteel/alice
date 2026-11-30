@@ -7,6 +7,7 @@ Completeness reconciliation (PROJ-120): NAS <-> register <-> repo <-> stages <->
    level 2 register <-> repo (register), level 3 stages and level 4 register <-> DB (own queries),
    PROJ-123: level 5 IMAP <-> register and level 6 register <-> mail archive (mail import).
    PROJ-124: level 7 mail <-> attachment sources (mail import).
+   PROJ-126: level 8 source <-> thumbnail (file list of alice-thumbnails, own queries).
 3. Safeguard: more planned repairs than the limit (default 5 % of the sources) → repair nothing.
 4. Repair the unambiguous gaps (through the detection / the register; orphaned document rows
    directly), one event per repair at the source.
@@ -18,10 +19,11 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import time
 from datetime import datetime, timedelta, timezone
 
-from .clients import Busy, CallError, DetectionClient, MailImportClient, RegistryClient, Unavailable
+from .clients import Busy, CallError, DetectionClient, MailImportClient, RegistryClient, ThumbnailClient, Unavailable
 from .config import Settings
 
 logger = logging.getLogger("alice-etl-rebuild.reconcile")
@@ -66,6 +68,14 @@ SELECT d.id, s.id IS NULL AS unknown FROM alice.doc_documents d
 """
 
 
+# PROJ-126, level 8: stage thumbnail done (active or deleted source) but no file → retry the stage
+LEVEL8_DONE_SQL = """
+SELECT s.id, s.title, s.deleted FROM alice.source_stages ss JOIN alice.sources s ON s.id = ss.source_id
+ WHERE ss.stage = 'thumbnail' AND ss.state = 'done' ORDER BY s.id
+"""
+THUMBNAIL_FILE = re.compile(r"^([a-z0-9]{12})\.jpg$")
+
+
 class Busy409(Exception):
     """A reconciliation is already running (EC-12)."""
 
@@ -85,12 +95,13 @@ def _gap(level: int, gap: str, *, source_id=None, path=None, detail=None, repair
 
 class Reconciler:
     def __init__(self, settings: Settings, pool, registry: RegistryClient, detection: DetectionClient,
-                 mail: MailImportClient | None = None):
+                 mail: MailImportClient | None = None, thumbnails: ThumbnailClient | None = None):
         self.s = settings
         self.pool = pool
         self.registry = registry
         self.detection = detection
         self.mail = mail  # PROJ-123: levels 5/6; None = no mail import configured
+        self.thumbnails = thumbnails  # PROJ-126: level 8; None = no thumbnail service configured
         self.task: asyncio.Task | None = None
         self.current: int | None = None
         self.last_nightly_attempt = float("-inf")
@@ -172,7 +183,7 @@ class Reconciler:
                 except DetectionFailed as exc:
                     detection_error = str(exc)
                     summary["notes"].append(detection_error)
-            mail_error = None
+            mail_error = thumb_error = None
             if mode == "levels":
                 gaps += await self._level2()
                 gaps += await self._level3()
@@ -180,6 +191,9 @@ class Reconciler:
                 if self.mail is not None:
                     mail_gaps, mail_error = await self._level5_6(summary)
                     gaps += mail_gaps
+                if self.thumbnails is not None:
+                    thumb_gaps, thumb_error = await self._level8(summary)
+                    gaps += thumb_gaps
             # ---- safeguard (AK-33)
             planned = [g for g in gaps if g["repair"]]
             async with self.pool.acquire() as con:
@@ -200,8 +214,8 @@ class Reconciler:
                 state, reason = "incomplete", "Datei-Erkennung nicht erreichbar: Ebene 1 nicht geprüft"
             elif detection_error:
                 state, reason = "incomplete", detection_error
-            elif mail_error:
-                state, reason = "incomplete", mail_error
+            elif mail_error or thumb_error:
+                state, reason = "incomplete", "; ".join(e for e in (mail_error, thumb_error) if e)
         except Abort as exc:
             state, reason = "incomplete", str(exc)
             logger.warning("Reconciliation %d aborted: %s", rid, exc)
@@ -216,7 +230,8 @@ class Reconciler:
                     await self.detection.unlease(lease)
                 except Exception:
                     pass  # expires by itself
-        summary["levels"] = self._level_summary(gaps, mail=self.mail is not None and mode == "levels")
+        summary["levels"] = self._level_summary(gaps, mail=self.mail is not None and mode == "levels",
+                                                thumbnails=self.thumbnails is not None and mode == "levels")
         summary["duration_seconds"] = round(time.monotonic() - t0, 1)
         await self._save(rid, state, reason, guard, summary, gaps)
         logger.info("Reconciliation %d (%s, %s) %s in %.1f s%s: %s", rid, kind, mode, state,
@@ -352,6 +367,36 @@ class Reconciler:
         summary["notes"].extend(notes)
         return gaps, ("; ".join(notes) if notes else None)
 
+    async def _level8(self, summary: dict) -> tuple[list[dict], str | None]:
+        """PROJ-126: level 8 source <-> thumbnail. `thumbnail = done` (active or deleted source) without
+        `<id>.jpg` → repair: stage back to pending (AK-30). A file without a source in the register →
+        orphan, only reported, never deleted (AK-31). Other states are not checked (AK-32). The thumbnail
+        service unreachable → result incomplete with the reason, the other levels stay valid."""
+        try:
+            out = await self.thumbnails.files(self.s.long_timeout_seconds)
+        except (Unavailable, Busy, CallError) as exc:
+            msg = f"Vorschaubild-Dienst: Ebene 8 nicht geprüft ({exc})"
+            summary["notes"].append(msg)
+            return [], msg
+        names = out.get("files") or []
+        present = {m.group(1) for m in map(THUMBNAIL_FILE.match, names) if m}
+        try:
+            async with self.pool.acquire() as con:
+                done = await con.fetch(LEVEL8_DONE_SQL)
+                known = {r["id"] for r in await con.fetch("SELECT id FROM alice.sources WHERE id = ANY($1::text[])",
+                                                          sorted(present))}
+        except (OSError, asyncio.TimeoutError) as exc:
+            raise Abort(f"PostgreSQL nicht erreichbar: {exc}") from exc
+        gaps = [_gap(8, "thumbnail_missing", source_id=r["id"], path=f"{r['id']}.jpg",
+                     detail=f"{r['title']}: thumbnail = done, Vorschaubild fehlt"
+                            + (" (Quelle gelöscht)" if r["deleted"] else ""), repair="thumbnail_retry")
+                for r in done if r["id"] not in present]
+        for name in names:
+            m = THUMBNAIL_FILE.match(name)
+            if not m or m.group(1) not in known:
+                gaps.append(_gap(8, "thumbnail_orphan", path=name, detail="Vorschaubild-Datei ohne Quelle im Register"))
+        return gaps, None
+
     # ================================================================ repairs
     async def _repair(self, planned: list[dict]) -> None:
         """Every repair goes through the owning service; each gets an event at its source (AK-34)."""
@@ -374,6 +419,14 @@ class Reconciler:
                 await self.registry.retry(g["source_id"], "database")
                 await self._event(g, "reconcile_db_retry",
                                   "Abgleich: Dokument-Zeile fehlte trotz database = done, Stufe database erneut")
+            for g in by.get("thumbnail_retry", []):  # PROJ-126, level 8
+                try:
+                    await self.registry.retry(g["source_id"], "thumbnail")
+                except (Busy, CallError) as exc:
+                    g.update(action="repair_failed", detail=f"{g['detail']}; {exc}")
+                    continue
+                await self._event(g, "reconcile_thumbnail_retry",
+                                  "Abgleich: Vorschaubild fehlte trotz thumbnail = done, Stufe thumbnail erneut")
             for g in by.get("db_delete", []):
                 async with self.pool.acquire() as con:
                     await con.execute("DELETE FROM alice.doc_documents WHERE id = $1", g["source_id"])
@@ -496,8 +549,8 @@ class Reconciler:
 
     # ================================================================ result
     @staticmethod
-    def _level_summary(gaps: list[dict], mail: bool = False) -> dict:
-        levels = (1, 2, 3, 4, 5, 6, 7) if mail else (1, 2, 3, 4)
+    def _level_summary(gaps: list[dict], mail: bool = False, thumbnails: bool = False) -> dict:
+        levels = ((1, 2, 3, 4, 5, 6, 7) if mail else (1, 2, 3, 4)) + ((8,) if thumbnails else ())
         out = {str(lv): {"gaps": 0, "repaired": 0, "reported": 0, "repair_failed": 0, "by_gap": {}} for lv in levels}
         for g in gaps:
             if g["gap"] == "folder_skipped":

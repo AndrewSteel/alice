@@ -1,0 +1,54 @@
+# ---------------------------------------------------------------------------
+# alice-thumbnails — thumbnails from the new ETL (PROJ-126).
+#
+# Takes due work of the stage `thumbnail` (kinds document, image, email) from the
+# source register and renders one 400x400 JPEG per source: PDF first page,
+# Office/OpenDocument/presentations via LibreOffice (macros disabled), text
+# preview, images incl. HEIC (EXIF orientation), mail card from the mail
+# markdown. Stores them atomically as /srv/warm/thumbnails/<source id>.jpg,
+# separate from the old storage /srv/warm/documents/thumbnails (untouched).
+# Reads the originals via the shared NAS shares (nas-volumes.yml, NAS account,
+# no root; only read) and mail markdowns only through alice-source-registry.
+# No LLM, no Redis, no MQTT. The old container alice-dms-thumbnailer keeps
+# serving the old thumbnails until PROJ-128.
+#
+# Internal interface on port 8021 (health, status, file list for the
+# reconciliation of alice-etl-rebuild), reachable only inside the Docker
+# network: there is deliberately NO nginx route.
+# ---------------------------------------------------------------------------
+services:
+  alice-thumbnails:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: alice-thumbnails
+    labels:
+      - "com.centurylinklabs.watchtower.enable=false"
+    extends:
+      file: ../nas-volumes.yml
+      service: nas-base
+    env_file:
+      - .env
+    volumes:
+      # storage folder, writable for the NAS account (1000:100)
+      - /srv/warm/thumbnails:/srv/warm/thumbnails:rw
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          'python -c "import urllib.request; print(urllib.request.urlopen(''http://localhost:8021/health'', timeout=5).read().decode())" || exit 1',
+        ]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+    restart: unless-stopped
+    networks:
+      # alice-source-registry, postgres, alice-etl-rebuild
+      backend:
+        aliases: [alice-thumbnails]
+
+networks:
+  backend:
+    external: true
+    name: backend
