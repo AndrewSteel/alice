@@ -131,6 +131,10 @@ SCHEMAS=(
     "contract.json"
     "ha-intent.json"
     "image.json"
+    # PROJ-127: RAG index from the source markdown (alice-rag-index)
+    "document-chunk.json"
+    "email-chunk.json"
+    "image-chunk.json"
 )
 
 # Legacy German collection names (replaced by English names in PROJ-19)

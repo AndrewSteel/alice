@@ -40,6 +40,7 @@ STACKS ?= \
   automations/alice-tts \
   automations/alice-image-processing \
   automations/alice-thumbnails \
+  automations/alice-rag-index \
   ai/ollama \
   ai/llama-3090 \
   ai/openwebui \

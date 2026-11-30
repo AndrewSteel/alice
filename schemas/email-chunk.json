@@ -1,0 +1,377 @@
+{
+  "class": "EmailChunk",
+  "description": "Chunks of mails from the source markdown (PROJ-127)",
+  "vectorizer": "text2vec-transformers",
+  "vectorIndexConfig": {
+    "distance": "cosine"
+  },
+  "moduleConfig": {
+    "text2vec-transformers": {
+      "vectorizeClassName": false
+    }
+  },
+  "properties": [
+    {
+      "name": "text",
+      "description": "Chunk text: head chunk (title, summary, key facts) or a piece of the full text. The only vectorized and keyword-searchable property",
+      "dataType": [
+        "text"
+      ],
+      "tokenization": "word",
+      "indexFilterable": false,
+      "indexSearchable": true,
+      "moduleConfig": {
+        "text2vec-transformers": {
+          "skip": false,
+          "vectorizePropertyName": false
+        }
+      }
+    },
+    {
+      "name": "source_id",
+      "description": "Source id in the register (alice.sources.id)",
+      "dataType": [
+        "text"
+      ],
+      "indexFilterable": true,
+      "indexSearchable": false,
+      "tokenization": "field",
+      "moduleConfig": {
+        "text2vec-transformers": {
+          "skip": true,
+          "vectorizePropertyName": false
+        }
+      }
+    },
+    {
+      "name": "chunk_kind",
+      "description": "head (exactly one per source) or text (full-text chunk)",
+      "dataType": [
+        "text"
+      ],
+      "indexFilterable": true,
+      "indexSearchable": false,
+      "tokenization": "field",
+      "moduleConfig": {
+        "text2vec-transformers": {
+          "skip": true,
+          "vectorizePropertyName": false
+        }
+      }
+    },
+    {
+      "name": "chunk_index",
+      "description": "Position of the chunk in the source (head = 0, full text from 1)",
+      "dataType": [
+        "int"
+      ],
+      "indexFilterable": true,
+      "indexRangeFilters": true,
+      "moduleConfig": {
+        "text2vec-transformers": {
+          "skip": true,
+          "vectorizePropertyName": false
+        }
+      }
+    },
+    {
+      "name": "page_type",
+      "description": "Kind of page marker: Seite, Folie or Blatt; empty without page markers",
+      "dataType": [
+        "text"
+      ],
+      "indexFilterable": true,
+      "indexSearchable": false,
+      "tokenization": "field",
+      "moduleConfig": {
+        "text2vec-transformers": {
+          "skip": true,
+          "vectorizePropertyName": false
+        }
+      }
+    },
+    {
+      "name": "page",
+      "description": "Page/slide number or sheet name the chunk comes from; empty without page markers",
+      "dataType": [
+        "text"
+      ],
+      "indexFilterable": true,
+      "indexSearchable": false,
+      "tokenization": "field",
+      "moduleConfig": {
+        "text2vec-transformers": {
+          "skip": true,
+          "vectorizePropertyName": false
+        }
+      }
+    },
+    {
+      "name": "page_number",
+      "description": "Page or slide number as a number (not for sheets)",
+      "dataType": [
+        "int"
+      ],
+      "indexFilterable": true,
+      "indexRangeFilters": true,
+      "moduleConfig": {
+        "text2vec-transformers": {
+          "skip": true,
+          "vectorizePropertyName": false
+        }
+      }
+    },
+    {
+      "name": "title",
+      "description": "Title of the source",
+      "dataType": [
+        "text"
+      ],
+      "indexFilterable": true,
+      "indexSearchable": false,
+      "tokenization": "word",
+      "moduleConfig": {
+        "text2vec-transformers": {
+          "skip": true,
+          "vectorizePropertyName": false
+        }
+      }
+    },
+    {
+      "name": "language",
+      "description": "Language of the source (ISO code)",
+      "dataType": [
+        "text"
+      ],
+      "indexFilterable": true,
+      "indexSearchable": false,
+      "tokenization": "field",
+      "moduleConfig": {
+        "text2vec-transformers": {
+          "skip": true,
+          "vectorizePropertyName": false
+        }
+      }
+    },
+    {
+      "name": "parents",
+      "description": "Source ids of the mails this source is an attachment of",
+      "dataType": [
+        "text[]"
+      ],
+      "indexFilterable": true,
+      "indexSearchable": false,
+      "tokenization": "field",
+      "moduleConfig": {
+        "text2vec-transformers": {
+          "skip": true,
+          "vectorizePropertyName": false
+        }
+      }
+    },
+    {
+      "name": "indexed_at",
+      "description": "Time the chunk was written",
+      "dataType": [
+        "date"
+      ],
+      "indexFilterable": true,
+      "indexRangeFilters": true,
+      "moduleConfig": {
+        "text2vec-transformers": {
+          "skip": true,
+          "vectorizePropertyName": false
+        }
+      }
+    },
+    {
+      "name": "generation",
+      "description": "Checksum of the indexed state of the source (replaced as a whole)",
+      "dataType": [
+        "text"
+      ],
+      "indexFilterable": true,
+      "indexSearchable": false,
+      "tokenization": "field",
+      "moduleConfig": {
+        "text2vec-transformers": {
+          "skip": true,
+          "vectorizePropertyName": false
+        }
+      }
+    },
+    {
+      "name": "from_name",
+      "description": "Sender name",
+      "dataType": [
+        "text"
+      ],
+      "indexFilterable": true,
+      "indexSearchable": false,
+      "tokenization": "word",
+      "moduleConfig": {
+        "text2vec-transformers": {
+          "skip": true,
+          "vectorizePropertyName": false
+        }
+      }
+    },
+    {
+      "name": "from_address",
+      "description": "Sender address",
+      "dataType": [
+        "text"
+      ],
+      "indexFilterable": true,
+      "indexSearchable": false,
+      "tokenization": "word",
+      "moduleConfig": {
+        "text2vec-transformers": {
+          "skip": true,
+          "vectorizePropertyName": false
+        }
+      }
+    },
+    {
+      "name": "to_names",
+      "description": "Recipient names (To)",
+      "dataType": [
+        "text[]"
+      ],
+      "indexFilterable": true,
+      "indexSearchable": false,
+      "tokenization": "word",
+      "moduleConfig": {
+        "text2vec-transformers": {
+          "skip": true,
+          "vectorizePropertyName": false
+        }
+      }
+    },
+    {
+      "name": "to_addresses",
+      "description": "Recipient addresses (To)",
+      "dataType": [
+        "text[]"
+      ],
+      "indexFilterable": true,
+      "indexSearchable": false,
+      "tokenization": "word",
+      "moduleConfig": {
+        "text2vec-transformers": {
+          "skip": true,
+          "vectorizePropertyName": false
+        }
+      }
+    },
+    {
+      "name": "cc_names",
+      "description": "Recipient names (Cc)",
+      "dataType": [
+        "text[]"
+      ],
+      "indexFilterable": true,
+      "indexSearchable": false,
+      "tokenization": "word",
+      "moduleConfig": {
+        "text2vec-transformers": {
+          "skip": true,
+          "vectorizePropertyName": false
+        }
+      }
+    },
+    {
+      "name": "cc_addresses",
+      "description": "Recipient addresses (Cc)",
+      "dataType": [
+        "text[]"
+      ],
+      "indexFilterable": true,
+      "indexSearchable": false,
+      "tokenization": "word",
+      "moduleConfig": {
+        "text2vec-transformers": {
+          "skip": true,
+          "vectorizePropertyName": false
+        }
+      }
+    },
+    {
+      "name": "date",
+      "description": "Date of the mail",
+      "dataType": [
+        "date"
+      ],
+      "indexFilterable": true,
+      "indexRangeFilters": true,
+      "moduleConfig": {
+        "text2vec-transformers": {
+          "skip": true,
+          "vectorizePropertyName": false
+        }
+      }
+    },
+    {
+      "name": "category",
+      "description": "Mail category (Wichtig, Werbung, Social, Spam)",
+      "dataType": [
+        "text"
+      ],
+      "indexFilterable": true,
+      "indexSearchable": false,
+      "tokenization": "field",
+      "moduleConfig": {
+        "text2vec-transformers": {
+          "skip": true,
+          "vectorizePropertyName": false
+        }
+      }
+    },
+    {
+      "name": "has_attachments",
+      "description": "The mail has attachments",
+      "dataType": [
+        "boolean"
+      ],
+      "indexFilterable": true,
+      "moduleConfig": {
+        "text2vec-transformers": {
+          "skip": true,
+          "vectorizePropertyName": false
+        }
+      }
+    },
+    {
+      "name": "message_id",
+      "description": "Message-ID",
+      "dataType": [
+        "text"
+      ],
+      "indexFilterable": true,
+      "indexSearchable": false,
+      "tokenization": "field",
+      "moduleConfig": {
+        "text2vec-transformers": {
+          "skip": true,
+          "vectorizePropertyName": false
+        }
+      }
+    },
+    {
+      "name": "in_reply_to",
+      "description": "Message-ID this mail replies to",
+      "dataType": [
+        "text"
+      ],
+      "indexFilterable": true,
+      "indexSearchable": false,
+      "tokenization": "field",
+      "moduleConfig": {
+        "text2vec-transformers": {
+          "skip": true,
+          "vectorizePropertyName": false
+        }
+      }
+    }
+  ]
+}

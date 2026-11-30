@@ -259,6 +259,10 @@ class ClaimIn(BaseModel):
     registered_since: datetime | None = None
     registered_before: datetime | None = None
     source_ids: list[str] | None = Field(None, min_length=1, max_length=100)
+    # PROJ-127: stages that must be done, skipped or failed_permanent (e.g. classify before rag)
+    settled: list[str] | None = Field(None, min_length=1, max_length=20)
+    # PROJ-127: only work that became due at/after this time (new before backlog), no rebuild work
+    changed_since: datetime | None = None
 
     @field_validator("source_ids")
     @classmethod
@@ -419,7 +423,8 @@ async def add_stage(body: StageIn, request: Request):
 async def claim(stage: str, request: Request, body: ClaimIn | None = None):
     body = body or ClaimIn()
     return await _reg(request).claim(stage, body.limit, body.kinds, body.requires, body.include_deleted,
-                                     body.registered_since, body.registered_before, body.source_ids)
+                                     body.registered_since, body.registered_before, body.source_ids,
+                                     body.settled, body.changed_since)
 
 
 @app.post("/sources/{source_id}/stages/{stage}/done")

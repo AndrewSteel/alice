@@ -125,3 +125,15 @@ class ThumbnailClient(_Client):
 
     async def files(self, timeout: float) -> dict:
         return await self._call("GET", "/files", timeout=timeout)
+
+
+class RagIndexClient(_Client):
+    """alice-rag-index (PROJ-127): source ids in the RAG index for level 9 (register <-> RAG index) and
+    removal of orphaned chunks. The index itself is only written by alice-rag-index."""
+    name = "RAG-Index"
+
+    async def sources(self, timeout: float) -> dict:
+        return await self._call("GET", "/index/sources", timeout=timeout)
+
+    async def remove(self, source_ids: list[str], timeout: float) -> dict:
+        return await self._call("POST", "/index/remove", json={"source_ids": source_ids}, timeout=timeout)

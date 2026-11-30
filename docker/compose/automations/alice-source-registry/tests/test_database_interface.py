@@ -16,10 +16,11 @@ async def _claim_db(reg):
 async def test_deletion_and_return_reset_database_only(reg):
     sid = (await register(reg))["id"]
     await _classified(reg, sid)
-    await _done(reg, sid, "database", "rag")
+    await _done(reg, sid, "database", "rag", "wiki")
     await reg.remove_location(sid, {"path": PATH})
     st = await stages(reg, sid)
-    assert st["database"]["state"] == "pending" and st["rag"]["state"] == "done"
+    assert st["database"]["state"] == "pending" and st["wiki"]["state"] == "done"
+    assert st["rag"]["state"] == "pending"  # PROJ-127: the index removes the chunks of deleted sources
     items = await _claim_db(reg)
     await reg.complete(sid, "database", items[0]["token"])
     await reg.add_location(sid, {"path": PATH})

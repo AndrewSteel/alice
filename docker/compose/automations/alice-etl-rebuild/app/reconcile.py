@@ -8,6 +8,7 @@ Completeness reconciliation (PROJ-120): NAS <-> register <-> repo <-> stages <->
    PROJ-123: level 5 IMAP <-> register and level 6 register <-> mail archive (mail import).
    PROJ-124: level 7 mail <-> attachment sources (mail import).
    PROJ-126: level 8 source <-> thumbnail (file list of alice-thumbnails, own queries).
+   PROJ-127: level 9 register <-> RAG index (source ids from alice-rag-index, own queries).
 3. Safeguard: more planned repairs than the limit (default 5 % of the sources) → repair nothing.
 4. Repair the unambiguous gaps (through the detection / the register; orphaned document rows
    directly), one event per repair at the source.
@@ -23,7 +24,8 @@ import re
 import time
 from datetime import datetime, timedelta, timezone
 
-from .clients import Busy, CallError, DetectionClient, MailImportClient, RegistryClient, ThumbnailClient, Unavailable
+from .clients import (Busy, CallError, DetectionClient, MailImportClient, RagIndexClient, RegistryClient,
+                      ThumbnailClient, Unavailable)
 from .config import Settings
 
 logger = logging.getLogger("alice-etl-rebuild.reconcile")
@@ -73,6 +75,13 @@ LEVEL8_DONE_SQL = """
 SELECT s.id, s.title, s.deleted FROM alice.source_stages ss JOIN alice.sources s ON s.id = ss.source_id
  WHERE ss.stage = 'thumbnail' AND ss.state = 'done' ORDER BY s.id
 """
+# PROJ-127, level 9: rag state of all sources of the indexed kinds
+RAG_KINDS = ("document", "email", "image")
+LEVEL9_SQL = """
+SELECT s.id, s.kind, s.title, s.deleted, ss.state FROM alice.sources s
+  JOIN alice.source_stages ss ON ss.source_id = s.id AND ss.stage = 'rag'
+ WHERE s.kind = ANY($1::text[]) ORDER BY s.id
+"""
 THUMBNAIL_FILE = re.compile(r"^([a-z0-9]{12})\.jpg$")
 
 
@@ -95,13 +104,15 @@ def _gap(level: int, gap: str, *, source_id=None, path=None, detail=None, repair
 
 class Reconciler:
     def __init__(self, settings: Settings, pool, registry: RegistryClient, detection: DetectionClient,
-                 mail: MailImportClient | None = None, thumbnails: ThumbnailClient | None = None):
+                 mail: MailImportClient | None = None, thumbnails: ThumbnailClient | None = None,
+                 rag: RagIndexClient | None = None):
         self.s = settings
         self.pool = pool
         self.registry = registry
         self.detection = detection
         self.mail = mail  # PROJ-123: levels 5/6; None = no mail import configured
         self.thumbnails = thumbnails  # PROJ-126: level 8; None = no thumbnail service configured
+        self.rag = rag  # PROJ-127: level 9; None = no RAG index service configured
         self.task: asyncio.Task | None = None
         self.current: int | None = None
         self.last_nightly_attempt = float("-inf")
@@ -183,7 +194,7 @@ class Reconciler:
                 except DetectionFailed as exc:
                     detection_error = str(exc)
                     summary["notes"].append(detection_error)
-            mail_error = thumb_error = None
+            mail_error = thumb_error = rag_error = None
             if mode == "levels":
                 gaps += await self._level2()
                 gaps += await self._level3()
@@ -194,6 +205,9 @@ class Reconciler:
                 if self.thumbnails is not None:
                     thumb_gaps, thumb_error = await self._level8(summary)
                     gaps += thumb_gaps
+                if self.rag is not None:
+                    rag_gaps, rag_error = await self._level9(summary)
+                    gaps += rag_gaps
             # ---- safeguard (AK-33)
             planned = [g for g in gaps if g["repair"]]
             async with self.pool.acquire() as con:
@@ -214,8 +228,8 @@ class Reconciler:
                 state, reason = "incomplete", "Datei-Erkennung nicht erreichbar: Ebene 1 nicht geprüft"
             elif detection_error:
                 state, reason = "incomplete", detection_error
-            elif mail_error or thumb_error:
-                state, reason = "incomplete", "; ".join(e for e in (mail_error, thumb_error) if e)
+            elif mail_error or thumb_error or rag_error:
+                state, reason = "incomplete", "; ".join(e for e in (mail_error, thumb_error, rag_error) if e)
         except Abort as exc:
             state, reason = "incomplete", str(exc)
             logger.warning("Reconciliation %d aborted: %s", rid, exc)
@@ -231,7 +245,8 @@ class Reconciler:
                 except Exception:
                     pass  # expires by itself
         summary["levels"] = self._level_summary(gaps, mail=self.mail is not None and mode == "levels",
-                                                thumbnails=self.thumbnails is not None and mode == "levels")
+                                                thumbnails=self.thumbnails is not None and mode == "levels",
+                                                rag=self.rag is not None and mode == "levels")
         summary["duration_seconds"] = round(time.monotonic() - t0, 1)
         await self._save(rid, state, reason, guard, summary, gaps)
         logger.info("Reconciliation %d (%s, %s) %s in %.1f s%s: %s", rid, kind, mode, state,
@@ -397,6 +412,44 @@ class Reconciler:
                 gaps.append(_gap(8, "thumbnail_orphan", path=name, detail="Vorschaubild-Datei ohne Quelle im Register"))
         return gaps, None
 
+    async def _level9(self, summary: dict) -> tuple[list[dict], str | None]:
+        """PROJ-127: level 9 register <-> RAG index. Not deleted source of kind document/email/image with
+        `rag = done` but without head chunk → `rag` again (missing). Chunks of a deleted or unknown source →
+        removed through alice-rag-index (orphaned). The index is only read here. alice-rag-index or Weaviate
+        unreachable → result incomplete with the reason, the other levels stay valid, nothing repaired."""
+        try:
+            out = await self.rag.sources(self.s.long_timeout_seconds)
+        except (Unavailable, Busy, CallError) as exc:
+            msg = f"RAG-Index: Ebene 9 nicht geprüft ({exc})"
+            summary["notes"].append(msg)
+            return [], msg
+        cols = out.get("collections") or {}
+        try:
+            async with self.pool.acquire() as con:
+                rows = await con.fetch(LEVEL9_SQL, list(RAG_KINDS))
+        except (OSError, asyncio.TimeoutError) as exc:
+            raise Abort(f"PostgreSQL nicht erreichbar: {exc}") from exc
+        known = {r["id"]: r for r in rows}
+        gaps = []
+        for r in rows:
+            heads = set((cols.get(r["kind"]) or {}).get("heads") or [])
+            if not r["deleted"] and r["state"] == "done" and r["id"] not in heads:
+                gaps.append(_gap(9, "rag_missing", source_id=r["id"], path=(cols.get(r["kind"]) or {}).get("collection"),
+                                 detail=f"{r['title']}: rag = done, Kopf-Chunk fehlt im Index", repair="rag_retry"))
+        orphans: dict[str, str] = {}
+        for kind, col in cols.items():
+            for sid in col.get("sources") or []:
+                src = known.get(sid)
+                if src is None or src["deleted"]:
+                    orphans.setdefault(sid, col.get("collection") or kind)
+        for sid, collection in sorted(orphans.items()):
+            src = known.get(sid)
+            gaps.append(_gap(9, "rag_orphan", source_id=sid if src else None, path=collection,
+                             detail=(f"{src['title']}: Chunks zu gelöschter Quelle" if src else
+                                     f"Chunks zu unbekannter Quell-id {sid}"), repair="rag_remove"))
+            gaps[-1]["rag_id"] = sid
+        return gaps, None
+
     # ================================================================ repairs
     async def _repair(self, planned: list[dict]) -> None:
         """Every repair goes through the owning service; each gets an event at its source (AK-34)."""
@@ -427,6 +480,16 @@ class Reconciler:
                     continue
                 await self._event(g, "reconcile_thumbnail_retry",
                                   "Abgleich: Vorschaubild fehlte trotz thumbnail = done, Stufe thumbnail erneut")
+            for g in by.get("rag_retry", []):  # PROJ-127, level 9
+                try:
+                    await self.registry.retry(g["source_id"], "rag")
+                except (Busy, CallError) as exc:
+                    g.update(action="repair_failed", detail=f"{g['detail']}; {exc}")
+                    continue
+                await self._event(g, "reconcile_rag_retry",
+                                  "Abgleich: Kopf-Chunk fehlte im RAG-Index trotz rag = done, Stufe rag erneut")
+            if by.get("rag_remove"):
+                await self._repair_rag_orphans(by["rag_remove"])
             for g in by.get("db_delete", []):
                 async with self.pool.acquire() as con:
                     await con.execute("DELETE FROM alice.doc_documents WHERE id = $1", g["source_id"])
@@ -436,6 +499,26 @@ class Reconciler:
                                       "Abgleich: Dokument-Zeile der gelöschten Quelle samt abhängigen Daten entfernt")
         except (Unavailable, OSError, asyncio.TimeoutError) as exc:
             raise Abort(f"Register/Repo bzw. PostgreSQL während der Reparatur nicht erreichbar: {exc}") from exc
+
+    async def _repair_rag_orphans(self, gaps: list[dict]) -> None:
+        """PROJ-127, level 9: remove orphaned chunks through alice-rag-index."""
+        try:
+            out = await self.rag.remove([g["rag_id"] for g in gaps], self.s.long_timeout_seconds)
+        except (Unavailable, Busy, CallError) as exc:
+            for g in gaps:
+                g.update(action="repair_failed", detail=f"{g['detail']}; {exc}")
+            return
+        done = {r.get("source_id"): r for r in out.get("results") or []}
+        for g in gaps:
+            r = done.get(g["rag_id"])
+            if r is None:
+                g.update(action="repair_failed", detail=f"{g['detail']}; nicht entfernt")
+            elif g["source_id"]:
+                await self._event(g, "reconcile_rag_removed",
+                                  f"Abgleich: {r.get('removed', 0)} Chunks der gelöschten Quelle aus dem RAG-Index entfernt")
+            else:
+                g["action"] = "repaired"
+                g["detail"] = f"{g['detail']}: {r.get('removed', 0)} Chunks entfernt"
 
     async def _event(self, g: dict, event: str, message: str) -> None:
         g["action"] = "repaired"
@@ -549,8 +632,8 @@ class Reconciler:
 
     # ================================================================ result
     @staticmethod
-    def _level_summary(gaps: list[dict], mail: bool = False, thumbnails: bool = False) -> dict:
-        levels = ((1, 2, 3, 4, 5, 6, 7) if mail else (1, 2, 3, 4)) + ((8,) if thumbnails else ())
+    def _level_summary(gaps: list[dict], mail: bool = False, thumbnails: bool = False, rag: bool = False) -> dict:
+        levels = ((1, 2, 3, 4, 5, 6, 7) if mail else (1, 2, 3, 4)) + ((8,) if thumbnails else ()) + ((9,) if rag else ())
         out = {str(lv): {"gaps": 0, "repaired": 0, "reported": 0, "repair_failed": 0, "by_gap": {}} for lv in levels}
         for g in gaps:
             if g["gap"] == "folder_skipped":

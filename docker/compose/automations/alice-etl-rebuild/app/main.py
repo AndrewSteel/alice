@@ -31,7 +31,7 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from .clients import DetectionClient, MailImportClient, RegistryClient, ThumbnailClient
+from .clients import DetectionClient, MailImportClient, RagIndexClient, RegistryClient, ThumbnailClient
 from .config import Settings
 from .rebuild import KINDS, Invalid, NotFound, Rebuilds, Rejected
 from .reconcile import Busy409, Reconciler
@@ -46,13 +46,14 @@ STAGE_PATTERN = r"^[a-z][a-z0-9_]{0,39}$"
 
 class Service:
     def __init__(self, settings: Settings, pool, registry: RegistryClient, detection: DetectionClient,
-                 mail: MailImportClient | None = None, thumbnails: ThumbnailClient | None = None):
+                 mail: MailImportClient | None = None, thumbnails: ThumbnailClient | None = None,
+                 rag: RagIndexClient | None = None):
         self.s = settings
         self.pool = pool
         self.registry = registry
         self.detection = detection
         self.rebuilds = Rebuilds(settings, pool, registry)
-        self.reconciler = Reconciler(settings, pool, registry, detection, mail, thumbnails)
+        self.reconciler = Reconciler(settings, pool, registry, detection, mail, thumbnails, rag)
         self.rebuilds.on_done = self._after_rebuild
         self.last_tick = time.monotonic()
 
@@ -89,7 +90,8 @@ async def lifespan(app: FastAPI):
     mail = MailImportClient(settings.mail_import_url, settings.http_timeout_seconds) if settings.mail_import_url else None
     thumbnails = (ThumbnailClient(settings.thumbnail_url, settings.http_timeout_seconds)
                   if settings.thumbnail_url else None)
-    svc = Service(settings, pool, registry, detection, mail, thumbnails)
+    rag = RagIndexClient(settings.rag_index_url, settings.http_timeout_seconds) if settings.rag_index_url else None
+    svc = Service(settings, pool, registry, detection, mail, thumbnails, rag)
     n = await svc.reconciler.mark_interrupted()
     if n:
         logger.warning("%d interrupted reconciliation(s) marked as incomplete", n)
@@ -103,7 +105,7 @@ async def lifespan(app: FastAPI):
             svc.reconciler.task.cancel()
         await registry.close()
         await detection.close()
-        for c in (mail, thumbnails):
+        for c in (mail, thumbnails, rag):
             if c is not None:
                 await c.close()
         await pool.close()
