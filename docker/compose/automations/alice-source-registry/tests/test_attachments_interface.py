@@ -42,3 +42,19 @@ async def test_write_with_keep_stages_and_label(reg, repo_dir):  # PROJ-124 AK-2
     # without keep_stages the content change resets classify (PROJ-118 rule unchanged)
     r = await reg.write_document(mail, stage="extract", content="anders\n")
     assert "classify" in r["reset"]
+
+
+async def test_attachments_done_listing(reg):  # PROJ-118 AK-53 / PROJ-125 AK-46
+    mail = await _mail(reg, "q")
+    att = (await reg.register(kind="document", hash="sha256:" + "c" * 16, title="anhang.pdf",
+                              location={"path": "/mnt/nas/ai/mail/x/2026/11/q.attachments/anhang.pdf"},
+                              parents=[mail], complete=True))["id"]
+    pending = (await reg.register(kind="document", hash="sha256:" + "d" * 16, title="zwei.pdf",
+                                  location={"path": "/mnt/nas/ai/mail/x/2026/11/q.attachments/zwei.pdf"},
+                                  parents=[mail], complete=True))["id"]
+    plain = (await register(reg))["id"]
+    await _done(reg, att, "extract", "classify")
+    await _done(reg, plain, "extract", "classify")
+    await _done(reg, pending, "extract")
+    assert await reg.attachments_done("document", "classify") == [att]
+    assert await reg.attachments_done("image", "classify") == []

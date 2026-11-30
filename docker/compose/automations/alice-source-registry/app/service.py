@@ -841,6 +841,20 @@ class Registry:
             raise NotFound("Keine Quelle mit diesem Hash")
         return await self.get_source(sid)
 
+    async def attachments_done(self, kind: str, stage: str) -> list[str]:
+        """Active sources of `kind` with mail parents whose `stage` is done (title date correction of
+        PROJ-118/PROJ-125: attachments take the date of the oldest mail)."""
+        if kind not in md.KINDS:
+            raise Invalid(f"kind muss einer von {', '.join(md.KINDS)} sein")
+        async with self.pool.acquire() as con:
+            await self._require_stage(con, stage)
+            rows = await con.fetch(
+                "SELECT s.id FROM alice.sources s JOIN alice.source_stages st ON st.source_id = s.id "
+                "AND st.stage = $2 AND st.state = 'done' WHERE s.kind = $1 AND NOT s.deleted "
+                "AND EXISTS (SELECT 1 FROM alice.source_parents p WHERE p.source_id = s.id) ORDER BY s.id",
+                kind, stage)
+        return [r["id"] for r in rows]
+
     # ================================================================ stages
     async def list_stages(self) -> list[dict]:
         async with self.pool.acquire() as con:

@@ -184,6 +184,112 @@ async def test_mail_attachment(env, nas):  # AK-3
     assert fm["parents"] == [mail["id"]] and fm["title"].endswith("Strand bei Sonnenuntergang – Rimini")
 
 
+async def mail(env, date, n):
+    m = await env.reg.register(kind="email", hash="sha256:" + f"{0xe000 + n:064x}", title=f"Mail {n}",
+                               location={"mailbox": "m1", "folder": "INBOX", "message_id": f"<{n}@b>"},
+                               captured=OCT, complete=True)
+    if date:
+        await env.reg.write_document(m["id"], stage="extract", fields={"date": date})
+    return m["id"]
+
+
+async def attachment(env, name, parents, extra_path=None, **img):
+    archive = env.nas / "mailarchiv"
+    archive.mkdir(exist_ok=True)
+    make_image(archive / name, **img)
+    env.counter += 1
+    loc = {"path": str(archive / name)}
+    res = await env.reg.register(kind="image", hash=f"sha256:{0xa000 + env.counter:064x}", title=name, location=loc,
+                                 parents=parents, size=1, modified=datetime(2026, 11, 27, 10, 0, tzinfo=timezone.utc),
+                                 captured=OCT, complete=True)
+    if extra_path:
+        make_image(extra_path, **img)
+        await env.reg.add_location(res["id"], {"path": str(extra_path)})
+    return res["id"]
+
+
+async def test_attachment_title_uses_oldest_mail_date(env):  # AK-44
+    await backlog_boundary_now(env)
+    m1 = await mail(env, "2015-01-02T08:00:00+01:00", 1)
+    m2 = await mail(env, "2014-07-31T16:06:22+02:00", 2)
+    sid = await attachment(env, "scan.png", [m1, m2], taken=None)
+    await describe_all(env)
+    assert (await doc(env, sid))["frontmatter"]["title"].startswith("2014-07-31 16.06.22 Strand bei Sonnenuntergang")
+
+
+async def test_attachment_also_on_nas_uses_mail_date(env):  # AK-45
+    await backlog_boundary_now(env)
+    m = await mail(env, "2014-07-31T16:06:22+02:00", 3)
+    sid = await attachment(env, "flyer.jpg", [m], extra_path=env.nas / "flyer.jpg", taken=None)
+    await describe_all(env)
+    assert (await doc(env, sid))["frontmatter"]["title"].startswith("2014-07-31 16.06.22 ")
+
+
+async def test_attachment_with_taken_keeps_taken(env):  # AK-47
+    await backlog_boundary_now(env)
+    m = await mail(env, "2014-07-31T16:06:22+02:00", 4)
+    sid = await attachment(env, "foto.jpg", [m])
+    await describe_all(env)
+    assert (await doc(env, sid))["frontmatter"]["title"].startswith("2024-07-12 14.03.22 ")
+
+
+async def test_attachment_without_mail_date_falls_back(env):  # EC-16
+    await backlog_boundary_now(env)
+    m = await mail(env, None, 5)
+    sid = await attachment(env, "ohne.png", [m], taken=None)
+    await describe_all(env)
+    assert (await doc(env, sid))["frontmatter"]["title"].startswith("2026-11-27 11.00.00 ")  # modified, Berlin
+
+
+async def test_existing_attachment_titles_corrected(env, gateway):  # AK-46
+    await backlog_boundary_now(env)
+    m = await mail(env, None, 6)
+    sid = await attachment(env, "alt.png", [m], gps=RIMINI, taken=None)
+    keep = await attachment(env, "manuell.png", [m], taken=None)
+    await locate_all(env)
+    await describe_all(env)
+    assert (await doc(env, sid))["frontmatter"]["title"] == "2026-11-27 11.00.00 Strand bei Sonnenuntergang – Rimini"
+    path = env.repo / (await doc(env, keep))["path"]
+    path.write_text(path.read_text().replace("title: 2026-11-27 11.00.00 Strand bei Sonnenuntergang",
+                                             "title: 2026-11-27 11.00.00 Von Hand"))
+    await env.reg.scan()
+    await env.reg.write_document(m, stage="extract", fields={"date": "2014-07-31T16:06:22+02:00"})
+    calls = len(gateway.requests)
+    assert await env.describer.fix_attachment_titles() == 1
+    d = await doc(env, sid)
+    assert d["frontmatter"]["title"] == "2014-07-31 16.06.22 Strand bei Sonnenuntergang – Rimini"
+    assert d["path"].endswith("2014-07-31-16-06-22-strand-bei-sonnenuntergang-rimini.md")
+    assert (await doc(env, keep))["frontmatter"]["title"] == "2026-11-27 11.00.00 Von Hand"
+    assert len(gateway.requests) == calls  # no vision call
+    assert await env.describer.fix_attachment_titles() == 0  # idempotent
+
+
+async def test_transcription_loop_described_without_text(env, gateway, caplog):  # AK-49
+    loop = '{"description": "%s", "title": "Noten", "text_in_image": "la\\nla\\nla' % LONG_DESCRIPTION
+    await backlog_boundary_now(env)
+    sid = await env.register()
+    gateway.answers.extend([(loop, "length"), {"description": LONG_DESCRIPTION, "title": "Notenblatt"}])
+    await describe_all(env)
+    d = await doc(env, sid)
+    st = await stage(env, sid)
+    assert st["state"] == "done" and st["attempts"] == 0
+    assert "Text im Bild" not in d["content"] and d["frontmatter"]["title"].endswith("Notenblatt")
+    assert any("without the text in the image" in r.message for r in caplog.records)
+
+
+async def test_transcription_loop_twice_one_failed_attempt(env, gateway):  # AK-50
+    loop = '{"description": "%s", "title": "Noten", "text_in_image": "la\\nla' % LONG_DESCRIPTION
+    await backlog_boundary_now(env)
+    sid = await env.register()
+    before = await doc(env, sid)
+    gateway.answers.extend([(loop, "length"), (loop, "length")])
+    await env.describer.step()
+    await env.describer.wait_idle()
+    st = await stage(env, sid)
+    assert st["state"] == "failed" and st["attempts"] == 1 and len(gateway.requests) == 2
+    assert await doc(env, sid) == before
+
+
 async def test_other_kinds_untouched(env, gateway):  # AK-4, AK-5
     await backlog_boundary_now(env)
     doc_id = await env.register("brief.pdf", kind="document")
@@ -357,7 +463,7 @@ async def test_panorama_tile_fails_nothing_written(env, gateway):  # AK-24
     await backlog_boundary_now(env)
     sid = await env.register("pano.jpg", size=(22704, 1760), exif=False)
     before = await doc(env, sid)
-    gateway.answers.extend([gateway.tile_default, gateway.tile_default, "kein json"])
+    gateway.answers.extend([gateway.tile_default, gateway.tile_default, "kein json", "kein json"])  # AK-50: second call too
     await env.describer.step()
     await env.describer.wait_idle()
     st = await stage(env, sid)

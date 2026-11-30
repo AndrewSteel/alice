@@ -73,6 +73,9 @@ Je Typ zusätzlich:
 ### Titel
 - Das LLM erzeugt einen kurzen deutschen Titel nach dem Muster „Was – Wer – Wann“ (z. B. „Stromrechnung Stadtwerke Oktober 2026“), höchstens etwa 80 Zeichen ohne Präfix.
 - **Präfix:** Vor den Titel kommt die Änderungszeit des Originals (`modified`) im Format `YYYY-MM-DD hh.mm.ss`, z. B. `2026-10-14 09.32.11 Stromrechnung Stadtwerke Oktober 2026`. Ändert sich das Original (neue Änderungszeit, neue Extraktion), wird der Präfix neu gebildet.
+- **Mail-Anhänge** (Quellen mit `parents`): Der Präfix ist das Datum der ältesten Mail in `parents` (Feld `date` der Mail-Markdown, Ortszeit), nicht `modified` — dort ist `modified` der Zeitpunkt der Ablage im Mail-Archiv. Das gilt auch, wenn der Anhang zusätzlich als Datei in einem überwachten Ordner liegt. Fehlt ein gültiges Mail-Datum, gilt `modified`.
+- Bereits klassifizierte Anhänge, deren Titel noch mit `modified` beginnt und deren `title` nicht in `manual` steht, korrigiert der Dienst selbstständig: nur der Präfix wird ersetzt (Inhaltstitel bleibt, kein LLM-Aufruf), die Markdown wird umbenannt.
+- Anhänge derselben Mail mit gleichem LLM-Titel haben denselben Titel; das ist erlaubt (die Dateinamen bleiben über die `id` eindeutig).
 - Die Titeländerung benennt die Quell-Markdown um (Mechanismus aus PROJ-115). Der Originalname bleibt über `locations` sichtbar.
 
 ### Deutsche Sprache für Titel und Zusammenfassung
@@ -155,7 +158,11 @@ Hand-Änderungen nur an einzelnen Feldern (z. B. `fields.amount_gross`, `summary
 ### Titel
 - [ ] AK-17: Angenommen eine Quelle mit `modified` = 2026-10-14 09:32:11 und LLM-Titel „Stromrechnung Stadtwerke Oktober 2026“, wenn klassifiziert wird, dann ist `title` = `2026-10-14 09.32.11 Stromrechnung Stadtwerke Oktober 2026`, die Überschrift im Markdown entspricht dem Titel, und die Datei ist per Git-Umbenennung nach dem neuen Slug benannt (`<id>-…`, Ordner unverändert).
 - [ ] AK-18: Angenommen der LLM-Mock liefert einen Titel mit mehr als 80 Zeichen, wenn gespeichert wird, dann ist der Titelteil nach dem Präfix auf höchstens 80 Zeichen gekürzt (an einer Wortgrenze).
-- [ ] AK-19: Angenommen zwei Quellen erhalten vom LLM denselben Titel, wenn beide klassifiziert sind, dann unterscheiden sich ihre `title` durch den Präfix (verschiedene `modified`), und beide Dateien existieren nebeneinander.
+- [ ] AK-19: Angenommen zwei Quellen ohne `parents` erhalten vom LLM denselben Titel, wenn beide klassifiziert sind, dann unterscheiden sich ihre `title` durch den Präfix (verschiedene `modified`), und beide Dateien existieren nebeneinander.
+- [ ] AK-51: Angenommen ein Dokument-Anhang mit zwei Mails in `parents` (Mail-Daten 2014-07-31 16:06:22 und 2015-01-02 08:00:00 Ortszeit), dessen Original im Mail-Archiv `modified` = 2026-11-27 hat, und LLM-Titel „Rechnung Stadtwerke Juli 2014“, wenn klassifiziert wird, dann ist `title` = `2014-07-31 16.06.22 Rechnung Stadtwerke Juli 2014`.
+- [ ] AK-52: Angenommen ein Dokument-Anhang, der zusätzlich als Datei in einem überwachten Ordner liegt, wenn klassifiziert wird, dann beginnt `title` mit dem Datum der ältesten Mail, nicht mit `modified`.
+- [ ] AK-53: Angenommen ein bereits klassifizierter Dokument-Anhang, dessen `title` mit `modified` beginnt, wenn der Dienst läuft, dann ist der Präfix durch das Mail-Datum ersetzt, der Inhaltstitel unverändert, die Markdown umbenannt, und das LLM wurde nicht aufgerufen; steht `title` in `manual`, bleibt er unverändert; ein zweiter Lauf ändert nichts mehr.
+- [ ] AK-54: Angenommen zwei Anhänge derselben Mail, für die das LLM denselben Titel liefert, wenn beide klassifiziert sind, dann haben beide denselben `title`, und beide Markdown-Dateien existieren nebeneinander.
 - [ ] AK-20: Angenommen eine Quelle wird nach einer Änderung des Originals (neue `modified`) neu klassifiziert, wenn gespeichert wird, dann trägt `title` den Präfix der neuen Änderungszeit.
 
 ### Sprache
@@ -207,6 +214,7 @@ Hand-Änderungen nur an einzelnen Feldern (z. B. `fields.amount_gross`, `summary
 - EC-4: Kontoauszug ohne Buchungen (z. B. Saldenmitteilung) → `transactions` leere Liste, Saldenprüfung nur, wenn beide Salden vorhanden.
 - EC-5: Beträge im deutschen Format (`1.234,56`, `-12,00 S`/`H`) → als Zahl mit korrektem Vorzeichen gespeichert; nicht eindeutig interpretierbare Beträge → `null`.
 - EC-6: `modified` fehlt oder ist ungültig → Präfix aus dem Erfassungszeitpunkt (`captured`).
+- EC-16: Dokument-Anhang, dessen Mails kein gültiges `date` haben oder nicht lesbar sind → Präfix aus `modified` (bzw. EC-6), kein Fehler.
 - EC-7: LLM liefert Titel mit Zeichen, die im Dateinamen stören (`/`, `:`, Emojis) → Titel bleibt im Frontmatter, Slug ist dateinamentauglich (PROJ-115).
 - EC-8: LLM liefert einen Titel, der bereits einen Datums-Präfix enthält → kein doppelter Präfix.
 - EC-9: Hand-Korrektur und Klassifizierung kurz nacheinander → Hand-Korrektur wird zuerst committet, Klassifizierung respektiert `manual` (PROJ-115).
@@ -242,3 +250,4 @@ Hand-Änderungen nur an einzelnen Feldern (z. B. `fields.amount_gross`, `summary
 - PROJ-118 schreibt nur Frontmatter und Register; alte Workflows laufen bis PROJ-142 unverändert, keine eigenen Backfills mehr (Massenlauf über PROJ-120) (2026-11-23)
 - Plausibilität bei Kontoauszügen per Saldenprüfung ohne LLM mit Flag `balance_mismatch` statt Fehler; Dubletten an Abschnittsgrenzen werden zusammengeführt; ungültige IBAN/ISIN werden nicht gespeichert (2026-11-23)
 - Fällt ein Abschnitt eines Kontoauszugs aus, scheitert die ganze Quelle: lieber sichtbarer Fehler als eine Buchungsliste mit stiller Lücke (2026-11-23)
+- Präfix bei Mail-Anhängen = Datum der ältesten Mail statt `modified`: Bei Anhängen ist `modified` der Tag der Ablage im Mail-Archiv (2026-11-27 bei ~1.900 von ~2.200 Anhängen), gefunden im Live-Test von PROJ-125; gleiche Regel wie dort; bestehende Titel werden ohne LLM korrigiert. Gleicher Titel für gleichnamige Anhänge derselben Mail wird akzeptiert (selten, Dateien über `id` eindeutig, von Hand korrigierbar); AK-19 gilt nur noch ohne `parents` (2026-11-30)

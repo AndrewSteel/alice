@@ -245,6 +245,7 @@ class Describer(Base):
         self.active: dict[str, dict] = {}
         self.llm_paused_until = 0.0
         self.llm_reason = ""
+        self.titles_fixed = False  # correction of attachment titles (AK-46), once per start
 
     def health(self):
         errors, warnings = super().health()
@@ -280,6 +281,50 @@ class Describer(Base):
         for a in self.active.values():
             a["task"].cancel()
         await self.wait_idle()
+
+    async def mail_date(self, fm: dict) -> datetime | None:
+        """Date of the oldest mail in `parents` (AK-44/45); None without mails or valid dates (EC-16).
+        RegistryUnavailable propagates (work goes back without a failed attempt)."""
+        dates = []
+        for parent in fm.get("parents") or []:
+            try:
+                pfm = (await self.registry.read_document(parent)).get("frontmatter") or {}
+            except RegistryUnavailable:
+                raise
+            except Exception as exc:  # mail gone or markdown locked: ignore this mail
+                logger.info("Mail %s of an attachment not readable: %s", parent, exc)
+                continue
+            dt = document.parse_time(pfm.get("date"))
+            if dt:
+                dates.append(dt)
+        return min(dates) if dates else None
+
+    async def fix_attachment_titles(self) -> int:
+        """Once per start: described attachments without `taken` whose title still starts with `modified`
+        get the date of the oldest mail instead; short title and place stay, no vision call (AK-46)."""
+        fixed = 0
+        for sid in await self.store.described_attachments():
+            try:
+                fm = (await self.registry.read_document(sid)).get("frontmatter") or {}
+            except RegistryUnavailable:
+                raise
+            except Exception as exc:  # markdown locked or gone: skip this one
+                logger.info("Title of %s not checked: %s", sid, exc.__class__.__name__)
+                continue
+            if fm.get("taken") or "title" in (fm.get("manual") or []) or not fm.get("description_model"):
+                continue
+            mail_date = await self.mail_date(fm)
+            if mail_date is None:
+                continue
+            wanted = document.with_prefix(fm.get("title") or "", document.time_prefix(None, None, self.s.timezone,
+                                                                                       mail_date))
+            if wanted and wanted != fm.get("title"):
+                res = await self.registry.write(sid, self.stage, token=None, fields={"title": wanted}, batch=True)
+                if not res.get("discarded"):
+                    fixed += 1
+        if fixed:
+            logger.info("Title date of %d mail attachment(s) set to the mail date", fixed)
+        return fixed
 
     async def claim(self, free: int) -> list[dict] | None:
         """Triggered images, then new ones, then the backlog if released. None: register paused/away."""
@@ -321,6 +366,14 @@ class Describer(Base):
 
     async def step(self) -> int:
         self._reap()
+        if not self.titles_fixed:
+            try:
+                await self.fix_attachment_titles()
+                self.titles_fixed = True
+            except (RegistryUnavailable, RegistryError, RegistryNotFound) as exc:
+                logger.warning("Title correction of mail attachments postponed: %s", exc)
+            except Exception as exc:
+                self._db_down(exc)
         free = self.s.concurrency - len(self.active)
         if free <= 0:
             await asyncio.wait([a["task"] for a in self.active.values()], timeout=self.s.poll_seconds,
@@ -387,8 +440,14 @@ class Describer(Base):
             return await self.failed(sid, token, f"Unerwarteter Fehler: {exc.__class__.__name__}: {exc}"[:500])
         self.llm_reason = ""
 
+        try:
+            mail_date = await self.mail_date(fm)
+        except RegistryUnavailable as exc:
+            logger.warning("Mails of %s cannot be read now: %s", sid, exc)
+            return await self.release(sid, token)
         info = prep.info
-        prefix = document.time_prefix(info.taken, src.get("modified") or fm.get("modified"), self.s.timezone)
+        prefix = document.time_prefix(info.taken, src.get("modified") or fm.get("modified"), self.s.timezone,
+                                      mail_date)
         title = document.with_place(document.base_title(prefix, desc.title), fm.get("location"))
         fields = {**info.fields(), "description_model": desc.model, "language": "de", "title": title}
         body = document.content(desc.description, desc.text, fm.get("locations") or [])
@@ -404,6 +463,9 @@ class Describer(Base):
             return await self.release(sid, token)
         except RegistryError as exc:
             return await self.failed(sid, token, f"Schreiben abgelehnt: {exc}"[:500])
+        if desc.text_skipped:
+            logger.warning("Described %s without the text in the image: the transcription did not end "
+                           "(answer cut off or no JSON), second call without it", sid)
         logger.info("Described %s (%d image(s), model %s)", sid, len(prep.jpegs), desc.model)
         return await self.done(sid, token)
 

@@ -54,3 +54,56 @@ async def test_without_parents_prompt_unchanged(settings, registry, classifier, 
     call = gateway.calls("classify")[0]
     assert call["user"] == user_c and call["system"] == sys_c
     assert prompts.mail_hint(None) == "" and prompts.mail_hint({}) == ""
+
+
+async def test_title_prefix_is_oldest_mail_date(settings, registry, classifier, gateway):  # AK-51
+    _mail(registry, "mailnewaaaaa", "AW: Rechnung", "2015-01-02T07:00:00+00:00")
+    _mail(registry, "mailoldaaaaa", "Rechnung", "2014-07-31T14:06:22+00:00")
+    registry.add("attaaaaaaaaa", title="rechnung.pdf", parents=["mailnewaaaaa", "mailoldaaaaa"],
+                 modified="2026-11-27T09:00:00+00:00")
+    await _run(settings, registry, classifier)
+    assert registry.written["attaaaaaaaaa"]["fields"]["title"].startswith("2014-07-31 16.06.22 ")  # Berlin
+
+
+async def test_attachment_also_on_nas_uses_mail_date(settings, registry, classifier, gateway):  # AK-52
+    _mail(registry, "mailaaaaaaaa", "Flyer", "2014-07-31T14:06:22+00:00")
+    registry.add("attaaaaaaaaa", title="flyer.pdf", parents=["mailaaaaaaaa"], modified="2025-10-19T14:39:41+00:00",
+                 locations=[{"path": "/mnt/nas/ai/mail/x/flyer.pdf"}, {"path": "/mnt/nas/share/flyer.pdf"}])
+    await _run(settings, registry, classifier)
+    assert registry.written["attaaaaaaaaa"]["fields"]["title"].startswith("2014-07-31 16.06.22 ")
+
+
+async def test_mail_without_date_falls_back_to_modified(settings, registry, classifier, gateway):  # EC-16
+    _mail(registry, "mailaaaaaaaa", "Ohne Datum", None)
+    registry.add("attaaaaaaaaa", title="scan.pdf", parents=["mailaaaaaaaa"])
+    await _run(settings, registry, classifier)
+    assert registry.written["attaaaaaaaaa"]["fields"]["title"].startswith("2026-10-14 09.32.11 ")
+
+
+async def test_existing_titles_corrected_once(settings, registry, classifier, gateway):  # AK-53
+    from .conftest import frontmatter
+
+    _mail(registry, "mailaaaaaaaa", "Rechnung", "2014-07-31T14:06:22+00:00")
+    for sid, title, manual in (("attaaaaaaaaa", "2026-11-27 10.00.00 Rechnung Stadtwerke Juli 2014", []),
+                               ("attbbbbbbbbb", "2026-11-27 10.00.00 Von Hand", ["title"]),
+                               ("attccccccccc", "2014-07-31 16.06.22 Schon richtig", [])):
+        registry.docs[sid] = {"id": sid, "content": "x", "frontmatter": frontmatter(
+            id=sid, title=title, manual=manual, parents=["mailaaaaaaaa"])}
+    registry.classified = ["attaaaaaaaaa", "attbbbbbbbbb", "attccccccccc", "attgoneaaaaa"]
+    w = Worker(settings, registry, classifier)
+    assert await w.fix_attachment_titles() == 1
+    assert registry.written["attaaaaaaaaa"]["fields"] == {"title": "2014-07-31 16.06.22 Rechnung Stadtwerke Juli 2014"}
+    assert registry.written["attaaaaaaaaa"]["token"] is None and registry.written["attaaaaaaaaa"]["batch"]
+    assert set(registry.written) == {"attaaaaaaaaa"} and gateway.calls("classify") == []
+    registry.docs["attaaaaaaaaa"]["frontmatter"]["title"] = registry.written["attaaaaaaaaa"]["fields"]["title"]
+    registry.written.clear()
+    assert await w.fix_attachment_titles() == 0 and registry.written == {}
+
+
+async def test_same_title_for_two_attachments_of_one_mail(settings, registry, classifier, gateway):  # AK-54
+    _mail(registry, "mailaaaaaaaa", "Zwei Rechnungen", "2014-07-31T14:06:22+00:00")
+    registry.add("attaaaaaaaaa", title="a.pdf", parents=["mailaaaaaaaa"])
+    registry.add("attbbbbbbbbb", title="b.pdf", parents=["mailaaaaaaaa"])
+    await _run(settings, registry, classifier)
+    titles = {registry.written[s]["fields"]["title"] for s in ("attaaaaaaaaa", "attbbbbbbbbb")}
+    assert len(titles) == 1 and next(iter(titles)).startswith("2014-07-31 16.06.22 ")

@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
 from .classifier import Classifier, PermanentError
+from . import normalize
 from .config import Settings
 from .llm import InvalidAnswer, LlmError, LlmUnavailable
 from .registry import RegistryClient, RegistryConflict, RegistryError, RegistryUnavailable
@@ -55,6 +56,7 @@ class Worker:
         self.llm_key_rejected = False
         self.last_tick = time.monotonic()
         self.stats = {"done": 0, "failed": 0, "failed_permanent": 0, "released": 0, "discarded": 0}
+        self.titles_fixed = False  # title date correction of mail attachments (AK-53), once per start
 
     # ---------------------------------------------------------------- health
     def health(self) -> tuple[list[str], list[str]]:
@@ -111,6 +113,12 @@ class Worker:
         if self.llm_reason:
             logger.info("Trying the LLM gateway again")
             self.llm_reason, self.llm_key_rejected = "", False
+        if not self.titles_fixed:
+            try:
+                await self.fix_attachment_titles()
+                self.titles_fixed = True
+            except (RegistryUnavailable, RegistryError) as exc:
+                logger.warning("Title correction of mail attachments postponed: %s", exc)
         try:
             res = await self.registry.claim(free)
         except (RegistryUnavailable, RegistryError) as exc:
@@ -250,8 +258,38 @@ class Worker:
         if not found:
             return None
         _, _, fm, when = min(found, key=lambda f: (f[0], f[1]))
+        # title prefix (AK-51/52): oldest valid mail `date`; none -> `modified` (EC-16)
+        dates = [d for d in (_parse_date(f[2].get("date")) for f in found) if d]
         return {"subject": str(fm.get("title") or "").strip(), "sender": _person(fm.get("from")),
-                "date": when.astimezone(ZoneInfo(self.s.timezone)).strftime("%Y-%m-%d %H:%M") if when else ""}
+                "date": when.astimezone(ZoneInfo(self.s.timezone)).strftime("%Y-%m-%d %H:%M") if when else "",
+                "time": min(dates) if dates else None}
+
+    async def fix_attachment_titles(self) -> int:
+        """Once per start: classified attachments whose title still starts with `modified` get the date of
+        the oldest mail; the content title stays, no LLM call, `manual` stays protected (AK-53)."""
+        fixed = 0
+        for sid in await self.registry.classified_attachments():
+            try:
+                fm = (await self.registry.read_document(sid)).get("frontmatter") or {}
+            except RegistryUnavailable:
+                raise
+            except Exception as exc:  # markdown locked or gone: skip this one
+                logger.info("Title of %s not checked: %s", sid, exc.__class__.__name__)
+                continue
+            if "title" in (fm.get("manual") or []) or not isinstance(fm.get("title"), str):
+                continue
+            mail = await self.mail_context(fm.get("parents"))
+            if not mail or not mail.get("time"):
+                continue
+            wanted = normalize.with_prefix(fm["title"], normalize.title_prefix(None, None, self.s.timezone,
+                                                                               mail["time"]))
+            if wanted and wanted != fm["title"]:
+                res = await self.registry.write(sid, fields={"title": wanted}, token=None, batch=True)  # batch commits
+                if not res.get("discarded"):
+                    fixed += 1
+        if fixed:
+            logger.info("Title date of %d mail attachment(s) set to the mail date", fixed)
+        return fixed
 
     async def _failed(self, sid: str, token: str, error: str) -> str:
         logger.warning("Classification of %s failed (retry by backoff): %s", sid, error)
