@@ -32,8 +32,9 @@ async def weaviate_live():
         r = await c.post("/v1/schema", json=schema)
         assert r.status_code == 200, r.text
         objs = [{"file_hash": "sha256:" + H1, "country": None, "city": None},
-                {"file_hash": "sha256:" + H1, "country": "Italien", "country_code": "IT", "city": "Rimini", "district": "Centro"},
-                {"file_hash": "sha256:" + H2, "country": "Germany", "country_code": "DE"}]
+                {"file_hash": "sha256:" + H1, "country": "Italien", "country_code": "IT", "city": "Rimini", "district": "Centro",
+                 "latitude": 44.0596, "longitude": 12.5683},
+                {"file_hash": "sha256:" + H2, "country": "Germany", "country_code": "DE", "latitude": 52.5, "longitude": 9.7}]
         for o in objs:
             r = await c.post("/v1/objects", json={"class": "Image", "properties": {k: v for k, v in o.items() if v},
                                                   "vector": [0.1, 0.2, 0.3]})
@@ -45,9 +46,9 @@ async def weaviate_live():
 async def test_lookup_against_real_weaviate(weaviate_live):  # AK-10, EC-5, EC-6
     w = OldWeaviate(URL, 10)
     try:
-        assert (await w.lookup("sha256:" + H1))["city"] == "Rimini"
-        assert await w.lookup("sha256:" + H2) == {"country": "Deutschland", "country_code": "DE", "city": None,
+        assert (await w.lookup("sha256:" + H1, 44.0596, 12.5683))["city"] == "Rimini"
+        assert await w.lookup("sha256:" + H2, 52.5, 9.7) == {"country": "Deutschland", "country_code": "DE", "city": None,
                                                   "district": None}
-        assert await w.lookup("sha256:" + "3" * 64) is None
+        assert await w.lookup("sha256:" + "3" * 64, 1.0, 1.0) is None
     finally:
         await w.close()

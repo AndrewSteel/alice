@@ -43,6 +43,14 @@ def old_hash(register_hash: str) -> str | None:
 
 
 _COUNTRIES_DE = Locale("de").territories
+POSITION_TOLERANCE = 0.001  # degrees, ~100 m
+
+
+def same_position(old_lat, old_lon, lat: float, lon: float) -> bool:
+    """Old coordinates present and equal to the EXIF coordinates within the tolerance."""
+    if not isinstance(old_lat, (int, float)) or not isinstance(old_lon, (int, float)):
+        return False
+    return abs(old_lat - lat) <= POSITION_TOLERANCE and abs(old_lon - lon) <= POSITION_TOLERANCE
 
 
 def german_country(loc: dict) -> dict:
@@ -62,13 +70,15 @@ class OldWeaviate:
     async def close(self) -> None:
         await self.http.aclose()
 
-    async def lookup(self, register_hash: str) -> dict | None:
-        """Place of the first old object with this hash and a filled place (EC-6), else None."""
+    async def lookup(self, register_hash: str, latitude: float, longitude: float) -> dict | None:
+        """Place of the first old object with this hash, a filled place (EC-6) and the same coordinates as
+        the EXIF of the original, else None. The old system dropped the sign of southern/western
+        coordinates, so its places there are wrong; a coordinate mismatch means: ask Geoapify."""
         h = old_hash(register_hash)
         if h is None:
             return None
         query = ('{ Get { Image(where: {path: ["file_hash"], operator: Equal, valueText: "%s"}, limit: 20) '
-                 '{ country country_code city district } } }' % h)
+                 '{ latitude longitude country country_code city district } } }' % h)
         self.calls += 1
         try:
             r = await self.http.post("/v1/graphql", json={"query": query})
@@ -85,6 +95,8 @@ class OldWeaviate:
             raise WeaviateUnavailable(f"Weaviate meldet einen Fehler: {msg}")
         objects = ((data.get("data") or {}).get("Get") or {}).get("Image") or []
         for obj in objects:
+            if not same_position(obj.get("latitude"), obj.get("longitude"), latitude, longitude):
+                continue
             loc = location(**{k: obj.get(k) for k in LOCATION_KEYS})
             if filled(loc):
                 return german_country(loc)
