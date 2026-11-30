@@ -1,5 +1,6 @@
 {
   "name": "alice-dms-thumbnailer",
+  "active": false,
   "nodes": [
     {
       "parameters": {
