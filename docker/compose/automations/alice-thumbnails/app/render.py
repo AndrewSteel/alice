@@ -108,27 +108,51 @@ def finish(img: Image.Image, top: bool, output: str) -> None:
     img.save(output, "JPEG", quality=QUALITY)
 
 
-def wrap(draw: ImageDraw.ImageDraw, text: str, fnt, width: int) -> list[str]:
-    """Greedy word wrap by pixel width; words longer than a line are broken."""
+def wrap(draw: ImageDraw.ImageDraw, text: str, fnt, width: int, max_lines: int | None = None) -> list[str]:
+    """Greedy word wrap by pixel width; words longer than a line are broken.
+    Stops after max_lines lines (only what fits on the canvas is needed, AK-12)."""
     lines: list[str] = []
+
+    def full() -> bool:
+        return max_lines is not None and len(lines) >= max_lines
+
+    def fits(s: str) -> bool:
+        return draw.textlength(s, font=fnt) <= width
+
+    def cut_point(word: str) -> int:
+        """Longest prefix that fits (binary search, at least 1 char). A prefix of more than
+        `width` chars never fits in practice, so the search measures short strings only."""
+        lo, hi = 1, min(len(word), max(width, 1))
+        while lo < hi:
+            mid = (lo + hi + 1) // 2
+            if fits(word[:mid]):
+                lo = mid
+            else:
+                hi = mid - 1
+        return lo
+
     for para in text.split("\n"):
         line = ""
         for word in para.split(" "):
             cand = f"{line} {word}" if line else word
-            if draw.textlength(cand, font=fnt) <= width:
+            if len(cand) <= width and fits(cand):
                 line = cand
                 continue
             if line:
                 lines.append(line)
+                if full():
+                    return lines
             line = ""
-            while draw.textlength(word, font=fnt) > width:
-                cut = len(word)
-                while cut > 1 and draw.textlength(word[:cut], font=fnt) > width:
-                    cut -= 1
+            while len(word) > width or not fits(word):
+                cut = cut_point(word)
                 lines.append(word[:cut])
+                if full():
+                    return lines
                 word = word[cut:]
             line = word
         lines.append(line)
+        if full():
+            return lines
     return lines
 
 
@@ -265,7 +289,7 @@ def text_page(text: str, output: str) -> None:
     draw = ImageDraw.Draw(img)
     fnt = font("mono", 20)
     y, margin, step = 24, 24, 26
-    for line in wrap(draw, clean(text), fnt, CANVAS - 2 * margin):
+    for line in wrap(draw, clean(text), fnt, CANVAS - 2 * margin, max_lines=(CANVAS - y) // step + 1):
         if y > CANVAS:
             break
         draw.text((margin, y), line, font=fnt, fill=INK)
@@ -324,7 +348,7 @@ def mail_card(title: str, content: str, chars: int, output: str) -> None:
     width = CANVAS - 2 * margin
     head = font("bold", 40)
     y = margin
-    title_lines = wrap(draw, clean(title or "").replace("\n", " ").strip(), head, width)
+    title_lines = wrap(draw, clean(title or "").replace("\n", " ").strip(), head, width, max_lines=4)
     if len(title_lines) > 3:
         title_lines = title_lines[:3]
         title_lines[2] = title_lines[2].rstrip()[:-1] + "…" if len(title_lines[2]) > 1 else "…"
@@ -336,7 +360,7 @@ def mail_card(title: str, content: str, chars: int, output: str) -> None:
     draw.line([(margin, y), (CANVAS - margin, y)], fill=MUTED, width=2)
     y += 24
     body = font("regular", 26)
-    for line in wrap(draw, clean(mail_text(content)[:chars]), body, width):
+    for line in wrap(draw, clean(mail_text(content)[:chars]), body, width, max_lines=(CANVAS - y) // 34 + 1):
         if y > CANVAS:
             break
         draw.text((margin, y), line, font=body, fill=INK)

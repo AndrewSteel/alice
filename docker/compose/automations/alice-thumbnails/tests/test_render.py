@@ -1,5 +1,6 @@
 """Rendering ways with real test files (AK-6, AK-9–12, EC-1–7). Office documents need LibreOffice: they
 are covered by the container self test (tests/container_selftest.py)."""
+import time
 import zipfile
 
 import pytest
@@ -257,6 +258,35 @@ def test_mail_card_differs_by_subject(tmp_path):  # AK-25
 def test_mail_very_long_text(tmp_path):  # AK-12
     img = run(tmp_path, way="mail", title="Lang", content="Hallo,\n\n" + "Wort " * 20_000)
     assert dark_pixels(img) > 100
+
+
+@pytest.mark.parametrize("token", ["x" * 100_000, "https://example.invalid/" + "a1B2" * 25_000])
+def test_mail_long_token_without_spaces(tmp_path, token):  # AK-12: wrapping must stay fast
+    started = time.monotonic()
+    img = run(tmp_path, way="mail", title="Lange Mail " + token, content="Hallo Welt\n\n" + token)
+    assert time.monotonic() - started < 2
+    assert dark_pixels(img, (0, 60, 400, 400)) > 100  # body text below the subject
+
+
+def test_text_long_line_without_spaces(tmp_path):  # AK-9/AK-12: same for the text preview
+    path = tmp_path / "token.txt"
+    path.write_text("y" * 100_000 + "\n" + ("z" * 2000 + "\n") * 20)
+    started = time.monotonic()
+    img = run(tmp_path, way=TEXT, ext="txt", input=str(path))
+    assert time.monotonic() - started < 2
+    assert dark_pixels(img, (0, 0, 400, 60)) > 50
+
+
+def test_wrap_breaks_long_words_and_stops_at_max_lines():
+    from PIL import ImageDraw
+    draw = ImageDraw.Draw(Image.new("RGB", (10, 10)))
+    fnt = render.font("mono", 20)
+    lines = render.wrap(draw, "ab " + "x" * 500 + " cd", fnt, 200)
+    assert lines[0] == "ab" and "".join(lines).replace(" ", "") == "ab" + "x" * 500 + "cd"
+    assert all(draw.textlength(line, font=fnt) <= 200 for line in lines)
+    full = [l for l in lines[1:] if l.startswith("x")]
+    assert all(draw.textlength(l + "x", font=fnt) > 200 for l in full[:-1])  # lines filled greedily
+    assert len(render.wrap(draw, "x" * 100_000, fnt, 200, max_lines=3)) == 3
 
 
 @pytest.mark.parametrize("title,content", [("(ohne Betreff)", ""), ("", "**Von:** a <a@example.invalid>\n"), ("", "")])
