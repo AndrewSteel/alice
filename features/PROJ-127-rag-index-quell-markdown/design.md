@@ -136,3 +136,11 @@ Je Art eine Collection, ein Objekt = ein Chunk. Vektorisiert (Textvektorisierer,
 - **Schemas:** `schemas/document-chunk.json`, `email-chunk.json`, `image-chunk.json`; in `scripts/init-weaviate-schema.sh` ergänzt (legt nur Fehlendes an).
 - **alice-etl-rebuild:** Ebene 9 (`rag_missing` → `rag` erneut, `rag_orphan` → Entfernen über alice-rag-index), `RAG_INDEX_URL`.
 - **Abweichungen/Präzisierungen:** Kopf-Chunk der Bilder trägt keinen Abschnitt (er stammt aus keinem). Fehlen die Collections, nimmt der Dienst gar keine Arbeit an (Warnung in `/health`), statt Arbeit zu übernehmen und zurückzugeben. Eine Inhalts-Hand-Korrektur setzt laut PROJ-118 auch `classify` zurück; der Index wird dann nach der erneuten Klassifizierung aktualisiert.
+
+## Deployment (2026-12-01)
+
+- Deploy-Schritte 1–5 durchgeführt (Migration, Weaviate-Collections `DocumentChunk`/`EmailChunk`/`ImageChunk`, `.env` für `alice-rag-index` und `alice-etl-rebuild`, Sync, Rebuilds von `alice-source-registry`, `alice-rag-index`, `alice-etl-rebuild`).
+- **Schritt 6 (bestanden):** `/health` = `healthy`, keine Fehler/Warnungen; `/status` zeigt den Bestandsdurchlauf ohne Anstoß (kurz nach dem Start 103 Quellen / 7.097 Chunks, 0 `failed`, 0 `released`). Größtes Dokument: 1.265 Chunks ohne Probleme geschrieben.
+- **Live-Test AK-53, Dokument-Teil (bestanden):** Stichprobe direkt gegen Weaviate mit dem echten Vektorisierer an einem 125-seitigen Dokument: wörtlicher Satz von Seite 45 → Treffer 1 ist Seite 45 (kombinierte Suche); Umschreibung ohne gemeinsame Wörter, nur Vektorsuche → Seite 45 auf Platz 2 (hinter dem thematisch benachbarten Chunk von Seite 41), kombiniert Platz 1. Die Vektorhälfte der Hybridsuche, die die Factory nicht prüfen konnte, funktioniert.
+- **Hinweis für PROJ-128:** In Weaviate heißt der Chunk-Typ des Volltexts `text` (nicht `body`); der Kopf-Chunk heißt `head`.
+- **Noch offen (Merker angelegt):** AK-53 Mail- und Foto-Teil (beim Test waren `EmailChunk` und `ImageChunk` noch leer, der Bestand arbeitete zuerst die Dokumente ab), AK-54 (Chat-Antwortzeit während des Bestandsdurchlaufs), AK-55 (nächtlicher Abgleich Ebene 9 ohne Lücken; Kopf-Chunks je Collection = nicht gelöschte Quellen mit `rag` = done).
