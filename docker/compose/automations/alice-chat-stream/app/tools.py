@@ -2,14 +2,13 @@
 Tool execution for the streaming LLM path.
 
 Tools advertised to the LLM:
-  - search_documents     → POST N8N_TOOL_SEARCH_URL  {operation: 'search', ...}
-  - get_document_details → POST N8N_TOOL_SEARCH_URL  {operation: 'details', ...}
-  - search_images        → POST N8N_TOOL_SEARCH_URL  {operation: 'search_images', ...}
+  - search_documents, search_emails, search_images, get_source_details,
+    query_bookings, query_statements, query_invoices, query_contracts,
+    query_securities, query_documents
+                         → POST ARCHIVE_TOOLS_URL/internal/tools/<name>  (alice-search-tools, PROJ-128; no n8n)
   - home_assistant       → POST N8N_TOOL_HA_URL      (only if URL is set)
   - remember             → direct write to alice.user_profiles
   - recall               → direct read from Weaviate AliceMemory
-  - search_emails        → POST N8N_TOOL_MAIL_URL    {operation: 'search_emails', ...} (only if URL is set)
-  - get_email_body       → POST N8N_TOOL_MAIL_URL    {operation: 'get_email_body', ...} (only if URL is set)
 
 Each tool returns a dict that is given verbatim back to Ollama as the
 tool result. Errors are returned as {"error": "..."} so the LLM can
@@ -27,20 +26,18 @@ from . import memory
 
 logger = logging.getLogger("alice-chat-stream.tools")
 
-N8N_TOOL_SEARCH_URL = os.environ.get("N8N_TOOL_SEARCH_URL", "").strip()
+# alice-search-tools (PROJ-128): search, details and structured queries of the archive
+ARCHIVE_TOOLS_URL = os.environ.get("ARCHIVE_TOOLS_URL", "").strip().rstrip("/")
 N8N_TOOL_HA_URL = os.environ.get("N8N_TOOL_HA_URL", "").strip()
-N8N_TOOL_MAIL_URL = os.environ.get("N8N_TOOL_MAIL_URL", "").strip()
 TOOL_TIMEOUT_SECONDS = float(os.environ.get("TOOL_TIMEOUT_SECONDS", "40"))
-# Cap for a single email body in the tool result (~3-4k tokens). Without it two
-# long mails overflowed the 16k llama.cpp context mid tool loop (HTTP 400).
-EMAIL_BODY_MAX_CHARS = int(os.environ.get("EMAIL_BODY_MAX_CHARS", "12000"))
 
 # PROJ-121: documents, images and mails (the archive) are open to every
 # household member and the admin; guests and unrecognised speakers get none.
 ARCHIVE_ROLES = frozenset({"admin", "haushalt"})
 ARCHIVE_TOOLS = frozenset({
-    "search_documents", "get_document_details", "search_images",
-    "search_emails", "get_email_body",
+    "search_documents", "search_emails", "search_images", "get_source_details",
+    "query_bookings", "query_statements", "query_invoices", "query_contracts",
+    "query_securities", "query_documents",
 })
 ACCESS_DENIED = {
     "error": "access_denied",
@@ -78,145 +75,167 @@ def tool_schema(archive_access: bool = False) -> list[dict]:
     return [t for t in schema if t["function"]["name"] not in ARCHIVE_TOOLS]
 
 
+def _fn(name: str, description: str, properties: dict, required: list[str] | None = None) -> dict:
+    return {"type": "function", "function": {
+        "name": name, "description": description,
+        "parameters": {"type": "object", "properties": properties, "required": required or []}}}
+
+
+_LIMIT_RULE = (
+    "1-100. Bei einem ausdrücklichen 'alle zeigen'-Wunsch des Nutzers zuerst rückfragen, ob wirklich "
+    "alle (potenziell vielen) Treffer gezeigt werden sollen — erst nach Bestätigung limit=100 setzen "
+    "(technische Obergrenze). Lehnt der Nutzer ab oder nennt eine Zahl, diese Zahl bzw. den Standardwert "
+    "verwenden. Enthält das Ergebnis more_available=true, im Antworttext explizit erwähnen, dass weitere, "
+    "nicht angezeigte Treffer existieren."
+)
+_OUTAGE_RULE = (
+    " Liefert das Werkzeug einen Fehler (z.B. search_unavailable), sage dem Nutzer, dass die Suche gerade "
+    "nicht verfügbar ist — behaupte nie, es gäbe nichts. Enthält das Ergebnis index_backlog (Index "
+    "unvollständig), erwähne das bei leerem oder kleinem Ergebnis."
+)
+_SORT = {
+    "type": "string", "enum": ["relevance", "recency"],
+    "description": (
+        "recency setzen bei rein zeitlichen Anfragen ('die letzten...', 'neueste...', 'zuletzt...') — "
+        "Treffer werden dann nach Datum absteigend statt nach Relevanz sortiert. Sonst relevance (Standard)."),
+}
+_DATE_FROM = {"type": "string", "description": "YYYY-MM-DD (optional)"}
+_DATE_TO = {"type": "string", "description": "YYYY-MM-DD (optional)"}
+_MODE = {
+    "type": "string", "enum": ["list", "summary"],
+    "description": ("list = einzelne Einträge (mit source_id des Dokuments), summary = exakt berechnete "
+                    "Auswertung (Summe, Anzahl, Durchschnitt je Währung) über ALLE passenden Daten. "
+                    "Für Beträge, Summen und Anzahlen immer summary verwenden, nie selbst rechnen."),
+}
+_QUERY_RULE = (
+    "Vom Nutzer genannte konkrete Suchbegriffe unverändert übernehmen — NICHT paraphrasieren oder durch "
+    "eigene Umschreibungen ersetzen. Gibt es gar kein Inhaltskriterium (z.B. bei 'zeig mir die letzten ...'), "
+    "leer lassen statt eines erfundenen Suchtexts.")
+
+
+def _archive_schema() -> list[dict]:
+    group = lambda *names: {"type": "string", "description": "Nur bei mode=summary: gruppieren nach " + ", ".join(names)}
+    return [
+        _fn("search_documents",
+            "Durchsucht das Dokumentenarchiv (Rechnungen, Kontoauszüge, Verträge, Wertpapierabrechnungen, "
+            "Dokumente, Mail-Anhänge) nach Inhalt. Liefert je Dokument bis zu 3 Textstellen mit Seite. "
+            "Für Beträge, Summen und Anzahlen NICHT diese Suche, sondern die query_*-Werkzeuge verwenden."
+            + _OUTAGE_RULE,
+            {"query": {"type": "string", "description": _QUERY_RULE},
+             "doc_type": {"type": "string", "description": (
+                 "Invoice | BankStatement | SecuritySettlement | Contract | Document | alle. Bei "
+                 "sort_mode=recency ohne erkennbaren Typ: den Nutzer zuerst fragen, welchen Typ er meint.")},
+             "date_from": _DATE_FROM, "date_to": _DATE_TO,
+             "sender": {"type": "string", "description": "Absender (Teilstring, optional)"},
+             "recipient": {"type": "string", "description": "Empfänger (Teilstring, optional)"},
+             "tags": {"type": "string", "description": "Schlagwörter, kommagetrennt (optional)"},
+             "sort_mode": _SORT,
+             "limit": {"type": "integer", "description": "Standard 5. " + _LIMIT_RULE}},
+            ["query"]),
+        _fn("search_emails",
+            "Durchsucht die E-Mails aller Postfächer des Haushalts. Spam ist ausgeschlossen, außer "
+            "category='spam' wird ausdrücklich gewünscht. Für Fragen wie 'Habe ich eine Mail von der "
+            "Sparkasse?' oder 'Zeig mir die letzten Mails'." + _OUTAGE_RULE,
+            {"query": {"type": "string", "description": _QUERY_RULE},
+             "date_from": _DATE_FROM, "date_to": _DATE_TO,
+             "sender": {"type": "string", "description": "Absender, Name oder Adresse (Teilstring, optional)"},
+             "recipient": {"type": "string", "description": "Empfänger, Name oder Adresse (Teilstring, optional)"},
+             "category": {"type": "string", "description": "Kategorie, z.B. important, promotion, social, spam (optional)"},
+             "has_attachments": {"type": "boolean", "description": "Nur Mails mit (true) bzw. ohne (false) Anhänge"},
+             "sort_mode": _SORT,
+             "limit": {"type": "integer", "description": "Standard 5. " + _LIMIT_RULE}},
+            ["query"]),
+        _fn("search_images",
+            "Durchsucht die Bilder-Sammlung (Fotos). Ergebnisse erscheinen immer als Kachel-Raster, "
+            "unabhängig davon ob die Anfrage 'zeige mir' enthält." + _OUTAGE_RULE,
+            {"location": {"type": "string", "description": (
+                "Vom Nutzer genannter Ort (Stadt, Land, Bezirk), z.B. 'Tokyo' oder 'Japan' — wird gegen "
+                "strukturierte Geodaten gematcht, nicht gegen die Bildbeschreibung. Unverändert übernehmen, "
+                "nicht übersetzen. Leer lassen, wenn kein Ortskriterium genannt wurde.")},
+             "query": {"type": "string", "description": (
+                 "Vom Nutzer genanntes Motiv/Inhaltskriterium (z.B. 'Sonnenuntergang') unverändert übernehmen — "
+                 "NICHT paraphrasieren. Gibt es kein Inhaltskriterium (z.B. bei 'zeig mir die letzten Bilder' "
+                 "oder einer reinen Ortssuche), leer lassen.")},
+             "date_from": _DATE_FROM, "date_to": _DATE_TO,
+             "sort_mode": _SORT,
+             "limit": {"type": "integer", "description": (
+                 "Ohne Angabe wird die vom Nutzer konfigurierte Standardanzahl verwendet (System-Standard 5). "
+                 + _LIMIT_RULE)}}),
+        _fn("get_source_details",
+            "Holt Details zu einer Quelle (Dokument, Mail oder Bild) anhand ihrer source_id aus einem "
+            "Suchergebnis: Metadaten, strukturierte Daten (z.B. Rechnungspositionen), Seitenliste und Text. "
+            "Lange Texte werden gekürzt (text_truncated, pages_not_delivered) — dann mit pages (z.B. '7' oder "
+            "'7-9') gezielt Seiten nachladen. Mails werden vollständig aus dem Archiv gelesen." + _OUTAGE_RULE,
+            {"source_id": {"type": "string", "description": "source_id aus einem Suchergebnis (12 Zeichen)"},
+             "pages": {"type": "string", "description": "Seite oder Bereich, z.B. '7' oder '7-9' (optional)"}},
+            ["source_id"]),
+        _fn("query_bookings",
+            "Exakte Abfrage der Kontobuchungen (Beträge mit Vorzeichen: Ausgang negativ). Für Fragen wie "
+            "'Was haben wir 2024 an Strom bezahlt?'. Dubletten sind standardmäßig ausgeschlossen." + _OUTAGE_RULE,
+            {"mode": _MODE, "date_from": _DATE_FROM, "date_to": _DATE_TO,
+             "direction": {"type": "string", "description": "credit (Eingang) | debit (Ausgang); leer = beide"},
+             "counterparty": {"type": "string", "description": "Gegenpartei (Teilstring)"},
+             "purpose": {"type": "string", "description": "Verwendungszweck (Teilstring)"},
+             "amount_min": {"type": "number", "description": "Mindestbetrag (Betrag ohne Vorzeichen)"},
+             "amount_max": {"type": "number", "description": "Höchstbetrag (Betrag ohne Vorzeichen)"},
+             "account": {"type": "string", "description": "IBAN oder Bank (Teilstring)"},
+             "include_duplicates": {"type": "boolean", "description": "Dubletten mitzählen (Standard false)"},
+             "group_by": group("month", "year", "counterparty"),
+             "limit": {"type": "integer", "description": "Nur mode=list, Standard 20. " + _LIMIT_RULE}}),
+        _fn("query_statements",
+            "Abfrage der Kontoauszüge (Zeitraum, Anfangs- und Endsaldo je Auszug)." + _OUTAGE_RULE,
+            {"mode": _MODE, "date_from": _DATE_FROM, "date_to": _DATE_TO,
+             "account": {"type": "string", "description": "IBAN oder Bank (Teilstring)"},
+             "group_by": group("month", "year", "account"),
+             "limit": {"type": "integer", "description": "Nur mode=list, Standard 20. " + _LIMIT_RULE}}),
+        _fn("query_invoices",
+            "Exakte Abfrage der Rechnungen (mit Positionen), z.B. 'Wie viele Rechnungen von Vodafone gab es "
+            "letztes Jahr?' oder 'Welche Rechnungen enthalten Druckerpatronen?'." + _OUTAGE_RULE,
+            {"mode": _MODE, "date_from": _DATE_FROM, "date_to": _DATE_TO,
+             "sender": {"type": "string", "description": "Absender (Teilstring)"},
+             "item": {"type": "string", "description": "Text einer Rechnungsposition (Teilstring)"},
+             "amount_min": {"type": "number", "description": "Mindest-Bruttobetrag"},
+             "amount_max": {"type": "number", "description": "Höchst-Bruttobetrag"},
+             "group_by": group("month", "year", "sender"),
+             "limit": {"type": "integer", "description": "Nur mode=list, Standard 20. " + _LIMIT_RULE}}),
+        _fn("query_contracts",
+            "Abfrage der Verträge; standardmäßig nur heute laufende. Auswertung z.B. der monatlichen Kosten "
+            "(nur Verträge mit Betrag, without_amount nennt die Verträge ohne Betrag)." + _OUTAGE_RULE,
+            {"mode": _MODE,
+             "contract_type": {"type": "string", "description": "Vertragsart (Teilstring)"},
+             "partner": {"type": "string", "description": "Vertragspartner (Teilstring)"},
+             "running_on": {"type": "string", "description": "YYYY-MM-DD: Verträge, die an diesem Tag laufen (Standard heute)"},
+             "include_expired": {"type": "boolean", "description": "Auch abgelaufene Verträge (Standard false)"},
+             "start_from": {"type": "string", "description": "Vertragsbeginn ab YYYY-MM-DD"},
+             "start_to": {"type": "string", "description": "Vertragsbeginn bis YYYY-MM-DD"},
+             "end_from": {"type": "string", "description": "Vertragsende ab YYYY-MM-DD"},
+             "end_to": {"type": "string", "description": "Vertragsende bis YYYY-MM-DD"},
+             "group_by": group("contract_type", "partner"),
+             "limit": {"type": "integer", "description": "Nur mode=list, Standard 20. " + _LIMIT_RULE}}),
+        _fn("query_securities",
+            "Abfrage der Wertpapierabrechnungen (Käufe, Verkäufe mit Menge, Kurs und Betrag)." + _OUTAGE_RULE,
+            {"mode": _MODE, "date_from": _DATE_FROM, "date_to": _DATE_TO,
+             "security": {"type": "string", "description": "Wertpapier, Name oder ISIN (Teilstring)"},
+             "transaction_type": {"type": "string", "description": "Art, z.B. Kauf oder Verkauf"},
+             "depot": {"type": "string", "description": "Depotnummer oder Bank (Teilstring)"},
+             "group_by": group("month", "year", "security"),
+             "limit": {"type": "integer", "description": "Nur mode=list, Standard 20. " + _LIMIT_RULE}}),
+        _fn("query_documents",
+            "Exakte Zählung und Liste von Dokumenten nach Typ, Zeitraum, Absender, Empfänger, Schlagwörtern "
+            "(ohne Inhaltssuche), z.B. 'Wie viele Rechnungen von Vodafone gab es 2024?'." + _OUTAGE_RULE,
+            {"mode": _MODE,
+             "doc_type": {"type": "string", "description": "Invoice | BankStatement | SecuritySettlement | Contract | Document | alle"},
+             "date_from": _DATE_FROM, "date_to": _DATE_TO,
+             "sender": {"type": "string", "description": "Absender (Teilstring)"},
+             "recipient": {"type": "string", "description": "Empfänger (Teilstring)"},
+             "tags": {"type": "string", "description": "Schlagwörter, kommagetrennt"},
+             "group_by": group("type", "month", "year", "sender"),
+             "limit": {"type": "integer", "description": "Nur mode=list, Standard 20. " + _LIMIT_RULE}}),
+    ]
+
+
 def _full_schema() -> list[dict]:
-    schema: list[dict] = [
-        {
-            "type": "function",
-            "function": {
-                "name": "search_documents",
-                "description": (
-                    "Durchsucht das Dokumentenarchiv (Rechnungen, Kontoauszüge, "
-                    "BankTransactions, Verträge, E-Mails, Wertpapierabrechnungen). "
-                    "Für Fragen nach konkreten Zahlungen/Buchungen "
-                    "doc_type='BankTransaction' verwenden."
-                ),
-                "parameters": {
-                    "type": "object",
-                    "properties": {
-                        "query": {
-                            "type": "string",
-                            "description": (
-                                "Vom Nutzer genannte konkrete Suchbegriffe (Firmennamen, Themen, "
-                                "Stichworte) unverändert übernehmen — NICHT paraphrasieren oder "
-                                "durch eigene Umschreibungen ersetzen. Gibt es gar kein "
-                                "Inhaltskriterium (z.B. bei 'zeig mir die letzten Rechnungen'), "
-                                "leer lassen statt eines erfundenen Suchtexts."
-                            ),
-                        },
-                        "doc_type": {
-                            "type": "string",
-                            "description": (
-                                "Rechnung | Kontoauszug | BankTransaction | Dokument | Email | "
-                                "WertpapierAbrechnung | Vertrag | alle. Bei sort_mode=recency ohne "
-                                "erkennbaren Typ: nicht raten, sondern den Nutzer zuerst fragen, "
-                                "welchen Typ er meint. 'alle' nur nach ausdrücklichem Wunsch des "
-                                "Nutzers nach einer typübergreifenden Sicht verwenden."
-                            ),
-                        },
-                        "date_from": {"type": "string", "description": "YYYY-MM-DD (optional)"},
-                        "date_to": {"type": "string", "description": "YYYY-MM-DD (optional)"},
-                        "direction": {
-                            "type": "string",
-                            "description": "Nur BankTransaction: credit (Eingang) | debit (Ausgang). Leer = beide.",
-                        },
-                        "sort_mode": {
-                            "type": "string",
-                            "enum": ["relevance", "recency"],
-                            "description": (
-                                "recency setzen bei rein zeitlichen Anfragen ('die letzten...', "
-                                "'neueste...', 'zuletzt...') — Treffer werden dann nach Datum "
-                                "absteigend statt nach Relevanz sortiert. Sonst relevance (Standard)."
-                            ),
-                        },
-                        "limit": {
-                            "type": "integer",
-                            "description": (
-                                "1-100, Standard 5. Bei einem ausdrücklichen 'alle zeigen'-Wunsch "
-                                "des Nutzers (z.B. 'alle Rechnungen') zuerst rückfragen, ob wirklich "
-                                "alle (potenziell vielen) Treffer gezeigt werden sollen — erst nach "
-                                "Bestätigung limit=100 setzen (technische Obergrenze). Lehnt der "
-                                "Nutzer ab oder nennt eine Zahl, diese Zahl bzw. den Standardwert "
-                                "verwenden. Enthält das Ergebnis more_available=true, im Antworttext "
-                                "explizit erwähnen, dass weitere, nicht angezeigte Treffer existieren."
-                            ),
-                        },
-                    },
-                    "required": ["query"],
-                },
-            },
-        },
-        {
-            "type": "function",
-            "function": {
-                "name": "get_document_details",
-                "description": "Holt alle Details zu einem Dokument anhand weaviate_id + collection.",
-                "parameters": {
-                    "type": "object",
-                    "properties": {
-                        "weaviate_id": {"type": "string"},
-                        "collection": {"type": "string"},
-                    },
-                    "required": ["weaviate_id", "collection"],
-                },
-            },
-        },
-        {
-            "type": "function",
-            "function": {
-                "name": "search_images",
-                "description": (
-                    "Durchsucht die Bilder-Sammlung (Fotos aus dem DMS). Ergebnisse erscheinen "
-                    "immer als Kachel-Raster, unabhängig davon ob die Anfrage 'zeige mir' enthält."
-                ),
-                "parameters": {
-                    "type": "object",
-                    "properties": {
-                        "location": {
-                            "type": "string",
-                            "description": (
-                                "Vom Nutzer genannter Ort (Stadt, Land, Bezirk), z.B. 'Tokyo' oder "
-                                "'Japan' — wird gegen strukturierte Geodaten gematcht, nicht gegen "
-                                "die Bildbeschreibung. Unverändert übernehmen, nicht übersetzen. Leer "
-                                "lassen, wenn kein Ortskriterium genannt wurde."
-                            ),
-                        },
-                        "query": {
-                            "type": "string",
-                            "description": (
-                                "Vom Nutzer genanntes Motiv/Inhaltskriterium (z.B. 'Sonnenuntergang', "
-                                "'Wiese', 'Kirschblüten') unverändert übernehmen — NICHT paraphrasieren. "
-                                "Gibt es kein Inhaltskriterium (z.B. bei 'zeig mir die letzten Bilder' "
-                                "oder einer reinen Ortssuche), leer lassen statt eines erfundenen Texts."
-                            ),
-                        },
-                        "sort_mode": {
-                            "type": "string",
-                            "enum": ["relevance", "recency"],
-                            "description": (
-                                "recency setzen bei rein zeitlichen Anfragen ('die letzten...', "
-                                "'neueste...'). Ohne Inhaltskriterium wird ohnehin immer nach Datum "
-                                "sortiert. Sonst relevance (Standard)."
-                            ),
-                        },
-                        "limit": {
-                            "type": "integer",
-                            "description": (
-                                "1-100. Ohne Angabe wird die vom Nutzer in den Einstellungen "
-                                "konfigurierte Standardanzahl verwendet (System-Default 5). Bei einem "
-                                "ausdrücklichen 'alle zeigen'-Wunsch (z.B. 'alle Bilder aus Tokyo') "
-                                "zuerst rückfragen, ob wirklich alle (potenziell vielen) Treffer "
-                                "gezeigt werden sollen — erst nach Bestätigung limit=100 setzen "
-                                "(technische Obergrenze). Lehnt der Nutzer ab oder nennt eine Zahl, "
-                                "diese Zahl bzw. die Standardanzahl verwenden. Enthält das Ergebnis "
-                                "more_available=true, im Antworttext explizit erwähnen, dass weitere, "
-                                "nicht angezeigte Treffer existieren."
-                            ),
-                        },
-                    },
-                    "required": [],
-                },
-            },
-        },
+    schema: list[dict] = _archive_schema() + [
         {
             "type": "function",
             "function": {
@@ -269,76 +288,6 @@ def _full_schema() -> list[dict]:
                 },
             },
         })
-    if N8N_TOOL_MAIL_URL:
-        schema.append({
-            "type": "function",
-            "function": {
-                "name": "search_emails",
-                "description": (
-                    "Durchsucht indexierte E-Mails aller Postfächer des Haushalts semantisch. "
-                    "Für Fragen wie 'Habe ich eine Mail von der Sparkasse?' oder "
-                    "'Zeig mir wichtige Mails der letzten Woche'."
-                ),
-                "parameters": {
-                    "type": "object",
-                    "properties": {
-                        "query": {
-                            "type": "string",
-                            "description": (
-                                "Vom Nutzer genannte konkrete Suchbegriffe (Absender, Betreff-"
-                                "Stichworte, Themen) unverändert übernehmen — NICHT paraphrasieren "
-                                "oder durch eigene Umschreibungen ersetzen. Gibt es gar kein "
-                                "Inhaltskriterium (z.B. bei 'zeig mir die letzten Mails'), leer "
-                                "lassen statt eines erfundenen Suchtexts."
-                            ),
-                        },
-                        "date_from": {"type": "string", "description": "YYYY-MM-DD (optional)"},
-                        "date_to": {"type": "string", "description": "YYYY-MM-DD (optional)"},
-                        "sort_mode": {
-                            "type": "string",
-                            "enum": ["relevance", "recency"],
-                            "description": (
-                                "recency setzen bei rein zeitlichen Anfragen ('die letzten...', "
-                                "'neueste...', 'zuletzt...') — Treffer werden dann nach Datum "
-                                "absteigend statt nach Relevanz sortiert. Sonst relevance (Standard)."
-                            ),
-                        },
-                        "limit": {
-                            "type": "integer",
-                            "description": (
-                                "1-100, Standard 5. Bei einem ausdrücklichen 'alle zeigen'-Wunsch "
-                                "des Nutzers (z.B. 'alle Mails') zuerst rückfragen, ob wirklich alle "
-                                "(potenziell vielen) Treffer gezeigt werden sollen — erst nach "
-                                "Bestätigung limit=100 setzen (technische Obergrenze). Lehnt der "
-                                "Nutzer ab oder nennt eine Zahl, diese Zahl bzw. den Standardwert "
-                                "verwenden. Enthält das Ergebnis more_available=true, im Antworttext "
-                                "explizit erwähnen, dass weitere, nicht angezeigte Treffer existieren."
-                            ),
-                        },
-                    },
-                    "required": ["query"],
-                },
-            },
-        })
-        schema.append({
-            "type": "function",
-            "function": {
-                "name": "get_email_body",
-                "description": (
-                    "Lädt den vollständigen Inhalt einer E-Mail vom IMAP-Server. "
-                    "Nur aufrufen wenn der Nutzer explizit den Inhalt einer Mail lesen möchte. "
-                    "Benötigt mailbox_id und uid aus einem vorherigen search_emails-Ergebnis."
-                ),
-                "parameters": {
-                    "type": "object",
-                    "properties": {
-                        "mailbox_id": {"type": "string", "description": "UUID des Postfachs"},
-                        "uid": {"type": "string", "description": "IMAP UID der E-Mail"},
-                    },
-                    "required": ["mailbox_id", "uid"],
-                },
-            },
-        })
     return schema
 
 
@@ -360,39 +309,8 @@ async def execute_tool(
     if name in ARCHIVE_TOOLS and not archive_access:
         return dict(ACCESS_DENIED)
     try:
-        if name == "search_documents":
-            return await _call_n8n_search({
-                "operation": "search",
-                "user_id": user_id,
-                "query": str(args.get("query") or "").strip(),
-                "doc_type": args.get("doc_type") or "",
-                "date_from": args.get("date_from") or "",
-                "date_to": args.get("date_to") or "",
-                "direction": args.get("direction") or "",
-                "sort_mode": args.get("sort_mode") or "relevance",
-                "limit": int(args.get("limit") or 5),
-            }, client)
-
-        if name == "get_document_details":
-            return await _call_n8n_search({
-                "operation": "details",
-                "user_id": user_id,
-                "weaviate_id": str(args.get("weaviate_id") or ""),
-                "collection": str(args.get("collection") or ""),
-            }, client)
-
-        if name == "search_images":
-            payload = {
-                "operation": "search_images",
-                "user_id": user_id,
-                "location": str(args.get("location") or "").strip(),
-                "query": str(args.get("query") or "").strip(),
-                "sort_mode": args.get("sort_mode") or "relevance",
-            }
-            limit = args.get("limit")
-            if limit is not None and str(limit).strip() != "":
-                payload["limit"] = int(limit)
-            return await _call_n8n_search(payload, client)
+        if name in ARCHIVE_TOOLS:
+            return await _call_archive_tool(name, args, user_id, client)
 
         if name == "home_assistant":
             if not N8N_TOOL_HA_URL:
@@ -416,34 +334,6 @@ async def execute_tool(
             results = await memory.recall_long_term(user_id, query, limit=limit)
             return {"results": results}
 
-        if name == "search_emails":
-            if not N8N_TOOL_MAIL_URL:
-                return {"error": "Mail-Tool ist nicht konfiguriert."}
-            return await _call_n8n_mail({
-                "operation": "search_emails",
-                "user_id": user_id,
-                "query": str(args.get("query") or "").strip(),
-                "date_from": args.get("date_from") or "",
-                "date_to": args.get("date_to") or "",
-                "sort_mode": args.get("sort_mode") or "relevance",
-                "limit": int(args.get("limit") or 5),
-            }, client)
-
-        if name == "get_email_body":
-            if not N8N_TOOL_MAIL_URL:
-                return {"error": "Mail-Tool ist nicht konfiguriert."}
-            result = await _call_n8n_mail({
-                "operation": "get_email_body",
-                "user_id": user_id,
-                "mailbox_id": str(args.get("mailbox_id") or ""),
-                "uid": str(args.get("uid") or ""),
-            }, client)
-            body = result.get("body")
-            if isinstance(body, str) and len(body) > EMAIL_BODY_MAX_CHARS:
-                result["body"] = body[:EMAIL_BODY_MAX_CHARS] + "\n[… gekürzt]"
-                result["truncated"] = True
-            return result
-
         return {"error": f"Unbekanntes Tool: {name}"}
 
     except httpx.TimeoutException:
@@ -454,29 +344,30 @@ async def execute_tool(
         return {"error": str(exc), "tool": name}
 
 
-async def _call_n8n_search(payload: dict, client: httpx.AsyncClient) -> dict:
-    if not N8N_TOOL_SEARCH_URL:
-        return {"error": "alice-tool-search webhook URL nicht konfiguriert"}
-    resp = await client.post(
-        N8N_TOOL_SEARCH_URL,
-        json=payload,
-        timeout=TOOL_TIMEOUT_SECONDS,
-    )
-    return _parse_n8n_response(resp)
+async def _call_archive_tool(name: str, args: dict, user_id: str, client: httpx.AsyncClient) -> dict:
+    """alice-search-tools (PROJ-128). The service reads the role fresh from the database; an unreachable
+    service is an explicit error, never an empty result."""
+    if not ARCHIVE_TOOLS_URL:
+        return {"error": "search_unavailable", "message": "Die Archiv-Suche ist nicht konfiguriert."}
+    try:
+        resp = await client.post(f"{ARCHIVE_TOOLS_URL}/internal/tools/{name}",
+                                 json={"user_id": user_id, "arguments": args}, timeout=TOOL_TIMEOUT_SECONDS)
+    except httpx.TimeoutException:
+        return {"error": "search_unavailable", "message": "Die Suche ist gerade nicht verfügbar (Zeitüberschreitung)."}
+    except httpx.HTTPError:
+        return {"error": "search_unavailable", "message": "Die Suche ist gerade nicht verfügbar."}
+    try:
+        data = resp.json()
+    except Exception:
+        data = None
+    if resp.status_code >= 400 or not isinstance(data, dict):
+        return {"error": "search_unavailable", "message": "Die Suche ist gerade nicht verfügbar."}
+    return data
 
 
 async def _call_n8n_ha(payload: dict, client: httpx.AsyncClient) -> dict:
     resp = await client.post(
         N8N_TOOL_HA_URL,
-        json=payload,
-        timeout=TOOL_TIMEOUT_SECONDS,
-    )
-    return _parse_n8n_response(resp)
-
-
-async def _call_n8n_mail(payload: dict, client: httpx.AsyncClient) -> dict:
-    resp = await client.post(
-        N8N_TOOL_MAIL_URL,
         json=payload,
         timeout=TOOL_TIMEOUT_SECONDS,
     )

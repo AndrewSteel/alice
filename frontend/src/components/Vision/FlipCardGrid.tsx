@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import type { VisionResult } from "@/services/api";
+import { visionKey, type VisionResult } from "@/services/api";
 import { FlipCard, type CardFace } from "./FlipCard";
 
 interface FlipCardGridProps {
@@ -9,7 +9,7 @@ interface FlipCardGridProps {
 }
 
 export function FlipCardGrid({ results }: FlipCardGridProps) {
-  // Track the active face per card (keyed by uuid)
+  // Track the active face per card (keyed by source id / legacy uuid)
   const [faces, setFaces] = useState<Record<string, CardFace>>({});
 
   const setFace = (uuid: string, face: CardFace) => {
@@ -27,10 +27,10 @@ export function FlipCardGrid({ results }: FlipCardGridProps) {
     >
       {results.map((result) => (
         <FlipCard
-          key={result.uuid}
+          key={visionKey(result)}
           result={result}
-          face={faces[result.uuid] ?? "front"}
-          onFaceChange={(face) => setFace(result.uuid, face)}
+          face={faces[visionKey(result)] ?? "front"}
+          onFaceChange={(face) => setFace(visionKey(result), face)}
         />
       ))}
     </div>

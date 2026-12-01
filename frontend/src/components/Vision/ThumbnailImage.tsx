@@ -6,12 +6,20 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { FileText } from "lucide-react";
 
 interface ThumbnailImageProps {
-  uuid: string;
+  /** Source id (PROJ-128): thumbnail from alice-search-tools. */
+  sourceId?: string;
+  /** Legacy Weaviate UUID of older conversations: thumbnail from the old route (until PROJ-142). */
+  uuid?: string;
   alt: string;
   className?: string;
 }
 
-export function ThumbnailImage({ uuid, alt, className = "" }: ThumbnailImageProps) {
+export function ThumbnailImage({ sourceId, uuid, alt, className = "" }: ThumbnailImageProps) {
+  const thumbUrl = sourceId
+    ? `/api/search/thumbnail/${encodeURIComponent(sourceId)}`
+    : uuid
+      ? `/api/dms/thumbnail/${encodeURIComponent(uuid)}`
+      : null;
   const [src, setSrc] = useState<string | null>(null);
   const [error, setError] = useState(false);
   const objectUrlRef = useRef<string | null>(null);
@@ -22,9 +30,13 @@ export function ThumbnailImage({ uuid, alt, className = "" }: ThumbnailImageProp
     async function load() {
       const token = getToken();
       if (!token) return;
+      if (!thumbUrl) {
+        setError(true);
+        return;
+      }
 
       try {
-        const res = await fetch(`/api/dms/thumbnail/${encodeURIComponent(uuid)}`, {
+        const res = await fetch(thumbUrl, {
           headers: { Authorization: `Bearer ${token}` },
         });
         if (cancelled) return;
@@ -51,7 +63,7 @@ export function ThumbnailImage({ uuid, alt, className = "" }: ThumbnailImageProp
         objectUrlRef.current = null;
       }
     };
-  }, [uuid]);
+  }, [thumbUrl]);
 
   if (error) {
     return (

@@ -725,6 +725,7 @@ const en = {
       details: "Details",
       typeLabel: "Type",
       fileLabel: "File",
+      pageType: { Seite: "p. {{page}}", Folie: "Slide {{page}}", Blatt: "Sheet {{page}}" },
     },
     docMeta: {
       Invoice: { invoiceDate: "Date", totalAmount: "Amount", issuer: "Issuer" },
@@ -746,6 +747,9 @@ const en = {
       },
     },
     extraMeta: {
+      recipient: "Recipient",
+      category: "Category",
+      tags: "Tags",
       date: "Date",
       amount: "Amount",
       totalAmount: "Amount",

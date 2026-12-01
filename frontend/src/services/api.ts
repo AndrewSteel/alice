@@ -293,13 +293,25 @@ export async function sendMessage(
 
 // ---------- Streaming Chat (PROJ-31) ----------
 
-// PROJ-54: vision result item shape from alice-chat-stream
+// PROJ-54: vision result item shape from alice-chat-stream (PROJ-128: source_id)
 export interface VisionResult {
-  uuid: string;
+  /** Legacy Weaviate UUID of results from before PROJ-128 (thumbnail via the old route). */
+  uuid?: string;
+  /** Source id (PROJ-128): key of the card and of the thumbnail. */
+  source_id?: string;
+  kind?: "document" | "email" | "image";
+  /** Page / slide / sheet of the best passage (documents). */
+  page?: string | null;
+  page_type?: "Seite" | "Folie" | "Blatt" | string | null;
   document_type: string;
   filename: string;
   metadata: Record<string, unknown>;
   summary: string | null;
+}
+
+/** Key of a card: the source id, for results of older conversations the Weaviate UUID. */
+export function visionKey(r: VisionResult): string {
+  return r.source_id ?? r.uuid ?? "";
 }
 
 export interface StreamCallbacks {

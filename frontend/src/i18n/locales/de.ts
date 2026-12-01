@@ -729,6 +729,7 @@ const de = {
       details: "Details",
       typeLabel: "Typ",
       fileLabel: "Datei",
+      pageType: { Seite: "S. {{page}}", Folie: "Folie {{page}}", Blatt: "Blatt {{page}}" },
     },
     // Data-driven metadata labels (formerly hardcoded maps in FlipCard.tsx).
     docMeta: {
@@ -751,6 +752,9 @@ const de = {
       },
     },
     extraMeta: {
+      recipient: "Empfänger",
+      category: "Kategorie",
+      tags: "Schlagwörter",
       date: "Datum",
       amount: "Betrag",
       totalAmount: "Betrag",

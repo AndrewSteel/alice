@@ -1,153 +1,46 @@
-"""Unit tests for _extract_vision_results() in streaming.py (PROJ-54 QA)."""
+"""Unit tests for _extract_vision_results() in streaming.py (PROJ-54, rewritten for PROJ-128: source ids)."""
 # conftest.py sets up the stubs; streaming can be imported normally after that.
 from app.streaming import _extract_vision_results  # noqa: E402
 
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-def _make_search_result(**overrides):
-    """Build a minimal alice-tool-search result item."""
-    base = {
-        "weaviate_id": "aabbccdd-0000-0000-0000-123456789abc",
-        "collection": "Invoice",
-        "score": 0.85,
-        "title_or_summary": "Rechnung von ACME GmbH",
-        "date": "2024-01-15",
-        "key_fields": {"issuer": "ACME GmbH", "invoiceDate": "2024-01-15"},
-        "amount": 499.00,
-    }
+def _doc(**overrides):
+    base = {"source_id": "abcdefghijkl", "kind": "document", "title": "Rechnung von ACME GmbH",
+            "doc_type": "Invoice", "document_date": "2024-01-15", "sender": "ACME GmbH", "recipient": "Familie",
+            "tags": ["Büro"], "summary": "Bürobedarf", "page": "7", "page_type": "Seite", "passages": []}
     base.update(overrides)
     return base
 
 
-# ---------------------------------------------------------------------------
-# Happy path — alice-tool-search format
-# ---------------------------------------------------------------------------
-def test_extracts_from_tool_search_results():
-    result = {"results": [_make_search_result()], "error": None}
-    items = _extract_vision_results(result)
-    assert items is not None
-    assert len(items) == 1
-    item = items[0]
-    assert item["uuid"] == "aabbccdd-0000-0000-0000-123456789abc"
-    assert item["document_type"] == "Invoice"
-    assert item["summary"] == "Rechnung von ACME GmbH"
-    assert item["metadata"]["issuer"] == "ACME GmbH"
+def test_document_hit_becomes_card_with_source_id_and_page():
+    items = _extract_vision_results({"kind": "document", "results": [_doc()]})
+    assert items == [{
+        "source_id": "abcdefghijkl", "kind": "document", "document_type": "Invoice",
+        "filename": "Rechnung von ACME GmbH", "summary": "Bürobedarf", "page": "7", "page_type": "Seite",
+        "metadata": {"invoiceDate": "2024-01-15", "issuer": "ACME GmbH", "recipient": "Familie", "tags": "Büro"},
+    }]
 
 
-def test_extracts_multiple_results():
-    result = {
-        "results": [
-            _make_search_result(collection="Invoice"),
-            _make_search_result(weaviate_id="ffffffff-0000-0000-0000-000000000001",
-                                collection="BankTransaction"),
-        ]
-    }
-    items = _extract_vision_results(result)
-    assert items is not None
-    assert len(items) == 2
-    assert items[1]["document_type"] == "BankTransaction"
+def test_no_page_no_page_keys_and_no_weaviate_ids():
+    item = _extract_vision_results({"kind": "document", "results": [_doc(page=None, doc_type="Contract")]})[0]
+    assert "page" not in item and "uuid" not in item and item["metadata"]["sender"] == "ACME GmbH"
 
 
-def test_flattens_key_fields_into_metadata():
-    result = {"results": [_make_search_result(
-        key_fields={"invoiceDate": "2024-03-01", "totalAmount": 120.0}
-    )]}
-    items = _extract_vision_results(result)
-    assert items[0]["metadata"]["invoiceDate"] == "2024-03-01"
-    assert items[0]["metadata"]["totalAmount"] == 120.0
+def test_mail_and_image_hits():
+    mail = _extract_vision_results({"kind": "email", "results": [{
+        "source_id": "mail00000001", "title": "Termin", "from_name": "Anna", "from_address": "a@x.org",
+        "date": "2024-05-03T10:00:00+00:00", "category": "important", "summary": "Zahnarzt"}]})[0]
+    assert mail["document_type"] == "Email" and mail["metadata"]["fromAddress"] == "Anna"
+    assert mail["metadata"]["sentAt"].startswith("2024-05-03") and mail["summary"] == "Zahnarzt"
+    img = _extract_vision_results({"kind": "image", "results": [{
+        "source_id": "img000000001", "title": "Strand", "description": "Ein Strand", "taken": "2024-07-01T18:00:00+00:00",
+        "city": "Rimini", "country": "Italien", "camera": "Canon R6"}]})[0]
+    assert img["document_type"] == "Image" and img["summary"] == "Ein Strand"
+    assert img["metadata"] == {"date": "2024-07-01T18:00:00+00:00", "location": "Rimini, Italien", "camera_model": "Canon R6"}
 
 
-# ---------------------------------------------------------------------------
-# Fallback — weaviate_uuid / _additional.id
-# ---------------------------------------------------------------------------
-def test_falls_back_to_weaviate_uuid():
-    result = {"results": [
-        {"weaviate_uuid": "11111111-2222-3333-4444-555555555555",
-         "document_type": "Document", "summary": "test"}
-    ]}
-    items = _extract_vision_results(result)
-    assert items[0]["uuid"] == "11111111-2222-3333-4444-555555555555"
-
-
-def test_falls_back_to_additional_id():
-    result = {"results": [
-        {"_additional": {"id": "99999999-aaaa-bbbb-cccc-dddddddddddd"},
-         "collection": "Email", "summary": "test"}
-    ]}
-    items = _extract_vision_results(result)
-    assert items[0]["uuid"] == "99999999-aaaa-bbbb-cccc-dddddddddddd"
-
-
-# ---------------------------------------------------------------------------
-# Alternative container key names
-# ---------------------------------------------------------------------------
-def test_finds_results_under_hits():
-    result = {"hits": [_make_search_result()]}
-    items = _extract_vision_results(result)
-    assert items is not None
-
-
-def test_finds_results_under_documents():
-    result = {"documents": [_make_search_result()]}
-    items = _extract_vision_results(result)
-    assert items is not None
-
-
-# ---------------------------------------------------------------------------
-# Edge cases — no vision results
-# ---------------------------------------------------------------------------
-def test_returns_none_when_no_results_key():
-    assert _extract_vision_results({"answer": "Paris"}) is None
-
-
-def test_returns_none_when_results_empty():
-    assert _extract_vision_results({"results": []}) is None
-
-
-def test_returns_none_when_no_uuid():
-    result = {"results": [{"collection": "Invoice", "summary": "x"}]}
-    assert _extract_vision_results(result) is None
-
-
-def test_skips_non_dict_items():
-    result = {"results": ["not_a_dict", _make_search_result()]}
-    items = _extract_vision_results(result)
-    assert items is not None
-    assert len(items) == 1
-
-
-def test_returns_none_when_all_items_lack_uuid():
-    result = {"results": [{"collection": "Invoice"}, {"score": 0.5}]}
-    assert _extract_vision_results(result) is None
-
-
-# ---------------------------------------------------------------------------
-# title_or_summary vs summary precedence
-# ---------------------------------------------------------------------------
-def test_prefers_title_or_summary_over_summary():
-    result = {"results": [
-        {**_make_search_result(),
-         "title_or_summary": "TOS value",
-         "summary": "summary value"}
-    ]}
-    items = _extract_vision_results(result)
-    assert items[0]["summary"] == "TOS value"
-
-
-def test_falls_back_to_summary_when_no_title_or_summary():
-    item = {k: v for k, v in _make_search_result().items()
-            if k != "title_or_summary"}
-    item["summary"] = "just summary"
-    result = {"results": [item]}
-    items = _extract_vision_results(result)
-    assert items[0]["summary"] == "just summary"
-
-
-def test_summary_is_none_when_absent():
-    item = {k: v for k, v in _make_search_result().items()
-            if k not in ("title_or_summary", "summary", "ai_summary")}
-    result = {"results": [item]}
-    items = _extract_vision_results(result)
-    assert items[0]["summary"] is None
+def test_other_results_give_no_cards():
+    assert _extract_vision_results({"results": [_doc()]}) is None                       # no kind
+    assert _extract_vision_results({"kind": "booking", "results": [{"source_id": "a"}]}) is None
+    assert _extract_vision_results({"kind": "document", "results": []}) is None
+    assert _extract_vision_results({"error": "search_unavailable"}) is None
+    assert _extract_vision_results({"kind": "document", "results": [{"title": "ohne id"}]}) is None

@@ -42,6 +42,14 @@ export function FlipCard({ result, face: faceProp, onFaceChange }: FlipCardProps
 
   const isFlipped = face !== "front";
 
+  // PROJ-128: page / slide / sheet of the best passage of a document hit
+  const pageLabel = result.page
+    ? t(`vision.card.pageType.${result.page_type ?? "Seite"}`, {
+        page: result.page,
+        defaultValue: t("vision.card.pageType.Seite", { page: result.page }),
+      })
+    : null;
+
   // Data-driven metadata labels (PROJ-62): the former hardcoded German maps now
   // live in the translation resource under `vision.docMeta` / `vision.extraMeta`
   // / `vision.hiddenMetaKeys` and follow the active UI language.
@@ -86,11 +94,17 @@ export function FlipCard({ result, face: faceProp, onFaceChange }: FlipCardProps
             <p className="text-sm lg:text-base text-foreground font-medium truncate" title={result.filename}>
               {result.filename || t("vision.card.unknownFile")}
             </p>
+            {pageLabel && (
+              <p className="text-xs text-muted-foreground" data-testid="vision-card-page">
+                {pageLabel}
+              </p>
+            )}
           </div>
 
           {/* Thumbnail — strict 1:1 square preview */}
           <div className="aspect-square w-full overflow-hidden">
             <ThumbnailImage
+              sourceId={result.source_id}
               uuid={result.uuid}
               alt={result.filename}
               className="w-full h-full"
