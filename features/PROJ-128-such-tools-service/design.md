@@ -61,3 +61,12 @@ SQL: tools_allowed der Rollenvorlage `haushalt` auf die neuen Tool-Namen (Migrat
 - **Frontend:** `tsc`, Build; i18n (de/en).
 - **Nicht in der Factory prüfbar:** echter Textvektorisierer, produktiver Index, Live-Tests AK-59–61 (Mensch nach dem Deploy).
 - **Deploy (Mensch):** `.env` für `alice-search-tools`; Compose-Sync; Migration (`tools_allowed`); nginx-Route; Rebuild von `alice-search-tools` und `alice-chat-stream`; Frontend-Deploy; `ARCHIVE_TOOLS_URL` in der `.env` von `alice-chat-stream`.
+
+## Deployment (2026-12-01)
+
+- Deploy-Schritte 1–5 durchgeführt (`.env` für `alice-search-tools`, `ARCHIVE_TOOLS_URL` in `alice-chat-stream`, Migration `tools_allowed`, Sync, Rebuilds von `alice-search-tools` und `alice-chat-stream`, Frontend). Beide Container `healthy`, keine Fehler im Log.
+- **nginx:** Die Route `/api/search/thumbnail/` griff erst nach einem Neustart von nginx (vorher lieferte sie die Startseite der WebApp). Danach ohne Anmeldung `401` aus dem Dienst.
+- **AK-59 (bestanden, ohne Vorschaubild):** 461 Aufrufe aus dem Docker-Netz gegen den produktiven Index, ohne LLM. p95: Dokumentsuche 90 ms, Mailsuche 88 ms, Bildsuche 85 ms, strukturierte Abfragen 35–57 ms, Details 233 ms. Ein Ausreißer (Mailsuche 4,9 s, vermutlich erster kalter Aufruf). Die Vorschaubild-Auslieferung (≤ 200 ms) wurde nicht gemessen, siehe AK-61.
+- **Rückstands-Hinweis:** wird geliefert (zum Zeitpunkt des Tests: Dokumente 106, Mails 2, Bilder 50.484 ausstehend, weil PROJ-125 noch läuft).
+- **AK-60 (bestanden):** Die Details zu einem Dokument im Chat sind deutlich besser als bei den Auskünften bisher. Die Mailsuche nach einer Person liefert Treffer (zur ING gab es keine Mail). Bilder aus China werden gefunden. Summe und Anzahl der Telekom-Zahlungen 2024 stimmen mit der Kontrollabfrage überein (25 Buchungen, −845,10 EUR).
+- **AK-61 (nicht bestanden, bewusst zurückgestellt):** Die Karten im Vision-Panel zeigen keine Vorschaubilder. Die Ablage ist gefüllt (62.783 Dateien, im Container lesbar), aber beim Test kam keine Anfrage an `/api/search/thumbnail/` beim Dienst an. Die Ursache liegt also im Frontend oder im Weg dorthin und ist nicht geklärt. Alte Gespräche zeigen keine alten Vorschaubilder, das war schon vor PROJ-128 so. Die Darstellung der Bildtreffer bleibt schwach. Das Frontend wird nach Phase 4 gesondert überarbeitet; bis dahin keine Korrektur (Entscheidung des Nutzers).
