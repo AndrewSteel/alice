@@ -194,3 +194,11 @@ Gefunden bei der Stichprobe (AK-41), umgesetzt lokal auf `dev`, Spec per `/refin
 
 - Tests: 106 bestanden, 1 übersprungen (Live-Weaviate ohne `TEST_WEAVIATE_URL`). Der Test „Teilbild scheitert“ (AK-24) liefert jetzt zweimal kein JSON, weil einmal nur den zweiten Aufruf auslöst.
 - Betrieb: `IMAGE_MAX_TOKENS=8192` in der `.env`. Der Ort-Schritt der drei falsch verorteten Bilder wurde per Register-`retry` zurückgesetzt.
+
+## Deployment (2026-11-30 bis 2026-12-01)
+
+- Migration, Gateway-Schlüssel, `.env`, Register- und Dienst-Rebuild durch den Menschen; `alice-dms-processor` (altes Geocoding) ausgeschaltet. Bestandsgrenze: 2026-11-30 10:32 UTC.
+- **AK-41 (Stichprobe):** 35 Bilder (Panoramen, Notenscans, Screenshots, TIFF-Bescheide, HEIC, große Fotos, Zufallsauswahl). Beschreibungen ausführlich und deutsch, keine erfundenen Namen bis auf einen akzeptierten Einzelfall (Ortsname aus Beschriftung, Barcelona). Gefundene Fehler und ihre Behebung: siehe „Nachbesserungen nach dem Deploy“. Nach den Fixes alle 35 beschrieben; der zuvor auf dem Kopf stehende Notenscan (vom Menschen gedreht, vom Nachtlauf als geändert erkannt) in 24 s mit Abschrift. ✅
+- **AK-43 (Orte):** 17.246 Bilder verortet, 0 offen; 4.889 Geoapify-Aufrufe (2026-11-30: 3.000 = Tageslimit, 2026-12-01: 1.889), rund 72 % der Orte aus dem alten Weaviate übernommen. Die drei zuvor falsch übernommenen Westbilder stehen jetzt richtig (Tusayan, Fès, New York City). ✅
+- Bestand am 2026-12-01 14:27 freigegeben (`IMAGE_BACKLOG_RELEASED=true`): 52.373 Beschreibungen offen, etwa 10 s je Bild, voraussichtlich rund 6 Tage.
+- **AK-42 (Chat-Antwortzeit während des Bestands, neues Foto ≤ 15 min):** steht noch aus.
