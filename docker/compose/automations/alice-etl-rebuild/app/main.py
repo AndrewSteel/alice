@@ -31,7 +31,8 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from .clients import DetectionClient, MailImportClient, RagIndexClient, RegistryClient, ThumbnailClient
+from .clients import (DetectionClient, MailImportClient, RagIndexClient, RegistryClient, ThumbnailClient,
+                      WikiIngestClient)
 from .config import Settings
 from .rebuild import KINDS, Invalid, NotFound, Rebuilds, Rejected
 from .reconcile import Busy409, Reconciler
@@ -92,6 +93,8 @@ async def lifespan(app: FastAPI):
                   if settings.thumbnail_url else None)
     rag = RagIndexClient(settings.rag_index_url, settings.http_timeout_seconds) if settings.rag_index_url else None
     svc = Service(settings, pool, registry, detection, mail, thumbnails, rag)
+    wiki = WikiIngestClient(settings.wiki_ingest_url, settings.http_timeout_seconds) if settings.wiki_ingest_url else None
+    svc.rebuilds.wiki = wiki
     n = await svc.reconciler.mark_interrupted()
     if n:
         logger.warning("%d interrupted reconciliation(s) marked as incomplete", n)
@@ -105,7 +108,7 @@ async def lifespan(app: FastAPI):
             svc.reconciler.task.cancel()
         await registry.close()
         await detection.close()
-        for c in (mail, thumbnails, rag):
+        for c in (mail, thumbnails, rag, wiki):
             if c is not None:
                 await c.close()
         await pool.close()

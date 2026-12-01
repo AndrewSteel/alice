@@ -1,0 +1,90 @@
+# Architektur: PROJ-129 Wiki-Ingest (#31)
+
+**Spec:** [spec.md](spec.md) · **Stand:** 2026-12-02
+
+## A) Betroffene Bausteine
+```
+alice-wiki-ingest (neuer Container, Python/FastAPI, Port 8024, nur Docker-Netz, keine nginx-Route)
++-- Arbeitsschleife Stufe `wiki` (Arten document, email, image), Parallelität konfigurierbar (Standard 1)
+|   +-- Reihenfolge je Runde: neue Quellen (seit dem ersten Start fällig geworden) → Bilder (ohne LLM)
+|   |   → Bestand (nur nach Freigabe und nur im Zeitfenster, chronologisch alt → neu)
+|   +-- je Quelle: Markdown über das Register lesen → LLM über alice-llm-gateway (Hintergrund-Schlüssel,
+|   |   Thinking aus, Zeitgrenze) → Antwort prüfen → Seiten ändern → ein Commit über das Register
+|   +-- gelöschte Quelle / Mail nicht mehr `important` / Bild: Beiträge entfernen bzw. `skipped`, ohne LLM
++-- GET /health, GET /status
++-- POST /ingest/{id}      Einzel-Anstoß (Stichprobe), auch bei gesperrtem Bestand und außerhalb des Fensters
++-- POST /rebuild/reset    Wiki verwerfen (für den Neuaufbau ab `wiki`)
+
+alice-source-registry (PROJ-115, erweitert) — einziger Schreiber ins Git-Repo
++-- GET  /wiki/tree        Dateien unter wiki/ mit Blob-ID; Hand-Änderungen werden vorher committet
++-- POST /wiki/read        Dateiinhalte
++-- POST /wiki/commit      Dateien schreiben/löschen + EIN Commit des Pipeline-Autors (ganz oder gar nicht,
+|                          Journal gegen Absturz); mit `batch` Sammel-Commit nach PROJ-115
++-- POST /wiki/reset       wiki/ leeren außer SCHEMA.md und README.md (ein Commit)
++-- GET  /stages/{s}/ids   fällige Quellen einer Stufe (nur Liste, keine Übernahme) für die Bestandsreihenfolge
++-- Prüflauf (alle 60 s): uncommittete Änderungen unter wiki/ → Commit „Alice Hand-Korrektur“
+    (`manual: wiki …`), setzt nie eine Stufe zurück, nie `manual`
+alice-etl-rebuild (PROJ-120, kleine Erweiterung): Start „ab wiki“ ruft POST /rebuild/reset (WIKI_INGEST_URL)
+PostgreSQL: alice.wiki_state (erster Start = Grenze Bestand/neu); Stufe `wiki` setzt bei Löschung/Rückkehr zurück
+Frontend, n8n, nginx: keine Änderung
+```
+
+Ein neuer Dienst statt Erweiterung des Registers: Das Register bleibt dünn (nur Git + Zustand), die LLM-Logik gehört in die Stufe. Das Register bleibt der **einzige Git-Schreiber**: dadurch gibt es keine Sperrkonflikte mit seinem Prüflauf, jeder Commit enthält nur seine Pfade, und der Wiki-Dienst braucht keinen NAS-Mount.
+
+## B) Das Wiki-Format (steht auch in `wiki/README.md`, Vorlage `app/templates/README.md`)
+- Ordner `wiki/<typ>/` (persons, organizations, contracts, accounts, securities, places, topics) mit `index.md`, Startseite `wiki/index.md`, `wiki/SCHEMA.md` (Mensch), `wiki/README.md` (Dienst).
+- Seite = Datei `<titel>-<seiten-id>.md` mit Frontmatter `type`, `id` (`p-` + 10 Zeichen, stabil), `title`, `aliases`, `sources` (Quell-IDs, vom Dienst aus den Aussagen berechnet), `schema`.
+- Aussage = Listenpunkt unter `## Abschnitt`: `- [**Zustand:** ]Text [Quelle](src:<quell-id>)… <!-- s=<aussagen-id> state=<zustand> [date=…] [by=<id>] -->`. Der Kommentar ist maßgeblich (maschinenlesbar für PROJ-131/132), die sieben Zustände heißen `fact`, `synthesis`, `interpretation`, `hypothesis`, `open_question`, `contradiction`, `outdated`.
+- Links: `src:<quell-id>` löst über das Register auf (bleibt bei Umbenennung/`deleted/` gültig), `page:<seiten-id>` über das Frontmatter der Seite.
+
+## C) Abläufe
+1. **Ingest einer Quelle.** Das LLM schreibt nie Seitendateien, es liefert **Operationen** als JSON (`add`, `mark`, `remove`, `cite` je Seite; neue Seiten mit Typ, Titel, Aliasen). Der Dienst prüft sie gegen die Regeln der Spec und wendet sie auf die geparsten Seiten an. Dadurch gilt unabhängig vom Inhalt von `SCHEMA.md` und von der Qualität der Antwort: jede Aussage hat einen Quellenlink; Links nur auf die verarbeitete Quelle, ihre `important`-Eltern-Mails und auf der Seite schon belegte Quellen; Seitenlinks nur auf existierende bzw. im selben Ingest angelegte Seiten (sonst Klartext); Fremdes wird nie gelöscht, nur Widerspruch/Veraltet markiert; Zahlen, Quellen und Texte anderer Quellen bleiben, weil die Seite nie neu geschrieben wird (auch bei 300 Quellen).
+2. **Kandidaten.** Der Dienst sucht die Seiten, die das LLM sehen soll: Seiten, die die Quelle schon belegen (Änderung), Seiten der Eltern-Mails, Seiten deren Titel/Alias (auch Originalschrift, ISIN) im Quelltext vorkommen (bis zu 12). Zu jeder Seite: Aliase, Quellen, Aussagen mit ID (bei sehr langen Seiten: die der Quelle und die neuesten, der Rest wird gezählt).
+3. **Phase 1 ohne Sperre** (lange): Quelle in Abschnitten (Kontextgrenze, nichts wird ausgelassen) → je Abschnitt ein LLM-Aufruf → Prüfung → Arbeitskopien. Bei Änderung einer Quelle werden vorab ihre Beiträge aus den Arbeitskopien entfernt; das LLM leitet sie aus der neuen Fassung neu ab.
+4. **Phase 2 mit Schreibsperre** (kurz): Wiki neu einlesen (Hand-Änderungen!), die aufgezeichneten Operationen auf die **aktuellen** Seiten anwenden, Dateien bauen (inkl. Typ-Index bei neuen/umbenannten Seiten), ein Commit `wiki: <quell-id> <titel>`. So bleiben bei Parallelität 2 die Aussagen beider Quellen erhalten, mit je einem eigenen Commit.
+5. **Löschen / Kategoriewechsel / Bild:** Beiträge der Quelle entfernen (Seiten ohne Aussagen dürfen stehen bleiben), kein LLM; `wiki` = `done` bzw. `skipped`. Das Register setzt ein `skipped`-`wiki` bei Feldänderung (z. B. `category`) zurück, damit `promotion → important` eingespielt wird.
+6. **Reihenfolge und Freigabe.** Neue Quellen (`changed_since` = erster Start aus `alice.wiki_state`) laufen immer. Bestand: nur mit `WIKI_BACKLOG_RELEASED=true` und im Fenster (Standard 01:00–06:00); Sortierung nach `document_date` / Mail-`date` / `captured`; die Daten liest der Dienst einmal aus den Markdowns (Liste über `/stages/wiki/ids`) und übernimmt die Quellen einzeln in dieser Reihenfolge. Bestand und Neuaufbau schreiben Sammel-Commits.
+7. **Fehler.** Gateway weg → Arbeit ohne Fehlversuch zurück, Pause, Warnung. Zeitüberschreitung, kein JSON (nach einem zweiten Versuch), Regelverstoß, Seite mit ungültigem Frontmatter → `failed` mit Meldung (Backoff, 5 → `failed_permanent`), Wiki unverändert. `SCHEMA.md` leer/nicht lesbar → Stufe pausiert (kein Fehlversuch), Healthcheck `unhealthy` mit Grund. Quelle während des Ingests geändert (Heartbeat meldet 409) → Ergebnis verworfen, Arbeit zurück.
+8. **Absturz.** `/wiki/commit` führt ein Journal (`.git/alice-wiki-journal.json`): beim Start des Registers werden halb geschriebene Dateien auf den Stand von HEAD zurückgesetzt; vollständig geschriebene Sammel-Dateien werden committet. Es gibt nie einen Teil-Commit.
+9. **Hand-Änderungen** unter `wiki/` (auch `SCHEMA.md`) committet der Prüflauf des Registers unter „Alice Hand-Korrektur“; sie setzen keine Stufe zurück. `SCHEMA.md` legt der Dienst nur an, wenn sie fehlt, und überschreibt sie nie; `README.md` hält er aktuell.
+
+## D) Technische Entscheidungen
+- **Operationen statt Seiten-Neuschreiben:** erzwingt die Regeln im Dienst (AK-17–19, 59–61), vermeidet Verlust bei langen Seiten (AK-20), ermöglicht Wiedergabe auf frischen Seiten bei Nebenläufigkeit (AK-45) und hält die Antwort klein. Preis: Das LLM muss das Format kennen; es steht im Systemprompt des Dienstes (nicht in `SCHEMA.md`).
+- **Ein Antwortformat, ein Aufruf je Abschnitt** statt Zwei-Schritt-Entitätserkennung: Kandidaten werden vom Dienst ohne LLM bestimmt (Namen, Aliase, ISIN) — spart GPU-Zeit, ist testbar.
+- **Gleiche Entität, neuer Titel:** Liefert das LLM eine „neue“ Seite mit gleichem Typ und gleichem (normalisiertem) Titel wie eine vorhandene, wird die vorhandene ergänzt (AK-16).
+- **Register als einziger Schreiber** (siehe oben) statt NAS-Mount im neuen Dienst.
+- **Index-Seiten erzeugt der Dienst** deterministisch (Liste der Seiten eines Typs), nicht das LLM (AK-13).
+- **Stufe `wiki` bei Löschung/Rückkehr:** `resets_on_fields = {deleted}` (Migration `2026-12-02_PROJ-129_wiki_ingest.sql`). Hinweis: Ein neuer Eltern-Mail-Eintrag setzt `wiki` nicht zurück (Test `test_new_parent_keeps_finished_stages` aus PROJ-124 bleibt gültig).
+- **Neue Konfiguration** (Platzhalter in `.env.example`): Sprache, Parallelität, Freigabe des Bestands (Standard gesperrt), Zeitfenster, Zeitgrenze je LLM-Aufruf, Kontextgrenze (`WIKI_SOURCE_CHARS`), Kandidatenzahl, Abfragefrist (`WIKI_POLL_SECONDS`).
+
+## E) Test- und Deploy-Plan
+| AK | Nachweis | Art |
+|---|---|---|
+| AK-1–10, 28–31 | Ende-zu-Ende gegen das echte Register (in-process), Wegwerf-Postgres, temporäres Git, Gateway-Mock | `tests/test_e2e.py` |
+| AK-11–13, 22–24, 58–60 | Seitenformat, Index, Wertpapiere/Depots, sieben Zustände | `test_pages.py`, `test_e2e.py` |
+| AK-14, 15 | `id`-basierte Links (Format-Test), Umbenennung mit stabiler Seiten-ID | `test_pages.py`, README |
+| AK-16–21, 61 | Regeln für die LLM-Antwort, 300-Quellen-Seite, Widerspruch, Veraltet | `test_pages.py`, `test_e2e.py` |
+| AK-25–27 | Sprache, Aliase in Originalschrift, Kandidaten | `test_e2e.py` |
+| AK-32–39 | Gateway-Mock prüft Schlüssel/Thinking, Reihenfolge, Freigabe, Fenster, Einzel-Anstoß, Sammel-Commit, Abschnitte | `test_e2e.py` |
+| AK-40–46 | Gateway weg, ungültig, Zeitüberschreitung, Absturz beim Schreiben (Journal), gesperrte Markdown, kaputte Seite, Parallelität 2, Hand-Änderungen | `test_e2e.py`, Registry-Test `test_wiki_interface.py` |
+| AK-47, 48 | Reset behält SCHEMA/README, Neuaufbau-Hook | `test_e2e.py`, `alice-etl-rebuild/tests` |
+| AK-49 | keine nginx-Route (Container-Test ruft nur intern auf) | Container-Test |
+| AK-53–57 | SCHEMA im Prompt, Hand-Änderung, nie überschrieben, Pause bei leer, erste Fassung | `test_e2e.py`, `qa-report.md` |
+| AK-50–52 | Live-Tests mit echtem LLM und Daten | nur nach Deploy durch den Menschen |
+
+Nicht ohne Produktivsysteme testbar: echtes LLM (Qualität der Seitenwahl, Chinesisch), echter NAS, Chat-Latenz (AK-51), 24-h-Aktualität (AK-52) → Attrappen, im Bericht als „nicht live geprüft“.
+
+**Deploy-Schritte für den Menschen:**
+1. Migration `sql/migrations/2026-12-02_PROJ-129_wiki_ingest.sql` anwenden.
+2. Gateway-Schlüssel `wiki-ingest` (Stufe `background`) in `/srv/warm/llm-gateway/clients` anlegen; `.env` für `alice-wiki-ingest` aus `.env.example` (Standard: Bestand gesperrt).
+3. Compose-Sync, `alice-source-registry` neu bauen (neue Wiki-Endpunkte; **zuerst**), dann `alice-wiki-ingest` bauen und starten; `alice-etl-rebuild` mit `WIKI_INGEST_URL` in der `.env` neu bauen.
+4. Prüfen: `wiki/` im Repo mit `SCHEMA.md`, `README.md`, Index-Seiten; `SCHEMA.md` lesen und bei Bedarf anpassen (AK-57).
+5. Stichprobe von 30–50 Quellen über `POST http://alice-wiki-ingest:8024/ingest/<id>` (AK-50), Ergebnis in Git prüfen; danach `WIKI_BACKLOG_RELEASED=true` setzen und den Dienst neu starten (Bestand läuft nachts, AK-51/52 live prüfen).
+
+## Decision Log
+| Entscheidung | Alternative | Abwägung |
+|---|---|---|
+| LLM liefert Operationen, Dienst schreibt Seiten | LLM liefert ganze Seiten | Regeln hart durchsetzbar, nichts geht bei langen Seiten verloren, Wiedergabe bei Nebenläufigkeit; dafür festes Operationsformat |
+| Wiki-Commits über das Register | eigener Git-Zugriff im neuen Dienst | ein Schreiber, keine Sperrkonflikte, kein NAS-Mount im Dienst |
+| Bestandsreihenfolge über Liste fälliger IDs + Datum aus der Markdown | Datumsspalte im Register | keine Schemaänderung an `alice.sources`, kein Backfill; Preis: einmaliges Lesen der Markdowns je Aufbau der Liste |
+| Seiten-/Quellenlinks `page:`/`src:` mit stabilen IDs | Dateinamen/Wikilinks | bleibt bei Umbenennung/Verschieben gültig (AK-14/15), einfach für PROJ-131/132 aufzulösen |

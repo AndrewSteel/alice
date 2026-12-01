@@ -365,3 +365,34 @@ async def test_stage_service_down(env):  # EC-13
     q = await env.rebuilds.progress(p["id"])
     assert q["status"] == "running" and q["stages"]["classify"]["open"] == 3
     assert q["throughput_per_hour"] == 0 and q["remaining_seconds"] is None
+
+
+class FakeWiki:
+    def __init__(self, fail=False):
+        self.calls, self.fail = 0, fail
+
+    async def reset(self, timeout):
+        self.calls += 1
+        if self.fail:
+            raise RuntimeError("wiki down")
+        return {"removed": 3}
+
+
+async def test_rebuild_from_wiki_discards_the_wiki_only_there(env):  # PROJ-129 AK-47, AK-48
+    await env.add(2)
+    env.rebuilds.wiki = FakeWiki()
+    p = await _start(env, "classify")
+    assert env.rebuilds.wiki.calls == 0  # an earlier stage does not discard the wiki
+    await env.drive(p["id"])
+    p = await _start(env, "wiki")
+    assert env.rebuilds.wiki.calls == 1 and p["status"] == "running"
+
+
+async def test_rebuild_from_wiki_cancelled_if_the_wiki_cannot_be_discarded(env):
+    await env.add(2)
+    env.rebuilds.wiki = FakeWiki(fail=True)
+    with pytest.raises(Rejected, match="verworfen"):
+        await _start(env, "wiki")
+    env.rebuilds.wiki = None
+    p = await _start(env, "wiki")  # the cancelled run no longer blocks a new one
+    assert p["status"] == "running"

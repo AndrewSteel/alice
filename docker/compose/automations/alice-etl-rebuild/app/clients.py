@@ -137,3 +137,11 @@ class RagIndexClient(_Client):
 
     async def remove(self, source_ids: list[str], timeout: float) -> dict:
         return await self._call("POST", "/index/remove", json={"source_ids": source_ids}, timeout=timeout)
+
+
+class WikiIngestClient(_Client):
+    """alice-wiki-ingest (PROJ-129): discard the wiki when a rebuild starts at stage `wiki`."""
+    name = "Wiki-Ingest"
+
+    async def reset(self, timeout: float) -> dict:
+        return await self._call("POST", "/rebuild/reset", timeout=timeout)

@@ -21,6 +21,7 @@ from datetime import datetime, timezone
 from . import markdown as md
 from .config import Settings
 from .gitrepo import HAND, PIPELINE, GitError, GitRepo, RepoBusy, RepoForeign, RepoUnavailable
+from .wiki import WikiMixin
 from .workqueue import WorkQueue
 
 logger = logging.getLogger("alice-source-registry")
@@ -73,7 +74,7 @@ def _discarded(src: dict) -> dict:
     return {"id": src["id"], "path": src["path"], "changed": False, "commit": None, "reset": [], "discarded": True}
 
 
-class Registry:
+class Registry(WikiMixin):
     def __init__(self, settings: Settings, pool, redis_client=None):
         self.s = settings
         self.pool = pool
@@ -126,6 +127,11 @@ class Registry:
             self._set_available(False, str(exc))
             return
         await self.check_repo()
+        if self.available:
+            try:
+                await self.wiki_recover()
+            except Exception:
+                logger.exception("wiki journal recovery failed")
 
     async def check_repo(self) -> None:
         try:
@@ -179,6 +185,8 @@ class Registry:
         naming them in resets_on_fields, not every resets_on_content_change stage.
         `keep` (PROJ-124): stages this write never resets (e.g. classify of a mail whose attachment links
         were added).
+        PROJ-129: a `wiki` stage that a worker finished as `skipped` (mail not `important`, image) is reset as
+        well, so a category change to `important` brings the mail into the wiki.
         `reset_kinds` (PROJ-126): resets_on_fields of a stage only apply to these source kinds (empty = all),
         e.g. thumbnail: title/content of mails only."""
         changed = sorted({str(c) for c in changed})
@@ -195,7 +203,8 @@ class Registry:
                AND ((ps.resets_on_content_change AND cardinality($3::text[]) > 0)
                     OR (ps.resets_on_fields && ($3::text[] || $4::text[])
                         AND (cardinality(ps.reset_kinds) = 0 OR s.kind = ANY(ps.reset_kinds))))
-               AND ss.source_id = $1 AND ss.state NOT IN ('skipped', 'pending')
+               AND ss.source_id = $1 AND ss.state <> 'pending'
+               AND (ss.state <> 'skipped' OR (ss.stage = 'wiki' AND NOT (s.kind = ANY(ps.skip_kinds))))
                AND ss.stage IS DISTINCT FROM $2 AND NOT (ss.stage = ANY($5::text[]))
             RETURNING ss.stage
             """, source_id, exclude, changed, meta, list(keep))
@@ -276,6 +285,8 @@ class Registry:
                 if force or len(b["ids"]) >= self.s.batch_max_files or now - b["since"] >= self.s.batch_max_seconds:
                     if await self._flush_stage(stage):
                         flushed += 1
+            if flushed:
+                await self.wiki_flush_done()
         return flushed
 
     # ================================================================ writing markdown
@@ -479,6 +490,7 @@ class Registry:
         self.require_available()
         async with self.lock:
             result = await self._scan_locked()
+            result["wiki"] = await self._wiki_scan_locked()
         self.last_scan = time.monotonic()
         return result
 
