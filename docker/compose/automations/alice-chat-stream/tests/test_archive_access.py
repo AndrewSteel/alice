@@ -17,14 +17,14 @@ _spec = importlib.util.spec_from_file_location(
 tools = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(tools)
 
-ARCHIVE = {"search_documents", "get_document_details", "search_images", "search_emails", "get_email_body"}
+ARCHIVE = {"search_documents", "search_emails", "search_images", "get_source_details", "query_bookings",
+           "query_statements", "query_invoices", "query_contracts", "query_securities", "query_documents"}
 
 
 @pytest.fixture(autouse=True)
 def urls(monkeypatch):
-    monkeypatch.setattr(tools, "N8N_TOOL_MAIL_URL", "http://n8n/webhook/mail")
+    monkeypatch.setattr(tools, "ARCHIVE_TOOLS_URL", "http://alice-search-tools:8023")
     monkeypatch.setattr(tools, "N8N_TOOL_HA_URL", "http://n8n/webhook/ha")
-    monkeypatch.setattr(tools, "N8N_TOOL_SEARCH_URL", "http://n8n/webhook/search")
 
 
 def _names(schema):
@@ -45,25 +45,20 @@ def test_guest_gets_no_archive_tools_but_home_assistant():
 
 @pytest.mark.parametrize("name", sorted(ARCHIVE))
 def test_archive_tool_denied_without_access(monkeypatch, name):
-    search, mail = AsyncMock(return_value={"results": [1]}), AsyncMock(return_value={"results": [1]})
-    monkeypatch.setattr(tools, "_call_n8n_search", search)
-    monkeypatch.setattr(tools, "_call_n8n_mail", mail)
+    call = AsyncMock(return_value={"results": [1]})
+    monkeypatch.setattr(tools, "_call_archive_tool", call)
     res = asyncio.run(tools.execute_tool(name, {"query": "Kontoauszug"}, "u", None, archive_access=False))
     assert res["error"] == "access_denied"
-    search.assert_not_called()
-    mail.assert_not_called()
+    call.assert_not_called()
 
 
-@pytest.mark.parametrize("name, fake", [
-    ("search_documents", "_call_n8n_search"), ("search_images", "_call_n8n_search"),
-    ("get_document_details", "_call_n8n_search"), ("search_emails", "_call_n8n_mail"),
-])
-def test_archive_tool_runs_with_access(monkeypatch, name, fake):
+@pytest.mark.parametrize("name", sorted(ARCHIVE))
+def test_archive_tool_runs_with_access(monkeypatch, name):
     call = AsyncMock(return_value={"results": ["hit"]})
-    monkeypatch.setattr(tools, fake, call)
+    monkeypatch.setattr(tools, "_call_archive_tool", call)
     res = asyncio.run(tools.execute_tool(name, {"query": "Kontoauszug"}, "u", None, archive_access=True))
     assert res == {"results": ["hit"]}
-    call.assert_awaited_once()
+    call.assert_awaited_once_with(name, {"query": "Kontoauszug"}, "u", None)
 
 
 def test_home_assistant_unaffected_for_guest(monkeypatch):

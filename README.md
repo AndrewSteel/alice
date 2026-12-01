@@ -37,7 +37,7 @@ ORCHESTRATION (llama.cpp — Qwen3.8-27B via native tool-use;
 DATA (Weaviate, PostgreSQL alice schema, Redis, NAS documents)
 ```
 
-**Core principle:** One LLM call with native tool-use — no two-step routing. The model directly selects and executes tools: `home_assistant`, `search_documents`, `get_document_details`, `search_mail`, `get_mail`, `remember`, `recall`.
+**Core principle:** One LLM call with native tool-use — no two-step routing. The model directly selects and executes tools: `home_assistant`, `remember`, `recall` and — for the roles `admin`/`haushalt` — the archive tools of `alice-search-tools` (PROJ-128, no n8n): `search_documents`, `search_emails`, `search_images`, `get_source_details` and the exact structured queries `query_bookings`, `query_statements`, `query_invoices`, `query_contracts`, `query_securities`, `query_documents`.
 
 **Streaming:** `alice-chat-stream` streams LLM tokens to the browser via Server-Sent Events. Tool status events, reasoning tokens, and `vision_results` events (for Flip-Card display) are pushed inline.
 
@@ -97,6 +97,7 @@ slot) and the allocator cap on `weaviate-transformers` are what make it fit;
 | Service                 | Purpose                                                                                     |
 | ----------------------- | ------------------------------------------------------------------------------------------- |
 | `alice-chat-stream`     | Primary chat endpoint: FastAPI/SSE streaming, JWT RS256 verification, vision_results events |
+| `alice-search-tools`    | Archive tools (PROJ-128, read-only, no n8n): document/mail/image search over the RAG index, details by source id, exact structured queries on PostgreSQL, thumbnails by source id (`GET /api/search/thumbnail/{id}`, JWT + role admin/haushalt) |
 | `alice-auth`            | JWT issuance (RS256), bcrypt password verification, OTP email                               |
 | `alice-speech-gateway`  | Wyoming + WebSocket speech bridge: Whisper STT, TTS via alice-tts, Speaker-ID embedding     |
 | `alice-ha-sync`         | HA entity sync: conversation-filter, area registry, value placeholder expansion             |
@@ -142,8 +143,8 @@ Workflows live in `workflows/`. The streaming endpoint is `POST /api/stream/chat
 
 | Workflow                         | Trigger                        | Purpose                                               |
 | -------------------------------- | ------------------------------ | ----------------------------------------------------- |
-| `alice-tool-search`              | Workflow call                  | Weaviate hybrid search across all DMS collections     |
-| `alice-mail-tools`               | Workflow call                  | Mail search and retrieval tools for LLM               |
+| `alice-tool-search`              | Workflow call                  | Weaviate hybrid search across all DMS collections (no longer called since PROJ-128, removed with PROJ-142) |
+| `alice-mail-tools`               | Workflow call                  | Mail search and retrieval tools for LLM (no longer called since PROJ-128, removed with PROJ-142) |
 | `alice-mail-api`                 | Webhook                        | Mail folder management API                            |
 | `alice-mail-sync`                | Schedule                       | IMAP → Weaviate mail sync                             |
 | `alice-session-api`              | Webhook                        | Session list, detail, and delete endpoints            |

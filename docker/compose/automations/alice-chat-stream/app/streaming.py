@@ -90,6 +90,10 @@ def _is_degenerate(text: str) -> bool:
 
 # Hard caps for user-visible tool status and summary strings.
 TOOL_STATUS_MAX_LEN = 80
+# PROJ-128: exact structured queries of alice-search-tools
+ARCHIVE_QUERY_TOOLS = frozenset({
+    "query_bookings", "query_statements", "query_invoices", "query_contracts", "query_securities", "query_documents",
+})
 TOOL_SUMMARY_MAX_LEN = 80
 TOOL_ERROR_DETAIL_MAX_LEN = 60
 
@@ -126,14 +130,17 @@ def _build_tool_status(tool_name: str, args: dict[str, Any]) -> str:
             return _truncate(f"Suche E-Mails nach '{query}'…", TOOL_STATUS_MAX_LEN)
         return "Suche in E-Mails…"
 
-    if tool_name == "get_document_details":
-        doc_id = (
-            str(args.get("weaviate_id") or "").strip()
-            or str(args.get("document_id") or "").strip()
-        )
-        if doc_id:
-            return _truncate(f"Lade Dokument {doc_id}…", TOOL_STATUS_MAX_LEN)
-        return "Lade Dokumentdetails…"
+    if tool_name == "search_images":
+        return "Suche in Bildern…"
+
+    if tool_name == "get_source_details":
+        source_id = str(args.get("source_id") or "").strip()
+        if source_id:
+            return _truncate(f"Lade Details zu {source_id}…", TOOL_STATUS_MAX_LEN)
+        return "Lade Details…"
+
+    if tool_name in ARCHIVE_QUERY_TOOLS:
+        return "Werte Daten aus…" if args.get("mode") == "summary" else "Frage Daten ab…"
 
     if tool_name == "home_assistant":
         command = str(args.get("command") or "").strip()
@@ -187,6 +194,8 @@ def _build_tool_summary(tool_name: str, ok: bool, result: dict[str, Any]) -> str
     """
     if not ok:
         err = str(result.get("error") or "").strip()
+        if err == "search_unavailable":
+            return "Fehler: Suche nicht verfügbar"
         if err and err != "timeout":
             return _truncate(
                 f"Fehler: {_truncate(err, TOOL_ERROR_DETAIL_MAX_LEN)}",
@@ -226,8 +235,14 @@ def _build_tool_summary(tool_name: str, ok: bool, result: dict[str, Any]) -> str
     if tool_name == "home_assistant":
         return "Ausgeführt"
 
-    if tool_name == "get_document_details":
+    if tool_name == "get_source_details":
         return "Geladen"
+
+    if tool_name in ARCHIVE_QUERY_TOOLS:
+        if result.get("mode") == "summary":
+            return "Ausgewertet"
+        n = _result_count(result)
+        return f"{n} Einträge" if n else "Keine Einträge"
 
     if calendar_tools.is_calendar_tool(tool_name):
         return _truncate(calendar_tools.tool_summary(tool_name, result), TOOL_SUMMARY_MAX_LEN)
@@ -540,7 +555,7 @@ async def stream_chat(
                     end_evt["summary"] = summary
                 yield (_sse(end_evt), {})
 
-                # PROJ-54: emit vision_results when tool returns docs with weaviate_uuid.
+                # PROJ-54/128: emit vision_results for hits of the document, mail and image search.
                 vision_items = _extract_vision_results(result)
                 if vision_items:
                     yield (_sse({"type": "vision_results", "results": vision_items}), {})
@@ -579,84 +594,54 @@ async def stream_chat(
         yield (b"data: [DONE]\n\n", {})
 
 
+def _vision_meta(kind: str, doc_type: str, item: dict[str, Any]) -> dict[str, Any]:
+    """Metadata keys of the cards (labels: i18n `vision.docMeta.<type>` / `vision.extraMeta`)."""
+    meta: dict[str, Any] = {}
+    if kind == "email":
+        sender = item.get("from_name") or item.get("from_address")
+        meta = {"sentAt": item.get("date"), "fromAddress": sender, "category": item.get("category")}
+    elif kind == "image":
+        place = ", ".join(str(v) for v in (item.get("city"), item.get("country")) if v)
+        meta = {"date": item.get("taken"), "location": place or None, "district": item.get("district"),
+                "camera_model": item.get("camera")}
+    else:
+        date_key, sender_key = {"Invoice": ("invoiceDate", "issuer"),
+                                "BankStatement": ("statementDate", "bankName")}.get(doc_type, ("date", "sender"))
+        meta = {date_key: item.get("document_date"), sender_key: item.get("sender"),
+                "recipient": item.get("recipient")}
+        if item.get("tags"):
+            meta["tags"] = ", ".join(str(t) for t in item["tags"])
+    return {k: v for k, v in meta.items() if v not in (None, "")}
+
+
 def _extract_vision_results(result: dict[str, Any]) -> list[dict] | None:
     """
-    PROJ-54: detect if a tool result contains documents with weaviate_uuid/weaviate_id.
-    alice-tool-search returns items with weaviate_id + collection fields.
-    Returns a list of VisionResult dicts, or None if no vision results found.
+    PROJ-128: cards for the vision panel from the hits of the document, mail and image search
+    (alice-search-tools). Every hit carries its source id; documents also the page of the best passage.
+    Returns a list of VisionResult dicts, or None if the result has no such hits.
     """
-    candidates: list[Any] = []
-    for key in ("results", "hits", "documents", "items"):
-        v = result.get(key)
-        if isinstance(v, list) and v:
-            candidates = v
-            break
-
-    if not candidates:
+    kind = result.get("kind")
+    hits = result.get("results")
+    if kind not in ("document", "email", "image") or not isinstance(hits, list) or not hits:
         return None
 
     vision: list[dict] = []
-    for item in candidates:
-        if not isinstance(item, dict):
+    for item in hits:
+        if not isinstance(item, dict) or not item.get("source_id"):
             continue
-        # alice-tool-search uses weaviate_id; fallback to weaviate_uuid for other tools
-        uuid = (
-            item.get("weaviate_id")
-            or item.get("weaviate_uuid")
-            or (item.get("_additional") or {}).get("id")
-        )
-        if not uuid:
-            continue
-
-        # alice-tool-search uses collection; other tools may use document_type / doc_type
-        doc_type = str(
-            item.get("collection")
-            or item.get("document_type")
-            or item.get("doc_type")
-            or "Document"
-        )
-
-        # alice-tool-search uses title_or_summary for summary text
-        summary = (
-            item.get("title_or_summary")
-            or item.get("summary")
-            or item.get("ai_summary")
-            or None
-        )
-
-        # Build metadata from known fields; key_fields dict flattened if present
-        meta: dict[str, Any] = {}
-        for k in ("date", "amount", "sender", "iban", "subject",
-                  "invoiceDate", "totalAmount", "amountGross", "issuer",
-                  "statementDate", "bankName", "accountIban",
-                  "transactionDate", "counterparty", "direction",
-                  "sentAt", "fromAddress", "emailSubject",
-                  "score"):
-            if item.get(k) is not None:
-                meta[k] = item[k]
-        # Flatten key_fields dict from alice-tool-search results
-        key_fields = item.get("key_fields")
-        if isinstance(key_fields, dict):
-            for k, v in key_fields.items():
-                if v is not None:
-                    meta.setdefault(k, v)
-
-        # filename: not directly in tool results; derive from key_fields or leave empty
-        filename = str(
-            item.get("filename")
-            or item.get("fileName")
-            or item.get("file_path")
-            or item.get("title")
-            or ""
-        )
-
-        vision.append({
-            "uuid": str(uuid),
+        doc_type = {"email": "Email", "image": "Image"}.get(kind) or str(item.get("doc_type") or "Document")
+        entry = {
+            "source_id": str(item["source_id"]),
+            "kind": kind,
             "document_type": doc_type,
-            "filename": filename,
-            "metadata": meta,
-            "summary": str(summary) if summary else None,
-        })
+            "filename": str(item.get("title") or ""),
+            "metadata": _vision_meta(kind, doc_type, item),
+            "summary": str(item.get("summary") or item.get("description") or "") or None,
+        }
+        if item.get("page"):
+            entry["page"] = str(item["page"])
+            entry["page_type"] = str(item.get("page_type") or "Seite")
+        vision.append(entry)
 
     return vision if vision else None
 

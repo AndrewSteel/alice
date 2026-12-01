@@ -1,0 +1,42 @@
+# ---------------------------------------------------------------------------
+# alice-search-tools — search and read tools of the household archive (PROJ-128).
+#
+# Read-only service without n8n and without LLM: document, mail and image search
+# over the RAG index (Weaviate), details by source id (source register), exact
+# structured queries on PostgreSQL and thumbnail delivery by source id.
+# /internal/tools/* is reachable from alice-chat-stream over the Docker network only;
+# nginx exposes only /api/search/thumbnail/* (JWT + role check in the service).
+# ---------------------------------------------------------------------------
+services:
+  alice-search-tools:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: alice-search-tools
+    labels:
+      - "com.centurylinklabs.watchtower.enable=false"
+    env_file:
+      - .env
+    volumes:
+      - /srv/warm/alice/keys/jwt_public.pem:/run/secrets/jwt_public.pem:ro
+      # thumbnails of alice-thumbnails, read only
+      - /srv/warm/thumbnails:/srv/warm/thumbnails:ro
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          'python -c "import urllib.request; urllib.request.urlopen(''http://localhost:8023/health'', timeout=4)" || exit 1',
+        ]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    restart: unless-stopped
+    networks:
+      backend:
+        aliases: [alice-search-tools]
+
+networks:
+  backend:
+    external: true
+    name: backend

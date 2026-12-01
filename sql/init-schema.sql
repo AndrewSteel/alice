@@ -162,7 +162,7 @@ VALUES
         {"domain": "alarm_control_panel", "can_read": true,  "can_control": false}
     ]',
     '{"can_manage_users": false, "can_manage_devices": false, "can_view_logs": false, "can_manage_workflows": false, "can_access_api_docs": false, "can_manage_memory": true, "can_delete_memory": false, "can_manage_dms_folders": false, "can_view_chat_archive": false, "can_manage_mailboxes": false}',
-    '{"can_use_chat": true, "can_use_voice": true, "can_use_tools": true, "tools_allowed": ["home_assistant", "search_documents", "get_document_details", "search_images", "search_emails", "get_email_body", "remember", "recall"], "can_use_timers": true, "timer_max_active": 10, "timer_max_duration_seconds": 86400, "can_use_calendar": true, "can_use_lists": true}'
+    '{"can_use_chat": true, "can_use_voice": true, "can_use_tools": true, "tools_allowed": ["home_assistant", "search_documents", "search_emails", "search_images", "get_source_details", "query_bookings", "query_statements", "query_invoices", "query_contracts", "query_securities", "query_documents", "remember", "recall"], "can_use_timers": true, "timer_max_active": 10, "timer_max_duration_seconds": 86400, "can_use_calendar": true, "can_use_lists": true}'
 ),
 (
     'guest',

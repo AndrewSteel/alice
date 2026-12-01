@@ -74,10 +74,10 @@ def test_last_round_offers_no_tools_and_answers(monkeypatch):
     monkeypatch.setattr(streaming.httpx, "AsyncClient", _FakeLLMClient, raising=False)
     monkeypatch.setattr(streaming.httpx, "TimeoutException", _Exc, raising=False)
     monkeypatch.setattr(streaming.httpx, "HTTPError", _Exc, raising=False)
-    tool = {"type": "function", "function": {"name": "get_email_body", "parameters": {}}}
+    tool = {"type": "function", "function": {"name": "get_source_details", "parameters": {}}}
     streaming.tools.tool_schema.return_value = [tool]
     monkeypatch.setattr(streaming.tools, "execute_tool", AsyncMock(return_value={"body": "x"}))
-    _FakeLLMClient.rounds = [_tool_call_round("get_email_body", {"uid": "1"})] * streaming.MAX_TOOL_ROUNDS \
+    _FakeLLMClient.rounds = [_tool_call_round("get_source_details", {"source_id": "abcdefghijkl"})] * streaming.MAX_TOOL_ROUNDS \
         + [_text_round("Nichts gefunden.")]
     _FakeLLMClient.payloads = []
 

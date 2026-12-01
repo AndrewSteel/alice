@@ -1,0 +1,127 @@
+"""Read-only Weaviate client (GraphQL over httpx) for the chunk collections of PROJ-127.
+
+Filters are plain tuples:  (path, operator, value)  |  ("or", [filters])  |  ("and", [filters]).
+Any transport problem, timeout or GraphQL error becomes `Unavailable` (never an empty list, AK-44).
+"""
+from __future__ import annotations
+
+import json
+import re
+
+import httpx
+
+from .errors import Unavailable
+
+_DATE_VALUE = re.compile(r"^\d{4}-\d{2}-\d{2}T[\d:.]+(Z|[+-]\d{2}:\d{2})$")
+
+
+def gql_str(value: str) -> str:
+    return json.dumps(value, ensure_ascii=False)
+
+
+def where(node) -> str:
+    kind, arg = node[0], node[1]
+    if kind in ("and", "or"):
+        ops = [where(n) for n in arg]
+        if len(ops) == 1:
+            return ops[0]
+        return "{operator: %s, operands: [%s]}" % ("And" if kind == "and" else "Or", ", ".join(ops))
+    path, op, value = node
+    if isinstance(value, bool):
+        field = f"valueBoolean: {'true' if value else 'false'}"
+    elif isinstance(value, int):
+        field = f"valueInt: {value}"
+    elif isinstance(value, str) and _DATE_VALUE.match(value):
+        field = f"valueDate: {gql_str(value)}"
+    else:
+        field = f"valueText: {gql_str(str(value))}"
+    return "{path: [%s], operator: %s, %s}" % (gql_str(path), op, field)
+
+
+def all_of(nodes: list):
+    nodes = [n for n in nodes if n]
+    if not nodes:
+        return None
+    return nodes[0] if len(nodes) == 1 else ("and", nodes)
+
+
+def like_words(path: str, term: str):
+    """Substring on a word-tokenized property: every word of `term` (split like the tokenizer does) as `*word*`."""
+    words = re.findall(r"\w+", term.lower()) or [term.strip().lower()]
+    nodes = [(path, "Like", f"*{w}*") for w in words]
+    return all_of(nodes)
+
+
+class Weaviate:
+    def __init__(self, base_url: str, timeout: float = 5.0, client: httpx.AsyncClient | None = None,
+                 vectorize=None, alpha: float = 0.5):
+        self.http = client or httpx.AsyncClient(base_url=base_url, timeout=timeout)
+        self.timeout = timeout
+        self.vectorize = vectorize  # tests: bag-of-words vector instead of text2vec-transformers
+        self.alpha = alpha
+
+    async def close(self) -> None:
+        await self.http.aclose()
+
+    async def ping(self) -> None:
+        try:
+            r = await self.http.get("/v1/.well-known/ready", timeout=self.timeout)
+        except httpx.HTTPError as exc:
+            raise Unavailable("Die Suche ist gerade nicht verfügbar (Weaviate nicht erreichbar).") from exc
+        if r.status_code != 200:
+            raise Unavailable("Die Suche ist gerade nicht verfügbar (Weaviate nicht bereit).")
+
+    async def _graphql(self, query: str) -> dict:
+        try:
+            r = await self.http.post("/v1/graphql", json={"query": query}, timeout=self.timeout)
+        except httpx.TimeoutException as exc:
+            raise Unavailable("Die Suche ist gerade nicht verfügbar (Zeitüberschreitung).") from exc
+        except httpx.HTTPError as exc:
+            raise Unavailable("Die Suche ist gerade nicht verfügbar (Weaviate nicht erreichbar).") from exc
+        if r.status_code != 200:
+            raise Unavailable(f"Die Suche ist gerade nicht verfügbar (Weaviate HTTP {r.status_code}).")
+        data = r.json()
+        if data.get("errors"):
+            msg = "; ".join(e.get("message", "") for e in data["errors"])[:300]
+            raise Unavailable(f"Die Suche ist gerade nicht verfügbar (Weaviate: {msg}).")
+        return data.get("data") or {}
+
+    async def get(self, collection: str, props: list[str], *, flt=None, query: str | None = None,
+                  sort: tuple[str, bool] | None = None, limit: int = 10, offset: int = 0) -> list[dict]:
+        """Chunks of `collection`. With `query`: hybrid search over `text` (+ `_score`), else filter only
+        (optionally sorted: (property, descending))."""
+        args = []
+        if query:
+            h = [f"query: {gql_str(query)}", f"alpha: {self.alpha}", 'properties: ["text"]']
+            if self.vectorize is not None:
+                h.append(f"vector: {json.dumps(self.vectorize([query])[0])}")
+            args.append("hybrid: {%s}" % ", ".join(h))
+        if flt:
+            args.append(f"where: {where(flt)}")
+        if sort and not query:
+            args.append("sort: [{path: [%s], order: %s}]" % (gql_str(sort[0]), "desc" if sort[1] else "asc"))
+        args.append(f"limit: {int(limit)}")
+        if offset:
+            args.append(f"offset: {int(offset)}")
+        extra = " _additional { score }" if query else ""
+        q = "{ Get { %s(%s) { %s%s } } }" % (collection, ", ".join(args), " ".join(props), extra)
+        data = await self._graphql(q)
+        rows = (data.get("Get") or {}).get(collection)
+        if rows is None:
+            raise Unavailable(f"Die Suche ist gerade nicht verfügbar (Collection {collection} fehlt).")
+        for row in rows:
+            add = row.pop("_additional", None) or {}
+            try:
+                row["_score"] = float(add.get("score")) if add.get("score") is not None else 0.0
+            except (TypeError, ValueError):
+                row["_score"] = 0.0
+        return rows
+
+    async def count(self, collection: str, flt=None) -> int:
+        """Exact number of objects matching `flt` (use with a head-chunk filter = number of sources)."""
+        arg = f"(where: {where(flt)})" if flt else ""
+        data = await self._graphql("{ Aggregate { %s%s { meta { count } } } }" % (collection, arg))
+        rows = (data.get("Aggregate") or {}).get(collection)
+        if rows is None:
+            raise Unavailable(f"Die Suche ist gerade nicht verfügbar (Collection {collection} fehlt).")
+        return int((rows[0].get("meta") or {}).get("count") or 0) if rows else 0

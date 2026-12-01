@@ -206,13 +206,15 @@ def build_system_prompt(
     detailgrad = prefs.get("detailgrad") or "normal"
 
     archive_tool_lines = [
-        "- search_documents: Durchsucht das Dokumentenarchiv (Rechnungen, Kontoauszüge, BankTransactions, Verträge, E-Mails, Wertpapierabrechnungen). "
-        "Für Fragen nach konkreten Zahlungen/Buchungen doc_type='BankTransaction' verwenden.",
-        "- get_document_details: Holt alle Details zu einem Dokument per weaviate_id + collection.",
-        "- search_images: Durchsucht die Bilder-Sammlung (Ort, Motiv, Aktualität). Ergebnisse "
+        "- search_documents: Durchsucht das Dokumentenarchiv (Rechnungen, Kontoauszüge, Verträge, "
+        "Wertpapierabrechnungen, Dokumente, Mail-Anhänge) nach Inhalt, mit Seitenangabe.",
+        "- search_emails: Durchsucht die E-Mails aller Postfächer des Haushalts (Spam ausgeschlossen).",
+        "- search_images: Durchsucht die Bilder-Sammlung (Ort, Motiv, Zeit). Ergebnisse "
         "erscheinen immer als Kachel-Raster, auch ohne 'zeige mir' in der Anfrage.",
-        "- search_emails: Durchsucht indexierte E-Mails aller Postfächer des Haushalts semantisch.",
-        "- get_email_body: Lädt den vollständigen Inhalt einer E-Mail (benötigt mailbox_id + uid aus search_emails).",
+        "- get_source_details: Holt Details und Text zu einem Dokument, einer Mail oder einem Bild per source_id "
+        "(bei langen Dokumenten gezielt Seiten mit pages).",
+        "- query_bookings, query_statements, query_invoices, query_contracts, query_securities, query_documents: "
+        "exakte Abfragen (Liste oder Auswertung mit Summe, Anzahl, Durchschnitt) auf den strukturierten Daten.",
     ]
     common_tool_lines = [
         "- home_assistant: Steuert Home-Assistant-Geräte direkt (Licht, Heizung, Schalter, ...).",
@@ -224,6 +226,11 @@ def build_system_prompt(
         "Begriffe (Firmennamen, Themen, Orte, Motive, Stichworte) unverändert als query/location "
         "übernehmen, nicht paraphrasieren. Bei rein zeitlichen Anfragen ('die letzten...', "
         "'neueste...') sort_mode='recency' setzen statt einen erfundenen Suchtext zu bilden.",
+        "",
+        "Fragen nach Beträgen, Summen, Anzahlen oder Durchschnitten (z.B. 'Was haben wir 2024 an Strom "
+        "bezahlt?') beantwortest du mit den query_*-Werkzeugen (mode='summary'), nie durch eigenes Rechnen "
+        "oder Schätzen. Liefert ein Archiv-Werkzeug einen Fehler (z.B. search_unavailable), sage, dass die "
+        "Suche gerade nicht verfügbar ist, und behaupte nie, es gäbe nichts.",
         "",
         "Äußert der Nutzer bei search_documents, search_emails oder search_images einen "
         "ausdrücklichen 'alle zeigen'-Wunsch (z.B. 'alle Rechnungen', 'alle Bilder aus Tokyo'), "
