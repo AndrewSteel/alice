@@ -14,7 +14,8 @@ TYPES = ("Invoice", "BankStatement", "SecuritySettlement", "Contract", "Document
 # detail columns per type: column -> kind (column names = frontmatter field names)
 DETAIL = {
     "Invoice": {"invoice_number": "text", "invoice_date": "date", "due_date": "date", "amount_gross": "number",
-                "amount_net": "number", "vat_rate": "number", "currency": "text"},
+                "amount_net": "number", "vat_rate": "number", "currency": "text",
+                "line_items_mismatch": "bool", "line_items_difference": "number"},
     "BankStatement": {"bank_name": "text", "account_holder": "text", "iban": "text", "period_from": "date",
                       "period_to": "date", "opening_balance": "number", "closing_balance": "number",
                       "currency": "text", "balance_mismatch": "bool", "balance_difference": "number"},
@@ -22,7 +23,8 @@ DETAIL = {
                            "security_name": "text", "isin": "text", "transaction_type": "text",
                            "quantity": "number", "price": "number", "settlement_amount": "number",
                            "currency": "text"},
-    "Contract": {"contract_type": "text", "contract_partner": "text", "sign_date": "date", "start_date": "date",
+    "Contract": {"contract_type": "text", "contract_partner": "text", "contract_partner_original": "text",
+                 "sign_date": "date", "start_date": "date",
                  "end_date": "date", "notice_period": "text", "monthly_cost": "number", "annual_cost": "number",
                  "currency": "text"},
     "Document": {},
@@ -30,8 +32,8 @@ DETAIL = {
 DETAIL_TABLE = {"Invoice": "doc_invoices", "BankStatement": "doc_bank_statements",
                 "SecuritySettlement": "doc_security_settlements", "Contract": "doc_contracts"}
 LINE_ITEM = {"description": "text", "quantity": "number", "amount": "number"}
-TRANSACTION = {"booking_date": "date", "value_date": "date", "counterparty": "text", "purpose": "text",
-               "amount": "number"}
+TRANSACTION = {"booking_date": "date", "value_date": "date", "booking_type": "text", "counterparty": "text",
+               "purpose": "text", "amount": "number"}
 
 _NUMBER = re.compile(r"^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$")
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -196,8 +198,11 @@ def convert(source_id: str, path: str, fm: dict) -> Document:
         "summary": text("summary", fm.get("summary")),
         "tags": tags("fields.tags", fields.get("tags")),
         "document_date": to_date("fields.document_date", fields.get("document_date")),
+        "document_period": text("fields.document_period", fields.get("document_period")),
         "sender": text("fields.sender", fields.get("sender")),
+        "sender_original": text("fields.sender_original", fields.get("sender_original")),
         "recipient": text("fields.recipient", fields.get("recipient")),
+        "recipient_original": text("fields.recipient_original", fields.get("recipient_original")),
         "language": text("language", fm.get("language")),
         "classification_confidence": number("classification.confidence", classification.get("confidence")),
         "classification_uncertain": boolean("classification.uncertain", classification.get("uncertain")),
@@ -212,6 +217,8 @@ def convert(source_id: str, path: str, fm: dict) -> Document:
     if doc_type != "Document":
         doc.detail = {col: _CONVERT[kind](f"fields.{col}", fields.get(col)) for col, kind in spec.items()}
     if doc_type == "Invoice":
+        # a missing flag means "no mismatch" (older frontmatter); the difference stays NULL
+        doc.detail["line_items_mismatch"] = bool(doc.detail["line_items_mismatch"])
         doc.line_items = _records("fields.line_items", fields.get("line_items"), LINE_ITEM)
     if doc_type == "BankStatement":
         doc.transactions = _records("fields.transactions", fields.get("transactions"), TRANSACTION)

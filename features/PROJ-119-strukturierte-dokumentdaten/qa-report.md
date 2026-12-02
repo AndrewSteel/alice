@@ -84,3 +84,11 @@ Keine offenen. Während der Entwicklung behoben: keine fachlichen Fehler, nur Te
 - `scripts/test-services.sh alice-source-registry alice-document-classify alice-file-detection alice-text-extraction`: 95 / 93 / 66 / 73 bestanden
 - `scripts/test-containers.sh alice-document-database alice-source-registry`: beide gesund, Rauchtests bestanden
 - Systemtest mit Containern (Register + Dienst + Test-PostgreSQL, echtes HTTP): Eintragen, Dublette, Löschen, Rückkehr bestanden
+
+## Nachtrag: neue Felder aus PROJ-118 (2026-12-02, #37)
+- ✅ AK-36 `document_period`, `sender`, `sender_original` abfragbar, `document_date` `null` (E2E)
+- ✅ AK-37 `booking_type` je Buchung abfragbar und filterbar; fehlend → `null` (E2E)
+- ✅ AK-38 `line_items_mismatch`/`line_items_difference`, `contract_partner_original`; ohne Felder `false`/`null` (E2E)
+- ✅ AK-39 Kurs 101.1732 und Stück 126.47256 exakt (E2E, Unit)
+- ✅ AK-40 Migration additiv, bestehende Zeilen bleiben gültig; Schema auf frischer Test-DB angewendet. Befüllung durch die Neuklassifizierung (PROJ-118) nach Deploy: nicht live geprüft.
+- Tests: `scripts/test-services.sh alice-document-database`: 46 bestanden (2 neu).

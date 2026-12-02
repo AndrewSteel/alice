@@ -87,3 +87,22 @@ def test_iban_key():
     spaced = " " + " ".join(IBAN_A[i:i + 4] for i in range(0, len(IBAN_A), 4)).lower() + " "
     assert iban_key(spaced) == IBAN_A
     assert iban_key(None) is None and iban_key("") is None
+
+
+def test_new_proj118_fields_and_missing_defaults():  # AK-36–39
+    d = convert("abcdefghijkl", "p.md", fm("Invoice", {
+        "document_period": "1989", "sender": "Ctrip", "sender_original": "携程旅行网机票预订部",
+        "line_items_mismatch": True, "line_items_difference": Decimal("1.00"), "line_items": []}))
+    assert (d.row["document_period"], d.row["sender"], d.row["sender_original"], d.row["document_date"]) == (
+        "1989", "Ctrip", "携程旅行网机票预订部", None)
+    assert d.row["recipient_original"] is None
+    assert d.detail["line_items_mismatch"] is True and d.detail["line_items_difference"] == Decimal("1.00")
+    old = convert("abcdefghijkl", "p.md", fm("Invoice", {"amount_gross": 1}))
+    assert old.detail["line_items_mismatch"] is False and old.detail["line_items_difference"] is None
+    c = convert("abcdefghijkl", "p.md", fm("Contract", {"contract_partner_original": "契約"}))
+    assert c.detail["contract_partner_original"] == "契約"
+    b = convert("abcdefghijkl", "p.md", fm("BankStatement", {"currency": "EUR", "transactions": [
+        {"amount": 1, "booking_type": "Überweisung"}, {"amount": 2}]}))
+    assert [t["booking_type"] for t in b.transactions] == ["Überweisung", None]
+    s = convert("abcdefghijkl", "p.md", fm("SecuritySettlement", {"price": 101.1732, "quantity": 126.47256}))
+    assert (s.detail["price"], s.detail["quantity"]) == (Decimal("101.1732"), Decimal("126.47256"))

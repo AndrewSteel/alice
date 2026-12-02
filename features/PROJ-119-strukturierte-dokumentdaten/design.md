@@ -161,3 +161,10 @@ Deploy-Schritte für den Menschen:
 - AK-35 (Betrag in einer Quell-Markdown von Hand ändern, nach ≤ 15 min in der DB prüfen): vom Nutzer auszuführen.
 - Feldvergleich DB ↔ Frontmatter je Typ (AK-34, Rest): vom Nutzer auszuführen.
 - Dubletten- und Rechnungspfad live erst prüfbar, wenn überlappende Auszüge bzw. Rechnungen klassifiziert sind.
+
+## Ergänzung neue Felder aus PROJ-118 (2026-12-02, #37)
+
+- **Schema:** Migration `sql/migrations/2026-12-02_PROJ-119_new_fields.sql` (und Abschnitt 18.5 in `sql/init-schema.sql`), wiederholbar per `ADD COLUMN IF NOT EXISTS`: `doc_documents.document_period` (Text `JJJJ` oder `JJJJ-MM`), `sender_original`, `recipient_original`; `doc_invoices.line_items_mismatch` (`BOOLEAN NOT NULL DEFAULT FALSE`), `line_items_difference` (`NUMERIC`); `doc_contracts.contract_partner_original`; `doc_bank_transactions.booking_type` (mit Index zum Filtern). Bestehende Zeilen bleiben gültig (neue Werte `NULL`, Merker `false`) und werden durch die Neuklassifizierung (PROJ-118) ohne eigenen Neuaufbau befüllt.
+- **Dienst:** `convert.py`/`store.py` lesen die Felder 1:1 aus dem Frontmatter (`fields.*`, je Buchung `booking_type`); Kurse/Stückzahlen bleiben exakte Dezimalzahlen.
+- **Annahmen:** fehlendes `line_items_mismatch` → `false`, fehlende Differenz → `NULL`; `document_period` als Text.
+- **Deploy:** Migration anwenden, dann `make rebuild s=automations/alice-document-database`. Die Neuklassifizierung aus PROJ-118 setzt `database` zurück.
