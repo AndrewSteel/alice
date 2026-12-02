@@ -21,6 +21,7 @@ from datetime import datetime, timezone
 from . import markdown as md
 from .config import Settings
 from .gitrepo import HAND, PIPELINE, GitError, GitRepo, RepoBusy, RepoForeign, RepoUnavailable
+from .text_check import looks_binary
 from .wiki import WikiMixin
 from .workqueue import WorkQueue
 
@@ -132,6 +133,48 @@ class Registry(WikiMixin):
                 await self.wiki_recover()
             except Exception:
                 logger.exception("wiki journal recovery failed")
+            try:
+                await self.reextract_binary_sources()
+            except Exception:
+                logger.exception("re-extraction of binary sources failed")
+
+    async def reextract_binary_sources(self) -> int:
+        """PROJ-117: documents whose extracted content is binary data (embedded images of Office files)
+        → `extract` and all later stages pending, so they are extracted again with the fixed reader.
+        Runs at every start; clean sources are not touched, so it is a no-op after the first run."""
+        async with self.pool.acquire() as con:
+            rows = await con.fetch(
+                "SELECT s.id, s.path FROM alice.sources s JOIN alice.source_stages ss ON ss.source_id = s.id "
+                "AND ss.stage = 'extract' WHERE s.kind = 'document' AND NOT s.deleted AND ss.state = 'done'")
+        found = []
+        for r in rows:
+            text = await self._io(self.repo.read, r["path"])
+            if not text:
+                continue
+            try:
+                fm, content = md.parse(text)
+            except md.InvalidDocument:
+                continue
+            if looks_binary(content) and "content" not in (fm.get("manual") or []):
+                found.append(r["id"])
+        now = time.time()
+        for sid in found:
+            async with self.pool.acquire() as con:
+                stages = await con.fetch(
+                    """
+                    UPDATE alice.source_stages ss
+                       SET state = 'pending', attempts = 0, last_error = NULL, next_retry_at = NULL,
+                           claim_token = NULL, started_at = NULL, rebuild_run = NULL
+                      FROM alice.pipeline_stages ps
+                     WHERE ps.name = ss.stage AND ss.source_id = $1 AND ss.state <> 'pending'
+                       AND ps.position >= (SELECT position FROM alice.pipeline_stages WHERE name = 'extract')
+                    RETURNING ss.stage
+                    """, sid)
+            for st in stages:
+                await self.queue.push(st["stage"], {sid: now})
+        if found:
+            logger.info("PROJ-117: %d source(s) with binary content set back to extract", len(found))
+        return len(found)
 
     async def check_repo(self) -> None:
         try:

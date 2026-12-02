@@ -7,7 +7,7 @@ from typing import Callable
 from .config import Settings
 from .errors import PermanentError, TransientError
 from .formats import office, pdf, plain
-from .text import Result
+from .text import Result, looks_binary
 
 SUPPORTED = ("pdf", "txt", "md", "csv", *office.TEXT_EXTS, *office.SHEET_EXTS, *office.SLIDE_EXTS)
 
@@ -32,6 +32,13 @@ class Extractor:
             raise PermanentError(f"Datei zu groß ({size / 1024 / 1024:.0f} MB, Grenze {self.s.max_file_mb:g} MB)")
 
     def extract(self, path: str, progress: Callable[[str], None] | None = None) -> Result:
+        result = self._extract(path, progress)
+        for section in result.sections:  # binary data is never written as text: same as "no text"
+            if looks_binary(section.body):
+                section.body = ""
+        return result
+
+    def _extract(self, path: str, progress: Callable[[str], None] | None = None) -> Result:
         ext = extension(path)
         if ext not in SUPPORTED:
             raise PermanentError(f"Format .{ext or '(ohne Endung)'} wird nicht unterstützt")
@@ -46,7 +53,8 @@ class Extractor:
                 return plain.extract_csv(path)
             converter = self.converter_factory()
             try:
-                return office.extract_office(path, ext, convert=converter, timeout=self.s.file_timeout_seconds)
+                return office.extract_office(path, ext, convert=converter, timeout=self.s.file_timeout_seconds,
+                                             ocr=self.ocr)
             finally:
                 cleanup = getattr(converter, "cleanup", None)
                 if cleanup:

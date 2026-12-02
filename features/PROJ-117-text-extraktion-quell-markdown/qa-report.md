@@ -93,3 +93,8 @@ Geprüft auf drei Ebenen:
 - `scripts/test-services.sh alice-source-registry`: 83 bestanden (davon 6 neu für die Schnittstellen-Erweiterung)
 - `scripts/test-services.sh alice-file-detection`: 66 bestanden (davon 1 neu für AK-14)
 - `scripts/test-containers.sh alice-text-extraction alice-source-registry alice-file-detection`: bestanden (Rauchtest der Extraktion mit 21 Office-Varianten, 7 umbenannten Dateien mit abweichender Endung, Makro-Dokument, kaputtem DOCX, erzwungener Zeitüberschreitung und OCR; beide Dienste: PID 1 ist tini, keine Zombies)
+
+## Nachtrag Fehlerbehebung #34 (eingebettete Bilder)
+- Neue Tests (`alice-text-extraction`): DOCX und ODT nur mit Bild (OCR mit/ohne Text), DOCX mit Text + Bild (nur Text, keine OCR), Binärinhalt als Dokument, LibreOffice-Ausgabe mit Bild vor HTML, `looks_binary`. Registry: Start-Prüfung ohne Treffer.
+- `scripts/test-services.sh alice-text-extraction` und `alice-source-registry`: bestanden.
+- Nicht live geprüft: die 28 betroffenen Bestandsquellen (Prüfung durch den Menschen nach dem Deploy; die Registry setzt sie beim Start zurück).
