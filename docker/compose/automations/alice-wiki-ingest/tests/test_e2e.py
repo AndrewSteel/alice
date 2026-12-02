@@ -780,3 +780,110 @@ async def test_source_changed_during_ingest_is_dropped(env):  # EC-5
     await env.stage_write(sid, "classify", "document", fields={"type": "Invoice", "title": "T", "summary": "S"})
     await env.run()
     assert (await env.stage(sid))["state"] == "done"
+
+
+# ---------------------------------------------------------------- #33: identifiers, depot links, masking
+IBAN_A, IBAN_B = "DE89 3704 0044 0532 0130 00", "DE89370400440532013000"
+
+
+async def test_same_identifier_same_page_despite_name_and_spelling(env):  # AK-16, AK-22, EC-3
+    await env.document(title="Auszug 2015", content=f"Extra-Konto, IBAN {IBAN_A}\n")
+    env.gateway.script = lambda req: {"pages": [page(type="account", title=f"Extra-Konto {IBAN_A}",
+                                                      aliases=[IBAN_A],
+                                                      ops=[add(f"Konto mit IBAN {IBAN_A}", processed_id(req))])]}
+    await env.run()
+    acc = await page_by_title(env, "Extra-Konto …3000")
+    seen = {}
+    await env.document(title="Auszug 2017", content=f"Tagesgeld, IBAN {IBAN_B}\n")
+
+    def script(req):
+        seen["user"] = req["user"]
+        return {"pages": [page(type="account", title="Tagesgeldkonto", ops=[add("Saldo 5 EUR", processed_id(req))],
+                               **{})]}
+
+    env.gateway.script = script
+    await env.run()
+    assert f"PAGE {acc.id}" in seen["user"]  # found over the identifier although name and spelling differ
+    accounts = [p for p in env.store.pages.values() if p.type == "account"]
+    assert len(accounts) == 1 and "Tagesgeldkonto" in accounts[0].aliases
+    assert accounts[0].title == "Extra-Konto …3000" and len(list(accounts[0].statements())) == 2
+    for text in env.page_texts().values():  # AK: nothing in clear text, the identifier stays machine readable
+        assert "3704" not in text and "0532" not in text
+    assert any(i.startswith("iban:") for i in accounts[0].idents)
+
+
+async def test_security_same_isin_new_fund_name(env):  # EC-3
+    await env.document(title="Kauf", content="Kauf Lyxor Fonds LU2082999306\n")
+    env.gateway.script = lambda req: {"pages": [page(type="security", title="Lyxor Fonds",
+                                                      ops=[add("Kauf 10 Stück", processed_id(req))])]}
+    await env.run()
+    await env.document(title="Bestand", content="MUL-Amundi Fonds LU2082999306 10 Stück\n")
+    env.gateway.script = lambda req: {"pages": [{**page(type="security", title="MUL-Amundi Fonds",
+                                                        ops=[add("Bestand 10 Stück", processed_id(req))]),
+                                                 "identifiers": [{"kind": "isin", "value": "LU2082999306"}]}]}
+    await env.run()
+    secs = [p for p in env.store.pages.values() if p.type == "security"]
+    assert len(secs) == 1 and secs[0].idents == ["isin:LU2082999306"] and "MUL-Amundi Fonds" in secs[0].aliases
+
+
+async def test_invented_identifier_is_not_stored(env):
+    await env.document(title="Kauf", content="Kauf Fonds ohne Kennung\n")
+    env.gateway.script = lambda req: {"pages": [{**page(type="security", title="Fonds",
+                                                        ops=[add("Kauf", processed_id(req))]),
+                                                 "identifiers": [{"kind": "isin", "value": "LU2082999306"}]}]}
+    await env.run()
+    assert next(p for p in env.store.pages.values() if p.type == "security").idents == []
+
+
+async def test_depot_and_securities_are_linked_both_ways(env):  # AK-22, AK-24
+    depot_text = "Depotauszug Depot Nr. 1234567890\nBASF DE000BASF111 10 Stück\nSAP DE0007164600 5 Stück\n"
+    await env.document(title="Kostenaufstellung", content="Direkt-Depot Nr. 1234567890\n")
+    env.gateway.script = lambda req: {"pages": [page(type="account", title="Direkt-Depot",
+                                                      ops=[add("Depot bei Bank X, Nr. 1234567890", processed_id(req))])]}
+    await env.run()
+    await env.document(title="Depotauszug 06/2026", content=depot_text)
+    env.gateway.script = lambda req: {"pages": [
+        page(type="security", title="BASF SE", ops=[add("10 Stück", processed_id(req), section="Bestand")]),
+        page(type="security", title="SAP SE", ops=[add("5 Stück", processed_id(req), section="Bestand")])]}
+    await env.run()
+    pages = {p.title: p for p in env.store.pages.values()}
+    depot = pages["Direkt-Depot"]
+    for name in ("BASF SE", "SAP SE"):
+        sec = pages[name]
+        assert any(f"(page:{depot.id})" in s.text for s in sec.statements())
+        assert any(f"(page:{sec.id})" in s.text for s in depot.statements())
+    assert len(depot.sources) == 2  # the depot page names the depot statement source, too
+    # link written once, not duplicated by a repeated ingest of the same source
+    assert sum(f"(page:{pages['BASF SE'].id})" in s.text for s in depot.statements()) == 1
+
+
+async def test_non_latin_title_replaced_by_latin_alias(env):
+    await env.document(title="Rechnung", content="华为技术有限公司 Rechnung\n")
+    env.gateway.script = lambda req: {"pages": [page(title="华为技术有限公司", aliases=["Huawei Jishu"],
+                                                      ops=[add("Lieferant", processed_id(req))])]}
+    await env.run()
+    pg = next(iter(env.store.pages.values()))
+    assert pg.title == "Huawei Jishu" and "华为技术有限公司" in pg.aliases
+    assert any("huawei-jishu" in p for p in env.page_texts())
+
+
+async def test_non_latin_title_without_alias_is_rejected(env):
+    await env.document(title="Rechnung", content="华为技术有限公司 Rechnung\n")
+    env.gateway.script = lambda req: {"pages": [page(title="华为技术有限公司",
+                                                      ops=[add("Lieferant", processed_id(req))])]}
+    await env.run()
+    assert not env.page_texts()
+
+
+async def test_outdated_pointing_to_itself_is_rejected(env):
+    await env.document(title="Bestand A", content="Fonds 10\n")
+    env.gateway.script = simple("Bestand 10", title="Fonds X")
+    await env.run()
+    fonds = await page_by_title(env, "Fonds X")
+    sid = next(fonds.statements()).id
+    await env.document(title="Bestand B", content="Fonds 12\n")
+    env.gateway.script = lambda req: {"pages": [page(id=fonds.id, type=None, title="", ops=[
+        add("Bestand 12", processed_id(req)),
+        {"op": "mark", "statement": sid, "state": "outdated", "by": sid}])]}
+    await env.run()
+    assert len((await page_by_title(env, "Fonds X")).sources) == 1  # nothing written

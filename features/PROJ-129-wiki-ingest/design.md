@@ -81,6 +81,13 @@ Nicht ohne Produktivsysteme testbar: echtes LLM (Qualität der Seitenwahl, Chine
 4. Prüfen: `wiki/` im Repo mit `SCHEMA.md`, `README.md`, Index-Seiten; `SCHEMA.md` lesen und bei Bedarf anpassen (AK-57).
 5. Stichprobe von 30–50 Quellen über `POST http://alice-wiki-ingest:8024/ingest/<id>` (AK-50), Ergebnis in Git prüfen; danach `WIKI_BACKLOG_RELEASED=true` setzen und den Dienst neu starten (Bestand läuft nachts, AK-51/52 live prüfen).
 
+## Nachtrag #33 (Fehler aus Live-Test AK-50)
+- **Kennungen:** `idents` im Frontmatter (IBAN/Konto-/Depotnummer als gekürzter SHA-256, ISIN/WKN normalisiert; bei deutscher IBAN zusätzlich die Kontonummer). Der Dienst liest sie aus der Quelle (Regex, IBAN mit Prüfsumme) und aus der LLM-Antwort (`identifiers`, nur wenn sie wirklich in der Quelle stehen). Kandidatensuche und Neuanlage nutzen sie: gleiche Kennung + gleicher Typ = vorhandene Seite wird ergänzt, der neue Name wird Alias. Nennt das LLM keine Kennung, gilt die einzige passende Kennung der Quelle.
+- **Depot ↔ Wertpapier:** Nennt die Quelle eine Depotnummer, verlinkt der Dienst selbst jedes von der Quelle belegte Wertpapier mit den Depotseiten dieser Nummer (und umgekehrt), als Aussage mit Quellenlink.
+- **Kürzung:** Der Dienst kürzt IBAN, Zahlen nach Konto/Depot/account (auf Kontoseiten jede Zahl ab 8 Stellen) in Aussagen, Titeln und Aliasen auf die letzten 4 Stellen (`…1234`), unabhängig von `SCHEMA.md`.
+- **Titel:** Ohne lateinische Buchstaben wird der erste lateinische Alias zum Titel (alter Titel → Alias), sonst wird die Antwort abgelehnt.
+- **Veraltet:** `by` auf die eigene Aussage wird abgelehnt; `by` auf eine Referenz einer später in derselben Antwort stehenden Aussage funktioniert.
+
 ## Decision Log
 | Entscheidung | Alternative | Abwägung |
 |---|---|---|

@@ -31,11 +31,17 @@ id: p-4k2m9x7qa1            # stabile Seiten-ID: "p-" + 10 Zeichen [a-z0-9]; än
 title: Stadtwerke Musterstadt GmbH
 aliases:                    # weitere Schreibweisen, auch in Originalschrift
 - Stadtwerke Musterstadt
+idents:                     # nur Konten, Depots, Wertpapiere: normalisierte Kennungen (IBAN/Konto-/Depotnummer gehasht, ISIN/WKN normalisiert)
+- isin:LU2082999306
 sources:                    # Quell-IDs, die auf der Seite belegt sind (Vereinigung aller Quellenlinks)
 - a1b2c3d4e5f6
 schema: 1
 ---
 ```
+
+`idents` ist maschinenlesbar: gleiche Kennung = gleiche Seite, auch bei anderem Namen. IBAN, Konto- und Depotnummern
+stehen auf Seiten nur gekürzt (`…1234`), im Frontmatter nur als Hash. Der Seitentitel hat lateinische Buchstaben
+(Originalschrift als Alias).
 
 Der Dateiname (`<titel>-<seiten-id>.md`) folgt dem Titel und kann sich bei Umbenennung ändern; maßgeblich ist
 die Seiten-ID im Frontmatter. Index-Seiten haben die ID `idx-<typ>` bzw. `idx-start`.

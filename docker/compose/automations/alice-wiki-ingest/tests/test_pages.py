@@ -96,3 +96,54 @@ def test_index_pages():
     assert path == "wiki/organizations/index.md" and f"[{pg.title}](page:{pg.id})" in text
     path, text = P.render_index("start", [], "de")
     assert path == "wiki/index.md" and "page:idx-security" in text
+
+
+# ---------------------------------------------------------------- PROJ-129 #33
+IBAN = "DE89 3704 0044 0532 0130 00"
+
+
+def test_identifiers_are_normalized_and_hashed():
+    a = P.extract_idents(f"IBAN {IBAN}")
+    b = P.extract_idents("iban de89370400440532013000")
+    assert a == b and any(i.startswith("iban:") for i in a)
+    assert all("3704" not in i and "0532" not in i for i in a)  # nothing in clear text
+    assert P.extract_idents("Depot Nr. 123 456 7890") == P.extract_idents("Depotnummer: 1234567890")
+    assert P.extract_idents("DE000BASF111 und WKN BASF11") >= {"isin:DE000BASF111", "wkn:BASF11"}
+    assert P.extract_idents("DE00 1234 5678 9012 3456 78") == set()  # invalid check digits
+
+
+def test_numbers_are_shortened():
+    out = P.mask_numbers(f"Konto {IBAN}, Kontonummer: 0532013000, Direkt-Depot Nr. 1234567890")
+    assert "3704" not in out and "0532" not in out and "1234567890" not in out
+    assert out.count("…3000") == 2 and "…7890" in out
+    assert "…" not in P.mask_numbers("Rechnung 2026 über 30 EUR")
+    assert P.mask_numbers("Nummer 12345678901", strict=True) == "Nummer …8901"
+
+
+def test_numbers_in_statements_are_shortened_on_every_page():
+    pg = page()
+    apply(pg, [add(f"Girokonto {IBAN}")])
+    assert "3704" not in pg.render()
+
+
+def test_title_needs_latin_letters():
+    assert P.latin_title("华为技术有限公司", ["Huawei Jishu", "华为"]) == ("Huawei Jishu", ["华为技术有限公司", "华为"])
+    with pytest.raises(P.Rejected):
+        P.latin_title("华为技术有限公司", ["华为"])
+
+
+def test_outdated_must_not_point_to_itself():
+    pg = page()
+    apply(pg, [add("Bestand 10")])
+    sid = next(pg.statements()).id
+    with pytest.raises(P.Rejected):
+        apply(pg, [{"op": "mark", "statement": sid, "state": "outdated", "by": sid}], source=B, parents=())
+    apply(pg, [add("Bestand 12", ref="n"), {"op": "mark", "statement": sid, "state": "outdated", "by": "n"}])
+    new = next(s for s in pg.statements() if s.text == "Bestand 12")
+    assert pg.stmt(sid).by == new.id
+
+
+def test_idents_survive_render_parse():
+    pg = page()
+    P.add_idents(pg, ["isin:DE000BASF111"])
+    assert P.parse(pg.render(), "x").idents == ["isin:DE000BASF111"]
