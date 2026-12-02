@@ -162,7 +162,8 @@ async def test_manual_value_survives(env):  # AK-8
 
 
 async def test_batch_commits(env):  # AK-9
-    ids = await env.add(1200, done=())
+    env.reg.s.batch_max_files = 50  # small batches keep the test fast; the rule is the same as with 500
+    ids = await env.add(120, done=())
     await env.work_all(limit=5000)
     await env.reg.flush_due(force=True)
     before = len(git(env.repo, "log", "--format=%s").splitlines())
@@ -173,15 +174,15 @@ async def test_batch_commits(env):  # AK-9
     log = git(env.repo, "log", "--format=%s").splitlines()
     subjects = log[:len(log) - before]
     assert subjects and all(s.startswith("rebuild: ") for s in subjects), subjects[:5]
-    assert len(subjects) < 1200
+    assert len(subjects) < 120
     files = [len([f for f in git(env.repo, "show", "--name-only", "--format=", f"HEAD~{i}").splitlines() if f])
              for i in range(len(subjects))]
-    assert max(files) <= 500
-    assert len(ids) == 1200
+    assert max(files) <= 50
+    assert len(ids) == 120
 
 
 async def test_throttle(env, settings):  # AK-10
-    await env.add(500, done=("extract",))
+    await env.add(100, done=("extract",))
     await env.work_all()
     settings.stage_limit = 20
     p = await _start(env, "extract")
@@ -195,7 +196,7 @@ async def test_throttle(env, settings):  # AK-10
         assert all(r["n"] <= 20 for r in rows), [dict(r) for r in rows]
 
     p = await env.drive(rid, rounds=400, check=check, limit=7)
-    assert p["status"] == "done" and p["finished"] == 500
+    assert p["status"] == "done" and p["finished"] == 100
 
 
 async def test_pause_resume(env):  # AK-13, AK-14

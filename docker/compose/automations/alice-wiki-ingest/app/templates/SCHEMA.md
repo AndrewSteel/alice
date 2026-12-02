@@ -18,15 +18,42 @@ Zahlungsdienstleisters).
 
 | Typ | Eine Seite je … | Abschnitte (mindestens) |
 |---|---|---|
-| `organization` | Firma, Behörde, Verein, Praxis als Absender, Empfänger, Vertragspartner, Bank | Stammdaten (Name, Rolle für den Haushalt, Kontakt/Adresse), Verknüpfungen (Verträge, Konten), Chronik |
+| `organization` | Firma, Behörde, Verein, Praxis als Absender, Empfänger, Vertragspartner, Bank | Stammdaten (Name, Rolle für den Haushalt, Adresse), Verknüpfungen (Verträge, Konten), Chronik |
 | `person` | Haushaltsmitglied oder Person als Partei (Absender, Vertragspartner, Ansprechpartner mit Rolle) | Stammdaten (Rolle/Beziehung), Verknüpfungen, Chronik |
-| `contract` | Vertrag (Versicherung, Strom, Mobilfunk, Miete, Abo …) | Stammdaten (Vertragspartner, Vertrags-/Kundennummer, Beginn, Laufzeit, Kündigungsfrist), Kosten, Änderungen über die Zeit |
-| `account` | Bankkonto oder Depot | Stammdaten (Bank, IBAN/Depotnummer gekürzt, Zweck, Inhaber), bei Depots: Wertpapiere (Links) |
-| `security` | Wertpapier, identifiziert über ISIN (ersatzweise WKN, sonst Name) | Stammdaten (Name, ISIN/WKN, Art), Depots (Links), Chronik (Käufe, Verkäufe, Ausschüttungen, Kapitalmaßnahmen mit Datum, Stück, Betrag), Analysen und Einschätzungen |
+| `contract` | laufendes Vertragsverhältnis (Versicherung, Strom, Gas, Mobilfunk, Internet, Miete, Abo, Wartung) oder Kauf-/Werkvertrag über eine größere Anschaffung (z. B. Wärmepumpe, Auto) | Stammdaten (Vertragspartner, Vertrags-/Kundennummer, Beginn, Laufzeit, Kündigungsfrist), Kosten, Änderungen über die Zeit, Chronik (Rechnungen, Zahlungen) |
+| `account` | Bankkonto oder Depot | Stammdaten (Bank, Art, Zweck, Inhaber, Kennung gekürzt), bei Depots: Wertpapiere (Links) |
+| `security` | Wertpapier, identifiziert über ISIN (ersatzweise WKN, sonst Name) | Stammdaten (Name, ISIN/WKN, Art), Depots (Links), Chronik (Käufe, Verkäufe, Ausschüttungen, Vorabpauschalen, Kapitalmaßnahmen, datierte Bestände), Analysen und Einschätzungen |
 | `place` | Ort mit Bezug zum Haushalt (Wohnadresse, Ferienwohnung, Grundstück) | Stammdaten (Adresse, Bezug), Verknüpfungen |
 | `topic` | übergreifendes Thema mit mehreren Quellen (z. B. „Steuer 2025“, „Hausbau“) | Kurzfassung, Wissensstand, Zusammenhänge, Quellenlage, Widersprüche und Unsicherheiten, Entwicklung, Verwandte Seiten |
 
 Index-Seiten (je Typ eine Übersicht plus Startseite) legt der Dienst selbst an.
+
+Ergänzende Regeln je Typ:
+
+- **Personen:** Jedes Haushaltsmitglied bekommt eine Seite, sobald es in einer Quelle als Partei vorkommt (Kunde,
+  Empfänger, Absender, Reisender, Vertragsunterzeichner). Eine Person, die unter mehreren Namen vorkommt (z. B.
+  Geburts- und Ehename), hat genau eine Seite; die weiteren Namen stehen als Aliase, der Namenswechsel als Aussage
+  mit Datum. Die Chronik einer Person enthält nur Ereignisse, die ihre Rolle im Haushalt betreffen (Namensänderung,
+  Umzug, Vertragsabschlüsse mit Link auf den Vertrag) — keine Einzelkäufe, Hotelaufenthalte oder Abo-Kündigungen;
+  diese gehören auf die Seite der Organisation bzw. des Vertrags.
+- **Verträge:** Einmalige Käufe, Tickets, Hotelbuchungen, Mietwagen und einzelne Rechnungen ohne laufendes
+  Vertragsverhältnis sind keine Verträge. Sie erscheinen, wenn überhaupt, in der Chronik der Organisation.
+  Wiederkehrende Rechnungen eines Vertrags stehen in dessen Chronik (Datum, Zeitraum, Betrag), nicht in den
+  Stammdaten.
+- **Konten und Depots:** Eine Seite je Konto bzw. Depot. Depotauszüge und Kostenaufstellungen ergänzen die
+  Depotseite (datierter Bestand, verlinkte Wertpapiere). Jedes Wertpapier, das laut Quelle im Depot liegt, wird von
+  der Depotseite verlinkt, und die Wertpapierseite verlinkt das Depot.
+- **Orte:** Die Wohnadresse des Haushalts bekommt eine Seite, sobald sie in einer Quelle als Wohn-, Liefer- oder
+  Verbrauchsadresse vorkommt. Varianten derselben Adresse (z. B. Hausnummer mit und ohne Zusatz) stehen auf einer
+  Seite; gehört ein Zusatz erkennbar zu einer eigenen Einheit, wird das als Aussage festgehalten.
+
+## 2a. Kennungen
+
+Kennungen identifizieren eine Entität eindeutig, auch wenn sich ihr Name ändert: ISIN und WKN (Wertpapier), IBAN,
+Konto- und Depotnummer (Konto/Depot), Kunden- und Vertragsnummer (Vertrag). Gleiche Kennung bedeutet gleiche Seite —
+auch bei Umbenennung (z. B. Fondsname wechselt von Lyxor zu Amundi) oder anderer Schreibweise (IBAN mit oder ohne
+Leerzeichen). Eine neue Seite für eine Kennung, die schon eine Seite hat, ist ein Fehler. Der frühere Name wird zum
+Alias, die Umbenennung zur datierten Aussage.
 
 ## 3. Neue Seiten oder bestehende erweitern
 
@@ -63,9 +90,16 @@ stehen und wird als Veraltet markiert, mit Verweis auf die neuere. Erkennbar ble
 sich etwas geändert hat und was aktuell gilt. Eine ältere Quelle ist nicht automatisch der aktuelle Stand. Daten
 immer mit angeben.
 
+**Veraltet gilt nur für Zustände**, die von einem neueren Wert abgelöst werden: Konditionen, Preise, Laufzeiten,
+Adressen, Ansprechpartner, Bestände und Salden (ein Bestand per 31.03.2024 wird durch den Bestand per 30.06.2026
+abgelöst). **Ereignisse veralten nie:** eine Rechnung, Zahlung, ein Kauf, Verkauf, eine Ausschüttung oder eine Mail
+bleibt ein Fakt mit Datum in der Chronik, auch wenn später eine weitere Rechnung kommt.
+
 ## 8. Konfliktprioritäten
 
-Die Quelle geht vor Modellwissen: Modellwissen ersetzt nie eine Quelle und wird nicht als Beleg verwendet. Bei
+Die Quelle geht vor Modellwissen: Modellwissen ersetzt nie eine Quelle und wird nicht als Beleg verwendet. Das gilt
+auch für Aliase, die Art eines Wertpapiers (Aktien-, Anleihen-, Geldmarkt-ETF …) und Beschreibungen von Firmen:
+Nur was in der Quelle steht, wird übernommen; Ergänzungen aus eigenem Wissen unterbleiben. Bei
 Konflikt zwischen Quellen gilt die neuere für „aktuell“, die ältere bleibt als Veraltet sichtbar. Hand-korrigierte
 Quellen gelten so, wie sie dastehen.
 
@@ -73,13 +107,24 @@ Quellen gelten so, wie sie dastehen.
 
 Alle Seiteninhalte stehen in der vom Dienst genannten Wiki-Sprache (Standard Deutsch), auch wenn die Quelle
 Englisch, Chinesisch oder anders geschrieben ist. Eigennamen, Vertragsbezeichnungen und Wertpapiernamen bleiben im
-Original. Seitentitel in lateinischer Schrift: offizieller lateinischer Name, sonst Pinyin bzw. übliche Umschrift.
-Der Name in Originalschrift und weitere Schreibweisen stehen als Aliase. Zitate in Originalschrift sind erlaubt,
+Original. Seitentitel stehen **immer** in lateinischer Schrift: offizieller lateinischer Name, sonst Pinyin bzw.
+übliche Umschrift (z. B. Titel „Xiao Xiao Bao Mama“, Alias „小小包麻麻“) — nie in chinesischer oder anderer
+nicht-lateinischer Schrift. Der Name in Originalschrift und weitere Schreibweisen stehen als Aliase. Zitate in Originalschrift sind erlaubt,
 mit Übersetzung daneben.
 
 ## 10. Schreibregeln
 
-- Kurze, einzelne, überprüfbare Aussagen; Zahlen und Daten genau wie in der Quelle.
+- Kurze, einzelne, überprüfbare Aussagen; Zahlen und Daten genau wie in der Quelle. Ein Vorgang ist eine Aussage
+  (ein Verkauf mit Datum, Stück, Kurs, Kosten und Endbetrag in einem Punkt, nicht auf vier verteilt).
+- Rollen genau benennen: **Vertragspartner** ist die Gegenseite des Haushalts (Firma, Vermieter); ein
+  Haushaltsmitglied ist **Kunde/Kundin**, **Inhaber/in** oder **Versicherungsnehmer/in**.
+- Fachbegriffe richtig verwenden: eine Vorabpauschale wird nicht ausgezahlt (sie ist ein steuerlicher Wert);
+  Ausschüttung, Thesaurierung, Vorabpauschale und Dividende nicht verwechseln.
+- **Persönliche Daten sparsam:** IBAN, Konto-, Depot- und Kartennummern nur gekürzt (letzte 4 Stellen, z. B.
+  „IBAN endet auf 9146“). Nicht ins Wiki gehören private E-Mail-Adressen und Telefonnummern von
+  Haushaltsmitgliedern, Mandatsreferenzen, Buchungskonten, Verrechnungsnummern, Order-, Bestätigungs- und
+  Referenznummern. Kunden- und Vertragsnummern sind erlaubt. Kontaktdaten von Organisationen (Adresse, Service-
+  Telefon) sind erlaubt.
 - Bestehendes Wissen erhalten, auch wenn die neue Quelle es nicht erwähnt.
 - Nichts berechnen (keine Depotstände, Summen) und nichts aus dem Internet holen. Nennt eine Quelle einen Bestand
   oder Saldo, wird er mit Datum übernommen.
