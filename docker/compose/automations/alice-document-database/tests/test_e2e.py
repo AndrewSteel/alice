@@ -496,3 +496,28 @@ async def test_classify_pending_again_keeps_db(env):  # EC-10
     await env.run()
     assert (await env.stage(sid))["state"] == "pending"
     assert await env.fetchval("SELECT count(*) FROM alice.doc_invoices WHERE document_id = $1", sid) == 1
+
+
+async def test_new_proj118_fields_queryable(env):  # AK-36–39
+    doc = await env.add("Document", {"document_period": "1989", "document_date": None, "sender": "Ctrip",
+                                     "sender_original": "携程旅行网机票预订部", "recipient": None})
+    inv = await env.add("Invoice", {**INVOICE, "line_items_mismatch": True, "line_items_difference": 1.0})
+    old_inv = await env.add("Invoice", INVOICE)
+    con = await env.add("Contract", {**CONTRACT, "contract_partner_original": "契約"})
+    bank = await env.add("BankStatement", statement([{**tx(1, -5.0), "booking_type": "Überweisung"}, tx(2, 7.0)]))
+    sec = await env.add("SecuritySettlement", {**SECURITY, "price": 101.1732, "quantity": 126.47256})
+    await env.run()
+    assert await env.fetchrow("SELECT document_period, document_date, sender, sender_original, recipient_original "
+                              "FROM alice.doc_documents WHERE id = $1", doc) == ("1989", None, "Ctrip",
+                                                                                   "携程旅行网机票预订部", None)
+    assert await env.fetchrow("SELECT line_items_mismatch, line_items_difference FROM alice.doc_invoices "
+                              "WHERE document_id = $1", inv) == (True, Decimal("1.0"))
+    assert await env.fetchrow("SELECT line_items_mismatch, line_items_difference FROM alice.doc_invoices "
+                              "WHERE document_id = $1", old_inv) == (False, None)
+    assert await env.fetchval("SELECT contract_partner_original FROM alice.doc_contracts "
+                              "WHERE document_id = $1", con) == "契約"
+    assert [r["booking_type"] for r in await bookings(env, bank)] == ["Überweisung", None]
+    assert await env.fetchval("SELECT count(*) FROM alice.doc_bank_transactions "
+                              "WHERE booking_type = 'Überweisung'") == 1
+    assert await env.fetchrow("SELECT price, quantity FROM alice.doc_security_settlements WHERE document_id = $1",
+                              sec) == (Decimal("101.1732"), Decimal("126.47256"))

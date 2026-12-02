@@ -44,7 +44,8 @@ UPDATE alice.doc_bank_transactions bt
  WHERE bt.id = marks.id AND bt.duplicate_of IS DISTINCT FROM marks.original
 """
 
-_DOC_COLS = ("id", "type", "title", "summary", "tags", "document_date", "sender", "recipient", "language",
+_DOC_COLS = ("id", "type", "title", "summary", "tags", "document_date", "document_period", "sender", "sender_original", "recipient",
+             "recipient_original", "language",
              "classification_confidence", "classification_uncertain", "summary_language_uncertain",
              "modified", "captured", "markdown_path", "locations")
 _LINE_COLS = ("position", *LINE_ITEM)
