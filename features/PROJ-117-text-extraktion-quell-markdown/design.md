@@ -168,3 +168,10 @@ Deploy-Schritte für den Menschen:
 - **Binärschutz für alle Formate** (`looks_binary` in `app/text.py`): überwiegend nicht druckbare Zeichen oder Binärsignaturen (`IHDR`, `JFIF`, `Exif` …) → Abschnitt wird wie „kein Text“ behandelt (`extraction.empty: true`, PROJ-118 überspringt das LLM).
 - Textdokument ohne Text, aber mit Bildern → OCR der eingebetteten Bilder (`extraction.method: ocr`, `ocr_pages` = Bildnummern). Hat das Dokument Text, erscheint nur der Text (keine OCR).
 - **Bestand:** `alice-source-registry` prüft beim Start (`reextract_binary_sources`) die Quell-Markdowns extrahierter Dokumente; bei Binärinhalt (und `content` nicht in `manual`) werden `extract` und alle späteren Stufen auf `pending` gesetzt. Danach laufen sie neu (PROJ-115-Mechanik). Ohne Treffer passiert nichts.
+
+### Deployment Fehlerbehebung #34 (2026-12-02)
+
+- Compose-Sync (rsync-Code 23 nur wegen eines Zeitstempels auf `mqtt/config`, ohne Bezug), Rebuild und Health von `alice-text-extraction` und `alice-source-registry`: ok.
+- Registry-Start 13:00:28: „PROJ-117: 29 source(s) with binary content set back to extract“ (die 28 aus dem Issue plus eine weitere). Alle 29 wurden danach neu extrahiert (`extract` done); die Folgestufen laufen nach PROJ-115 neu, zum Prüfzeitpunkt waren 20 davon noch in `classify` offen.
+- Live-Prüfung der Quell-Markdowns unter `documents/`: kein Zeichen unter 0x20, `language: bn` kommt nicht mehr vor, Inhalt ist echter Text (Stichproben `54iy5q0hxskl` Tabelle, `6zu7yrzff9di` Brief). Einziger Treffer auf `JFIF` ist Fließtext („Bilddatei (JFIF)“), keine Binärdaten.
+- Offen: Titel und Zusammenfassungen der betroffenen Quellen (z. B. „Unlesbares PNG-Bild“) bleiben bis zum Ende der Neuklassifizierung alt. Die OCR rein bildhafter Office-Dokumente wurde nicht an echten Dateien geprüft.
