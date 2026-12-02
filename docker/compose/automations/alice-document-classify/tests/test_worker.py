@@ -46,6 +46,14 @@ async def test_batch_flag(settings, registry, classifier):
     assert registry.written["srcaaaaaaaaa"]["batch"] is True
 
 
+async def test_rebuild_work_is_batched(settings, registry, classifier):  # AK-63: Sammel-Commits
+    registry.add("srcaaaaaaaaa", rebuild=True)
+    registry.add("srcbbbbbbbbb")
+    await drain(make(settings, registry, classifier))
+    assert registry.written["srcaaaaaaaaa"]["batch"] is True
+    assert registry.written["srcbbbbbbbbb"]["batch"] is False
+
+
 async def test_gateway_down_releases_and_continues(settings, registry, classifier, gateway, caplog):  # AK-42
     registry.add("srcaaaaaaaaa")
     gateway.down = True

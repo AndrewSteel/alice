@@ -155,3 +155,21 @@ Gefunden im Live-Test von PROJ-125: Bei Anhängen ist `modified` der Zeitpunkt d
 - Tests: 103 bestanden (5 neu in `test_mail_context.py`). Register 121 bestanden.
 - Deploy: `alice-source-registry` und `alice-document-classify` neu bauen (Register zuerst). Beim Start schreibt der Klassifizierer die korrigierten Titel; die Korrekturen laufen als Sammel-Commits des Registers (höchstens 500 Dateien bzw. 5 Minuten je Commit) mit Umbenennung der Markdown.
 - **Deployt 2026-11-30, Ergebnis:** Die Korrektur beim Start lief 16:43–17:48 (einmal nach einem Neustart des Registers verschoben, dann selbstständig fortgesetzt) und meldete `Title date of 1805 mail attachment(s) set to the mail date`. Von 2.084 klassifizierten Dokument-Anhängen tragen 47 weiterhin einen Präfix aus November 2026: Stichprobenweise geprüft, das ist jeweils das echte Mail-Datum (aktuelle Mails). 4 Titel ohne Präfix sind leere Dokumente (`extraction.empty`), unverändert wie vorgesehen. Stichprobe: Präfix = Mail-Datum in Ortszeit; bei mehreren Mails das älteste; Markdown umbenannt.
+
+## Nachschärfung nach Live-Test PROJ-129 (Architektur, 2026-12-02, Issue #36)
+
+Betroffen ist nur `alice-document-classify` plus eine SQL-Migration; das Register (PROJ-115) bleibt unverändert.
+
+**A) Bausteine**
+- `prompts.py`: Typregel `Contract` vs. `Document` (AK-55); Regeln für Datumsfelder/`document_period` (AK-56/57), Zahlen ohne Rundung (AK-58), lateinische Namen mit `…_original` (AK-59), Buchungen nur mit Betrag und `booking_type` (AK-60), Rechnungspositionen (AK-62).
+- `normalize.py`: neue Felder `document_period`, `sender_original`, `recipient_original`, `contract_partner_original`, `booking_type`; Zahlen ohne Rundung (`parse_amount` rundet nicht mehr); strenge Datumsprüfung (nur vollständiges Datum, Jahr/Monat → `document_period`); Namensregel (nicht-lateinischer `sender` → `sender_original`, `sender` bleibt `null`); Buchungen ohne Betrag fallen weg; Positionsprüfung `line_items_mismatch`/`line_items_difference` analog zur Saldenprüfung (AK-61).
+- `classifier.py`: wendet Positionsprüfung an; Buchungen ohne Betrag werden schon beim Lesen verworfen.
+- `worker.py`: Sammel-Commits für Rebuild-Arbeit (`batch` = Konfiguration oder `item.rebuild`).
+- `sql/migrations/2026-12-02_PROJ-118_reclassify.sql`: einmalige Neuklassifizierung (AK-63).
+
+**B) Neuklassifizierung (AK-63)**: Migration setzt `classify` aller Dokumente mit Zustand `done` auf `pending` und markiert sie mit `rebuild_run = 0` (Platzhalter ohne Lauf). Das Register vergibt Arbeit mit `rebuild_run` ohnehin nach normaler Arbeit (neue Dokumente haben Vorrang), meldet `rebuild: true` (der Klassifizierer schreibt dann in Sammel-Commits) und setzt `database`/`rag`/`wiki` über die bestehenden Regeln zurück. `manual` schützt der Register-Schreibweg. Einmaligkeit: Marker-Tabelle `alice.schema_markers` (Name) – ein zweites Ausführen setzt nichts zurück. Fortsetzbar: erledigte Quellen verlieren die Markierung und sind wieder `done`.
+**Annahme/Abweichung**: Statt „beim ersten Start des Dienstes“ wird die Migration vom Menschen beim Deploy angewendet; der Dienst braucht dadurch keine eigene Datenbank.
+
+**C) Tests**: Unit-Tests je AK in `test_normalize.py`/`test_classifier.py`; Migration gegen Wegwerf-Postgres in `test_e2e.py`. AK-64 ist Live-Test nach Deploy.
+
+**D) Deploy-Schritte**: `alice-document-classify` neu bauen; danach Migration anwenden (Reihenfolge: Dienst zuerst, damit neue Regeln gelten, bevor Bestand neu klassifiziert wird). Folge-Issue PROJ-119 übernimmt die neuen Felder in die Tabellen.

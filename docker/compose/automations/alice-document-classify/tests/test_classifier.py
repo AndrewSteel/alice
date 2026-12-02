@@ -199,7 +199,8 @@ async def test_empty_document_no_llm(classifier, gateway):  # AK-32
     out = await classifier.run(frontmatter(extraction={"method": "ocr", "ocr_pages": [1], "empty": True}), "Kein Text")
     assert gateway.requests == []
     assert out["type"] == "Document" and out["summary"] == "" and "title" not in out
-    assert out["fields"] == {"document_date": None, "sender": None, "recipient": None, "tags": None}
+    assert out["fields"] == {"document_date": None, "document_period": None, "sender": None,
+                             "sender_original": None, "recipient": None, "recipient_original": None, "tags": None}
 
 
 async def test_manual_type(classifier, gateway):  # AK-33
@@ -285,3 +286,57 @@ async def test_thinking_can_be_enabled(settings, gateway):
                     client=gateway.client(), think=True)
     await Classifier(settings, llm).run(frontmatter(), "Text")
     assert gateway.requests and all(c["template_kwargs"] is None for c in gateway.requests)
+
+
+# ---------------------------------------------------------------- PROJ-118 Nachschärfung (#36)
+async def test_agb_is_document_and_prompt_has_the_rule(classifier, gateway):  # AK-55
+    gateway.push("classify", {"type": "Document", "confidence": 0.9})
+    out = await classifier.run(frontmatter(), "Allgemeine Geschäftsbedingungen Endgeräte-Servicepaket …")
+    assert out["type"] == "Document"
+    system = gateway.calls("classify")[0]["system"]
+    for part in ("Contract nur für konkrete Vereinbarungen mit dem Haushalt", "AGB", "Preislisten",
+                 "Leistungsbeschreibungen", "Produktinformationen", "Widerrufsbelehrungen", "Datenschutzhinweise"):
+        assert part in system
+
+
+async def test_dates_numbers_names_in_fields(classifier, gateway):  # AK-56–59
+    gateway.push("classify", {"type": "SecuritySettlement", "confidence": 0.9})
+    gateway.push("extract", {"title": "Wertpapierabrechnung", "summary": DE_SUMMARY, "fields": {
+        "document_date": "1989", "sender": "携程旅行网机票预订部", "sender_original": None,
+        "price": 101.1732, "quantity": 126.47256, "settlement_amount": 5545.72}})
+    f = (await classifier.run(frontmatter(), "Text"))["fields"]
+    assert f["document_date"] is None and f["document_period"] == "1989"
+    assert f["sender"] is None and f["sender_original"] == "携程旅行网机票预订部"
+    assert (f["price"], f["quantity"], f["settlement_amount"]) == (101.1732, 126.47256, 5545.72)
+    system = gateway.calls("extract")[0]["system"]
+    assert "Latin script" in system and "brand name" in system and "document_period" in system
+    assert "never rounded" in system and "never invent a day" in system
+
+
+async def test_bank_statement_bookings_with_amount_only(classifier, gateway):  # AK-60
+    gateway.push("classify", {"type": "BankStatement", "confidence": 0.9})
+    gateway.push("transactions", {"transactions": [
+        {"booking_date": "2026-10-01", "booking_type": "Überweisung", "purpose": "Miete", "amount": -500},
+        {"booking_date": None, "booking_type": None, "purpose": "Umbau", "amount": None}]})
+    out = await classifier.run(frontmatter(), "Kontoauszug")
+    txs = out["fields"]["transactions"]
+    assert len(txs) == 1 and txs[0]["booking_type"] == "Überweisung"
+    system = gateway.calls("transactions")[0]["system"]
+    assert "booking_type" in system and "Verwendungszweck" in system and "without an amount" in system
+
+
+async def test_invoice_line_items_check_and_prompt(classifier, gateway):  # AK-61, AK-62
+    gateway.push("classify", {"type": "Invoice", "confidence": 0.9})
+    gateway.push("extract", {"title": "Rechnung", "summary": DE_SUMMARY, "fields": {
+        "amount_net": 15, "amount_gross": 17.85,
+        "line_items": [{"description": "A", "quantity": None, "amount": 10}, {"description": "B", "amount": 4}]}})
+    f = (await classifier.run(frontmatter(), "Rechnung"))["fields"]
+    assert f["line_items_mismatch"] is True and f["line_items_difference"] == 1.0
+    system = gateway.calls("extract")[0]["system"]
+    assert "only if the document states it explicitly" in system and "Item numbers" in system
+    assert "Subtotals and total lines are no line items" in system and "never estimate a quantity" in system
+    gateway.push("classify", {"type": "Invoice", "confidence": 0.9})
+    gateway.push("extract", {"title": "Rechnung", "summary": DE_SUMMARY, "fields": {
+        "amount_net": 15, "line_items": [{"description": "A", "amount": 10}, {"description": "B", "amount": 5}]}})
+    f = (await classifier.run(frontmatter(), "Rechnung"))["fields"]
+    assert "line_items_mismatch" not in f and "line_items_difference" not in f

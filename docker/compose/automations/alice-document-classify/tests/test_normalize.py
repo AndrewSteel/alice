@@ -46,12 +46,14 @@ def test_currency_tags_enum():
 def test_normalize_fields_exact_set():  # AK-12, AK-13, AK-14
     f = n.normalize_fields("Contract", {"contract_type": "Strom", "invoice_number": "R-1", "start_date": "31.13.2026",
                                         "monthly_cost": "ca. zwanzig", "annual_cost": "240,00"})
-    assert list(f) == ["document_date", "sender", "recipient", "tags", "contract_type", "contract_partner",
-                       "sign_date", "start_date", "end_date", "notice_period", "monthly_cost", "annual_cost",
+    assert list(f) == ["document_date", "document_period", "sender", "sender_original", "recipient",
+                       "recipient_original", "tags", "contract_type", "contract_partner",
+                       "contract_partner_original", "sign_date", "start_date", "end_date", "notice_period", "monthly_cost", "annual_cost",
                        "currency"]
     assert f["contract_type"] == "Strom" and f["start_date"] is None and f["monthly_cost"] is None
     assert f["annual_cost"] == 240.0
-    assert list(n.normalize_fields("Document", "kaputt")) == ["document_date", "sender", "recipient", "tags"]
+    assert list(n.normalize_fields("Document", "kaputt")) == [
+        "document_date", "document_period", "sender", "sender_original", "recipient", "recipient_original", "tags"]
 
 
 def test_line_items():
@@ -60,8 +62,75 @@ def test_line_items():
     assert f["line_items"] == [{"description": "Strom", "quantity": 2.0, "amount": 10.5}]
 
 
+def test_amounts_not_rounded():  # AK-58
+    f = n.normalize_fields("SecuritySettlement", {"price": "101,1732", "quantity": 126.47256,
+                                                  "settlement_amount": 5545.72})
+    assert (f["price"], f["quantity"], f["settlement_amount"]) == (101.1732, 126.47256, 5545.72)
+
+
+@pytest.mark.parametrize("raw,date,period", [
+    ("1989", None, "1989"), ("2015-03", None, "2015-03"), ("03/2015", None, "2015-03"),
+    ("2015-03-07", "2015-03-07", None), ("kaputt", None, None), ("2015-13", None, None)])
+def test_document_period(raw, date, period):  # AK-56
+    f = n.normalize_fields("Document", {"document_date": raw})
+    assert (f["document_date"], f["document_period"]) == (date, period)
+    f = n.normalize_fields("Document", {"document_date": None, "document_period": raw})
+    assert f["document_date"] is None and f["document_period"] == (period if raw != "2015-03-07" else None)
+
+
+def test_document_period_not_with_full_date():  # AK-56
+    f = n.normalize_fields("Document", {"document_date": "2015-03-07", "document_period": "2015"})
+    assert f["document_period"] is None
+
+
+def test_no_invented_day():  # AK-57
+    f = n.normalize_fields("Invoice", {"invoice_date": "2015", "due_date": "2015-01-01", "due_date_precision": "year",
+                                       "document_date": "1989-01-01", "document_date_precision": "year"})
+    assert f["invoice_date"] is None and f["due_date"] is None
+    assert f["document_date"] is None and f["document_period"] == "1989"
+    f = n.normalize_fields("Invoice", {"invoice_date": "2015-01-01"})  # an explicit 1 January stays
+    assert f["invoice_date"] == "2015-01-01"
+
+
+def test_latin_names():  # AK-59
+    f = n.normalize_fields("Document", {"sender": "Ctrip", "sender_original": "携程旅行网机票预订部",
+                                        "recipient": "Max Müller", "recipient_original": "Max Müller"})
+    assert (f["sender"], f["sender_original"]) == ("Ctrip", "携程旅行网机票预订部")
+    assert (f["recipient"], f["recipient_original"]) == ("Max Müller", None)
+    f = n.normalize_fields("Document", {"sender": "携程旅行网"})
+    assert (f["sender"], f["sender_original"]) == (None, "携程旅行网")
+    f = n.normalize_fields("Contract", {"contract_partner": "Яндекс"})
+    assert (f["contract_partner"], f["contract_partner_original"]) == (None, "Яндекс")
+
+
 def tx(d, amount, purpose="Miete"):
     return {"booking_date": d, "value_date": d, "counterparty": "X", "purpose": purpose, "amount": amount}
+
+
+def test_transactions_need_amount():  # AK-60
+    raw = [{"booking_date": "2026-10-01", "booking_type": "Lastschrift", "purpose": "Miete", "amount": "-10,5"},
+           {"purpose": "Umbau"}, {"booking_date": "2026-10-02", "purpose": "x", "amount": "n/a"},
+           {"booking_type": "Gutschrift", "amount": 0}]
+    out = n.transactions(raw)
+    assert [t["purpose"] for t in out] == ["Miete", None] and out[0]["booking_type"] == "Lastschrift"
+    assert out[1]["amount"] == 0.0 and out[1]["booking_type"] == "Gutschrift"
+    f = n.normalize_fields("BankStatement", {"transactions": raw})
+    assert len(f["transactions"]) == 2
+
+
+def item(amount, quantity=None):
+    return {"description": "x", "quantity": quantity, "amount": amount}
+
+
+def test_line_items_check():  # AK-61, EC-19
+    assert n.line_items_check({"line_items": [item(10.0), item(5.0)], "amount_net": 15.0}) == {}
+    assert n.line_items_check({"line_items": [item(10.0), item(7.85)], "amount_gross": 17.85, "amount_net": 15.0}) == {}
+    assert n.line_items_check({"line_items": [item(10.0), item(4.0)], "amount_net": 15.0, "amount_gross": 17.85}) == {
+        "line_items_mismatch": True, "line_items_difference": 1.0}
+    assert n.line_items_check({"line_items": [item(10.0), item(-2.0)], "amount_net": 8.0}) == {}  # discount
+    assert n.line_items_check({"line_items": [item(10.0)], "amount_net": None, "amount_gross": None}) == {}
+    assert n.line_items_check({"line_items": None, "amount_net": 1.0}) == {}
+    assert n.line_items_check({"line_items": [item(None)], "amount_net": 1.0}) == {}
 
 
 def test_merge_transactions():  # AK-27

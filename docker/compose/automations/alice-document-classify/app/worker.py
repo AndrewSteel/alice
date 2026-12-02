@@ -179,6 +179,7 @@ class Worker:
     async def process(self, item: dict, entry: dict | None = None) -> str:
         sid, token = item["source_id"], item["token"]
         entry = entry if entry is not None else {}
+        entry["rebuild"] = bool(item.get("rebuild"))  # rebuild work is committed in batches
         hb = asyncio.create_task(self._heartbeat(sid, token))
         try:
             return await self._process(sid, token, entry)
@@ -223,7 +224,7 @@ class Worker:
 
         entry["progress"] = "schreiben"
         try:
-            res = await self.registry.write(sid, fields=fields, token=token, batch=self.s.batch)
+            res = await self.registry.write(sid, fields=fields, token=token, batch=self.s.batch or bool(entry.get("rebuild")))
         except (RegistryUnavailable, RegistryConflict) as exc:
             logger.warning("Writing the markdown of %s not possible now: %s", sid, exc)
             return await self._release(sid, token)

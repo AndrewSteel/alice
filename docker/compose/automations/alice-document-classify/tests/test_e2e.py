@@ -336,7 +336,8 @@ async def test_empty_document(env, gateway):  # AK-32
     fm = (await doc(env, sid))["frontmatter"]
     assert gateway.requests == []
     assert fm["type"] == "Document" and fm["summary"] == "" and fm["title"] == title_before == "leer.pdf"
-    assert fm["fields"] == {"document_date": None, "sender": None, "recipient": None, "tags": None}
+    assert fm["fields"] == {"document_date": None, "document_period": None, "sender": None,
+                            "sender_original": None, "recipient": None, "recipient_original": None, "tags": None}
     assert (await stage(env, sid))["state"] == "done"
 
 
@@ -355,3 +356,38 @@ async def test_deleted_during_classification(env, gateway):  # EC-15
     assert (env.repo / (await env.reg.get_source(sid))["path"]).read_text() == before
     st = await stage(env, sid)
     assert st["state"] == "pending" and st["attempts"] == 0
+
+
+# ---------------------------------------------------------------- PROJ-118 Nachschärfung (#36)
+RECLASSIFY_SQL = (pathlib.Path(__file__).resolve().parents[5] / "sql" / "migrations"
+                  / "2026-12-02_PROJ-118_reclassify.sql").read_text()
+
+
+async def test_one_time_reclassification(env, gateway):  # AK-63
+    await env.pool.execute("DROP TABLE IF EXISTS alice.schema_markers")
+    old = await env.register("alt.pdf")
+    await env.extract(old)
+    gateway.push("classify", {"type": "Contract", "confidence": 0.9})
+    gateway.push("extract", CONTRACT)
+    await run(env)
+    assert (await stage(env, old))["state"] == "done"
+    assert (await doc(env, old))["frontmatter"]["type"] == "Contract"
+
+    await env.pool.execute(RECLASSIFY_SQL)
+    assert (await stage(env, old))["state"] == "pending"
+    new = await env.register("neu.pdf")
+    await env.extract(new)
+    claimed = (await env.reg.claim("classify", 1, ["document"], ["extract"]))["items"]
+    assert [c["source_id"] for c in claimed] == [new] and claimed[0]["rebuild"] is False  # new documents first
+    await env.reg.release(new, "classify", claimed[0]["token"])
+
+    gateway.push("classify", {"type": "Document", "confidence": 0.9}, {"type": "Document", "confidence": 0.9})
+    gateway.push("extract", {"title": "AGB Stadtwerke", "summary": DE_SUMMARY, "fields": {}},
+                 {"title": "AGB Stadtwerke neu", "summary": DE_SUMMARY, "fields": {}})
+    await run(env)
+    assert (await stage(env, old))["state"] == "done" and (await stage(env, new))["state"] == "done"
+    assert (await doc(env, old))["frontmatter"]["type"] == "Document"
+
+    await env.pool.execute(RECLASSIFY_SQL)  # second run: nothing is reset again
+    assert (await stage(env, old))["state"] == "done" and (await stage(env, new))["state"] == "done"
+    await env.pool.execute("DROP TABLE alice.schema_markers")
