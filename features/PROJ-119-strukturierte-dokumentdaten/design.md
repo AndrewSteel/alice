@@ -168,3 +168,9 @@ Deploy-Schritte für den Menschen:
 - **Dienst:** `convert.py`/`store.py` lesen die Felder 1:1 aus dem Frontmatter (`fields.*`, je Buchung `booking_type`); Kurse/Stückzahlen bleiben exakte Dezimalzahlen.
 - **Annahmen:** fehlendes `line_items_mismatch` → `false`, fehlende Differenz → `NULL`; `document_period` als Text.
 - **Deploy:** Migration anwenden, dann `make rebuild s=automations/alice-document-database`. Die Neuklassifizierung aus PROJ-118 setzt `database` zurück.
+
+## Deployment neue Felder #37 (2026-12-02)
+
+- Migration `2026-12-02_PROJ-119_new_fields.sql` (Mensch): alle 7 Spalten vorhanden. Compose-Sync, Rebuild und Health von `alice-document-database`: ok. Zusammen mit PROJ-118 #36 deployt.
+- Die Neuklassifizierung aus PROJ-118 (AK-63) befüllt die neuen Felder ohne eigenen Neuaufbau: Nach den ersten 20 Dokumenten stehen `document_period` in `doc_documents`, `booking_type` in `doc_bank_transactions` sowie Stückzahl und Kurs ungerundet in `doc_security_settlements`.
+- **Offen:** AK-40 vollständig, sobald die Neuklassifizierung abgeschlossen ist.

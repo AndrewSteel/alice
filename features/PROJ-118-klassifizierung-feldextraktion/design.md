@@ -173,3 +173,11 @@ Betroffen ist nur `alice-document-classify` plus eine SQL-Migration; das Registe
 **C) Tests**: Unit-Tests je AK in `test_normalize.py`/`test_classifier.py`; Migration gegen Wegwerf-Postgres in `test_e2e.py`. AK-64 ist Live-Test nach Deploy.
 
 **D) Deploy-Schritte**: `alice-document-classify` neu bauen; danach Migration anwenden (Reihenfolge: Dienst zuerst, damit neue Regeln gelten, bevor Bestand neu klassifiziert wird). Folge-Issue PROJ-119 übernimmt die neuen Felder in die Tabellen.
+
+## Deployment Nachschärfung #36 (2026-12-02)
+
+- Zusammen mit PROJ-119 #37 deployt: zuerst die Migration `2026-12-02_PROJ-119_new_fields.sql` (Mensch), dann Compose-Sync, Rebuild und Health von `alice-document-database` und `alice-document-classify`: ok.
+- Danach die Migration `2026-12-02_PROJ-118_reclassify.sql` (Mensch). Marker gesetzt um 19:00:41 UTC, 2799 Dokumente auf `classify` = `pending` mit `rebuild_run = 0`; ein Dokument lief gerade und wird ohnehin mit den neuen Regeln klassifiziert. Es entstehen Sammel-Commits `rebuild: classify n sources` (AK-63).
+- Durchsatz in der ersten halben Stunde: etwa 70 Dokumente pro Stunde (parallel läuft der Bild-Backlog). Damit dauert die Neuklassifizierung schätzungsweise 40 Stunden.
+- Erste 20 neu klassifizierte Dokumente: `document_period` statt eines erfundenen Datums (z. B. „2021“, „2018“), `booking_type` bei Kontoauszügen gesetzt (Dauerauftrag, Überweisung, Lastschrift, Gutschrift), Stückzahl und Kurs in voller Genauigkeit (126.47256 / 0.595296).
+- **Offen:** AK-64 (Live-Test nach Abschluss der Neuklassifizierung).
