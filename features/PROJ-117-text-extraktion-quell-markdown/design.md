@@ -177,3 +177,16 @@ Deploy-Schritte für den Menschen:
 - Offen: Titel und Zusammenfassungen der betroffenen Quellen (z. B. „Unlesbares PNG-Bild“) bleiben bis zum Ende der Neuklassifizierung alt. Die OCR rein bildhafter Office-Dokumente wurde nicht an echten Dateien geprüft.
 - Nachprüfung der 29 Quellen (13:06–13:10 UTC): Sprache bei allen plausibel (27 × `de`, 2 × `en`: englische Mustervorlage einer Visitenkarte, Preisliste mit lateinischen Pflanzennamen), kein `bn` mehr. OCR eingebetteter Bilder funktioniert live (`go83fsbuwyhy` Zuschnittplan, `tpral8zbw6y6` Visitenkarte, `method: ocr`). 28 von 29 neu klassifiziert mit sinnvollen Titeln (z. B. „Unlesbares PNG-Bild“ → „Chorrepertoire … Oktober 2024“, „Unlesbares PNG-Dokument“ → „Kalender 2022 …“); `go83fsbuwyhy` („Unlesbares Dokument“) stand noch in der Warteschlange.
 - **Fehlalarm des Binärschutzes:** Die 29. Quelle `9acspjld9p6v` ist eine PDF mit Notenschrift. `looks_binary` zählt Zeichen aus dem Unicode-Privatbereich (`Co`) als nicht druckbar (> 30 %), deshalb jetzt `empty: true`, obwohl vorher echter Text (Titel, Stimmen) zwischen den Notenzeichen stand. Folge-Issue #41.
+
+### Fehlerbehebung #41 (Privatbereich-Zeichen, Noten-PDF)
+
+- Zeichen des Unicode-Privatbereichs (`Co`: Notenschrift, Wingdings-Aufzählungszeichen) zählen in `looks_binary` nicht mehr mit (weder als nicht druckbar noch in der Gesamtzahl); in `alice-text-extraction/app/text.py` und der gespiegelten `alice-source-registry/app/text_check.py`.
+- Sie werden aus dem Inhaltsteil entfernt: `strip_control` (damit `tidy`, Tabellenzellen, Office, Text) und zusätzlich im Extraktor je Abschnitt vor der Binärprüfung. Der übrige Text bleibt; Signaturen wie `JFIF` zählen weiterhin nur zusammen mit nicht druckbaren Zeichen.
+- Bestand: kein Automatismus; `9acspjld9p6v` per Neuaufbau ab `extract` neu extrahieren (AK-44, Live-Test durch den Menschen).
+
+### Deployment Fehlerbehebung #41 (2026-12-02)
+
+- Compose-Sync (rsync-Code 23 wieder nur wegen `mqtt/config`), Rebuild und Health von `alice-text-extraction` und `alice-source-registry`: ok, keine Fehler im Log. Beim Start der Registry keine Quelle mit Binärinhalt gefunden (kein „PROJ-117: …“-Eintrag).
+- AK-44 live: `9acspjld9p6v` über `POST /sources/9acspjld9p6v/stages/extract/retry` neu extrahiert (für eine einzelne Quelle statt Neuaufbau). Ergebnis: `empty: false`, `method: text`; Inhaltsteil mit Titel (chinesisch und deutsch), Komponist, Stimmen (Bariton, Klavier) und Liedtext in Pinyin; 0 Zeichen aus dem Privatbereich, 0 Steuerzeichen. Danach automatisch neu klassifiziert.
+- Bestand: keine Quell-Markdown unter `documents/` enthält Steuerzeichen (Binärdaten), keine `language: bn`. Die 28 Office-Quellen aus #34 bleiben sauber.
+- Beobachtung (kein Fehler dieses Fixes): Die Noten-PDF bekommt `language: vi`, weil der Liedtext als Pinyin mit Tonzeichen vorliegt.

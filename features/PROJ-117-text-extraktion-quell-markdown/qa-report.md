@@ -98,3 +98,8 @@ Geprüft auf drei Ebenen:
 - Neue Tests (`alice-text-extraction`): DOCX und ODT nur mit Bild (OCR mit/ohne Text), DOCX mit Text + Bild (nur Text, keine OCR), Binärinhalt als Dokument, LibreOffice-Ausgabe mit Bild vor HTML, `looks_binary`. Registry: Start-Prüfung ohne Treffer.
 - `scripts/test-services.sh alice-text-extraction` und `alice-source-registry`: bestanden.
 - Nicht live geprüft: die 28 betroffenen Bestandsquellen (Prüfung durch den Menschen nach dem Deploy; die Registry setzt sie beim Start zurück).
+
+## Nachtrag Fehlerbehebung #41 (Privatbereich-Zeichen)
+- Neue Tests: `test_private_use_is_not_binary_and_removed`, `test_extractor_keeps_words_of_music_page` (AK-43, EC-15, EC-16; Binärtests aus #34 unverändert grün), Registry `test_looks_binary_ignores_private_use`.
+- `scripts/test-services.sh alice-text-extraction alice-source-registry` (ohne DB): bestanden.
+- Nicht live geprüft: AK-44 (Mensch nach dem Deploy: Quelle `9acspjld9p6v` neu extrahieren).

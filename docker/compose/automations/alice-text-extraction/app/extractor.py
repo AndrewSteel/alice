@@ -7,7 +7,7 @@ from typing import Callable
 from .config import Settings
 from .errors import PermanentError, TransientError
 from .formats import office, pdf, plain
-from .text import Result, looks_binary
+from .text import Result, looks_binary, strip_private_use
 
 SUPPORTED = ("pdf", "txt", "md", "csv", *office.TEXT_EXTS, *office.SHEET_EXTS, *office.SLIDE_EXTS)
 
@@ -34,6 +34,7 @@ class Extractor:
     def extract(self, path: str, progress: Callable[[str], None] | None = None) -> Result:
         result = self._extract(path, progress)
         for section in result.sections:  # binary data is never written as text: same as "no text"
+            section.body = strip_private_use(section.body)
             if looks_binary(section.body):
                 section.body = ""
         return result

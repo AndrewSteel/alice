@@ -76,3 +76,8 @@ async def test_binary_sources_reset_at_startup(reg, make_registry, pool):  # PRO
     png = ("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x10\x00\x00\x00\x10\x08\x06").replace("\x00", "�")
     assert looks_binary(png) and not looks_binary("Ein ganz normaler deutscher Satz mit Text.")
     assert await reg.reextract_binary_sources() == 0  # clean register: nothing to do
+
+
+def test_looks_binary_ignores_private_use():  # AK-43
+    from app.text_check import looks_binary
+    assert not looks_binary("" * 80 + " Bariton Klavier Titel " + "" * 80)
