@@ -7,6 +7,7 @@ from email.policy import default
 import yaml
 
 from . import mails
+from app.workers import ClassifyWorker, parse_answer, InvalidAnswer
 from .conftest import NOV1, git
 
 
@@ -215,3 +216,77 @@ async def test_rebuild_from_archive_without_imap(env):  # AK-50
     async with env.pool.acquire() as con:  # the rebuild flag is cleared when the work is done
         assert await con.fetchval("SELECT count(*) FROM alice.source_stages WHERE source_id = $1 "
                                   "AND rebuild_run IS NOT NULL AND state <> 'done'", sid) == 0
+
+
+def test_notification_category_accepted():  # AK-59
+    for raw in ("notification", "Benachrichtigung", " NOTIFICATION "):
+        assert parse_answer(json.dumps({"category": raw, "summary": "x"}))["category"] == "notification"
+    for raw in ("important", "wichtig", "promotion", "social", "spam"):
+        assert parse_answer(json.dumps({"category": raw, "summary": "x"}))["category"]
+    try:
+        parse_answer(json.dumps({"category": "newsletter", "summary": "x"}))
+    except InvalidAnswer:
+        pass
+    else:
+        raise AssertionError("invalid category accepted")
+
+
+async def test_classify_prompt_and_notification(env):  # AK-59, AK-60
+    mb, src = await _import(env, mails.make("Ihr Paket", msgid="<ship@example.invalid>"))
+    env.gateway.answers.append({"category": "Benachrichtigung", "summary": "Ein Paket ist unterwegs."})
+    await env.classify_all()
+    fm, _ = env.doc(src["id"])
+    assert fm["category"] == "notification" and (await env.stages(src["id"]))["classify"] == "done"
+    system = env.gateway.requests[0]["body"]["messages"][0]["content"]
+    for name in ("important", "notification", "promotion", "social", "spam"):
+        assert f'"{name}"' in system
+    assert "Newsletter" in system and "Passwort" in system and "Menschen" in system
+
+
+async def test_recategorize_once(env):  # AK-61, AK-62, AK-63, EC-16
+    mb, a = await _import(env, mails.make("Alt A", msgid="<a@example.invalid>"))
+    env.imap.add("INBOX", mails.make("Alt B", msgid="<b@example.invalid>"), NOV1)
+    await env.sync(mb)
+    await env.extract_all()
+    await env.classify_all()
+    ids = [s["id"] for s in await env.sources()]
+    assert len(ids) == 2
+    manual = ids[0]
+    path = next(env.repo.rglob(f"{manual}-*.md"))
+    path.write_text(path.read_text().replace("category: promotion", "category: important"))
+    await env.reg.scan()
+    async with env.pool.acquire() as con:
+        await con.execute("CREATE TABLE IF NOT EXISTS alice.mail_import_state (name TEXT PRIMARY KEY, cursor TEXT, "
+                          "done_at TIMESTAMPTZ, started_at TIMESTAMPTZ NOT NULL DEFAULT NOW())")
+        await con.execute("TRUNCATE alice.mail_import_state")
+    worker = ClassifyWorker(env.settings, env.client, http=env.gateway.client(), pool=env.pool)
+    n_before = len(env.gateway.requests)
+    await worker._recategorize_once()
+    assert worker.recat["released"] == 2
+    for sid in ids:
+        assert (await env.stages(sid))["classify"] == "pending"
+    # a new mail comes before the backlog
+    env.imap.add("INBOX", mails.make("Neu", msgid="<new@example.invalid>"), NOV1)
+    await env.sync(mb)
+    await env.extract_all()
+    new = [s["id"] for s in await env.sources() if s["id"] not in ids][0]
+    env.gateway.answers.append({"category": "notification", "summary": "Neu."})
+    await worker.step()
+    assert (await env.stages(new))["classify"] == "done"
+    assert (await env.stages(ids[1]))["classify"] == "pending"
+    env.gateway.default = {"category": "notification", "summary": "Neue Zusammenfassung."}
+    while await worker.step():
+        pass
+    fm0, _ = env.doc(manual)
+    fm1, _ = env.doc(ids[1])
+    assert fm0["category"] == "important" and fm0["summary"] == "Neue Zusammenfassung."  # manual stays
+    assert fm1["category"] == "notification"
+    # a second start does not release again
+    calls = len(env.gateway.requests)
+    worker2 = ClassifyWorker(env.settings, env.client, http=env.gateway.client(), pool=env.pool)
+    await worker2._recategorize_once()
+    assert worker2.recat["state"] == "done" and worker2.recat["released"] == 0
+    assert (await env.stages(ids[1]))["classify"] == "done" and len(env.gateway.requests) == calls
+    assert n_before < calls
+    await worker.close()
+    await worker2.close()

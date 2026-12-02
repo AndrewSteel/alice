@@ -17,8 +17,14 @@ from .registry import RegistryClient, RegistryConflict, RegistryError, RegistryU
 
 logger = logging.getLogger("alice-mail-import")
 
-CATEGORIES = {"important": "important", "wichtig": "important", "promotion": "promotion", "werbung": "promotion",
+CATEGORIES = {"important": "important", "wichtig": "important",
+              "notification": "notification", "benachrichtigung": "notification",
+              "promotion": "promotion", "werbung": "promotion",
               "social": "social", "sozial": "social", "soziale netzwerke": "social", "spam": "spam"}
+# PROJ-123 (notification): one-time re-classification of all mails, released as flagged register work
+RECAT_MARKER = "classify_notification"
+RECAT_RUN = 900000123          # run id of the release flag (the register does not check it; etl-rebuild counts from 1)
+RECAT_PAGE = 200
 MISSING_ENTRY_DELAY = 30       # archive entry not written yet (registration just happened)
 MISSING_FILE_DELAY = 900       # `.eml` missing: level 6 of the reconciliation stores it again
 
@@ -161,10 +167,12 @@ class InvalidAnswer(Exception):
 SYSTEM_PROMPT = """Du ordnest E-Mails eines Privathaushalts ein.
 Antworte ausschließlich mit einem JSON-Objekt: {"category": "<Kategorie>", "summary": "<Zusammenfassung>"}.
 Kategorien:
-- "important": persönliche oder geschäftliche Mails, die gelesen oder beantwortet werden sollten (Rechnungen, Verträge, Behörden, Termine, Nachrichten von Menschen)
-- "promotion": Werbung, Newsletter, Angebote, Rabattaktionen
-- "social": Benachrichtigungen sozialer Netzwerke und Plattformen
-- "spam": unerwünschte, betrügerische oder Phishing-Mails
+- "important": Mails von Menschen (persönlich oder geschäftlich, auch eigene gesendete und von Menschen weitergeleitete Mails) und Mails mit echtem Inhalt oder Handlungsbedarf (Behörden, Anwalt, Handwerker, Versicherung, Verträge, Kündigungen, Mahnungen, Fristen, Rechnungen und Bescheide, deren Inhalt im Mailtext steht)
+- "notification": automatisch erzeugte Mitteilungen von Firmen und Systemen ohne eigenen Inhalt über den Hinweis hinaus (Versand- und Lieferstatus, Bestell- und Buchungsbestätigungen, "Ihre Rechnung / Ihr Kontoauszug ist online", Passwort, Login, Sicherheitshinweise, Konto- und Datenschutzänderungen, Termin-Erinnerungen von Systemen, Status- und Fehlermeldungen von Geräten und Diensten)
+- "promotion": Werbung, Angebote, Rabattaktionen sowie Newsletter und redaktionelle Rundmails (auch ohne Angebot)
+- "social": Benachrichtigungen sozialer Netzwerke und Plattformen (neue Follower, Kommentare, Nachrichten-Hinweise)
+- "spam": unerwünschte Massenmails, Betrugs- und Phishing-Versuche
+Im Zweifel zwischen "notification" und "important": Hat ein Mensch die Mail geschrieben oder trägt sie Handlungsbedarf bzw. Inhalt, der nicht anderswo (Anhang, Kundenportal) steht, dann "important".
 Die Zusammenfassung hat 2 bis 3 Sätze und ist IMMER auf Deutsch, auch wenn die Mail in einer anderen Sprache geschrieben ist."""
 
 _THINK = re.compile(r"<think>.*?</think>", re.S | re.I)
@@ -221,8 +229,13 @@ def build_prompt(fm: dict, content: str, max_chars: int) -> str:
 class ClassifyWorker(_Loop):
     stage = "classify"
 
-    def __init__(self, settings: Settings, registry: RegistryClient, http: httpx.AsyncClient | None = None):
+    def __init__(self, settings: Settings, registry: RegistryClient, http: httpx.AsyncClient | None = None,
+                 pool=None):
         super().__init__(settings, registry)
+        self.pool = pool
+        self.recat_checked = pool is None   # without a database no marker can be kept: no re-classification
+        self.recat = {"state": "unknown", "released": 0}
+        self.by_role: dict[str, dict[str, int]] = {}   # AK-65: classified per folder role and category
         self.http = http or httpx.AsyncClient(base_url=settings.gateway_url, timeout=settings.llm_timeout_seconds)
         self.poll = settings.classify_poll_seconds
         self.llm_paused_until = 0.0
@@ -235,10 +248,53 @@ class ClassifyWorker(_Loop):
         if self.llm_paused_until > time.monotonic():
             await asyncio.sleep(min(self.poll, self.llm_paused_until - time.monotonic()))
             return 0
+        if not self.recat_checked:
+            await self._recategorize_once()
         items = await self._claim(1, requires=["extract"])
         for item in items:
             await self.process(item)
         return len(items)
+
+    async def _recategorize_once(self) -> None:
+        """AK-61: the first start with this change sets `classify` of all mails back to pending, once.
+        The register hands such flagged work out after all new mails (background load); the marker keeps
+        a restart from doing it again and the cursor lets an interrupted release continue (EC-16)."""
+        try:
+            async with self.pool.acquire() as con:
+                await con.execute("CREATE TABLE IF NOT EXISTS alice.mail_import_state (name TEXT PRIMARY KEY, "
+                                  "cursor TEXT, done_at TIMESTAMPTZ, started_at TIMESTAMPTZ NOT NULL DEFAULT NOW())")
+                row = await con.fetchrow("SELECT cursor, done_at FROM alice.mail_import_state WHERE name = $1",
+                                         RECAT_MARKER)
+                if row and row["done_at"]:
+                    self.recat["state"] = "done"
+                    self.recat_checked = True
+                    return
+                if not row:
+                    await con.execute("INSERT INTO alice.mail_import_state (name) VALUES ($1) ON CONFLICT DO NOTHING",
+                                      RECAT_MARKER)
+                cursor = row["cursor"] if row else None
+                self.recat["state"] = "running"
+                while True:
+                    ids = [r["source_id"] for r in await con.fetch(
+                        "SELECT ss.source_id FROM alice.source_stages ss JOIN alice.sources s ON s.id = ss.source_id "
+                        "WHERE ss.stage = 'classify' AND ss.state = 'done' AND s.kind = 'email' AND NOT s.deleted "
+                        "AND ($1::text IS NULL OR ss.source_id > $1) ORDER BY ss.source_id LIMIT $2",
+                        cursor, RECAT_PAGE)]
+                    if not ids:
+                        break
+                    await self.registry.release_rebuild(RECAT_RUN, [{"id": i, "stages": ["classify"]} for i in ids])
+                    cursor = ids[-1]
+                    self.recat["released"] += len(ids)
+                    await con.execute("UPDATE alice.mail_import_state SET cursor = $2 WHERE name = $1",
+                                      RECAT_MARKER, cursor)
+                await con.execute("UPDATE alice.mail_import_state SET done_at = NOW() WHERE name = $1", RECAT_MARKER)
+            self.recat["state"] = "released"
+            self.recat_checked = True
+            logger.info("Re-classification of all mails released (%s mails)", self.recat["released"])
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # register or database not available: try again with the next step
+            logger.warning("Re-classification not released yet: %s", exc.__class__.__name__)
 
     async def ask(self, prompt: str) -> dict:
         body = {"messages": [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": prompt}],
@@ -300,4 +356,22 @@ class ClassifyWorker(_Loop):
             return await self.release(sid, token)
         await self._report(self.registry.done, sid, self.stage, token)
         self.stats["done"] += 1
+        await self._count(doc, fields["category"])
         return "done"
+
+    async def _count(self, doc: dict, category: str) -> None:
+        """AK-65: distribution per folder role (INBOX / sent) for the status and the log."""
+        if self.pool is None:
+            return
+        try:
+            loc = next((l for l in (doc.get("frontmatter") or {}).get("locations") or []
+                        if isinstance(l, dict) and l.get("folder")), None)
+            role = await self.pool.fetchval(
+                "SELECT f.role FROM alice.mail_import_folders f JOIN alice.mail_import_mailboxes m "
+                "ON m.mailbox_id = f.mailbox_id WHERE m.archive_key = $1 AND f.folder = $2",
+                loc.get("mailbox"), loc.get("folder")) if loc else None
+        except Exception:
+            role = None
+        counts = self.by_role.setdefault(role or "unknown", {})
+        counts[category] = counts.get(category, 0) + 1
+        logger.info("Classified %s: %s (%s)", doc.get("id"), category, role or "unknown")

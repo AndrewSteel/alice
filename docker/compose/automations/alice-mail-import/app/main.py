@@ -59,7 +59,7 @@ class Service:
                             if settings.attachments_enabled else None)
         links = self.attachments.known_links if self.attachments else None
         self.extract = ExtractWorker(settings, registry, self.importer, links) if settings.extract_enabled else None
-        self.classify = ClassifyWorker(settings, registry) if settings.classify_enabled else None
+        self.classify = ClassifyWorker(settings, registry, pool=pool) if settings.classify_enabled else None
         self.tasks: list[asyncio.Task] = []
 
     def start(self) -> None:
@@ -155,7 +155,8 @@ async def status(request: Request):
         "running": list(svc.importer.running),
         "import": svc.importer.stats,
         "extract": svc.extract.stats if svc.extract else None,
-        "classify": svc.classify.stats if svc.classify else None,
+        "classify": ({**svc.classify.stats, "recategorize": svc.classify.recat, "by_folder": svc.classify.by_role}
+                     if svc.classify else None),
         "attachments": svc.attachments.stats if svc.attachments else None,
         "last_nightly": {k: (v.isoformat() if hasattr(v, "isoformat") else v) for k, v in dict(run).items()} if run else None,
     }

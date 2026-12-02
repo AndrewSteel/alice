@@ -92,6 +92,10 @@ class RegistryClient:
             body["content"] = content
         return await self._call("PUT", f"/sources/{source_id}/document", json=body)
 
+    async def release_rebuild(self, run: int, items: list[dict]) -> dict:
+        """PROJ-123: stages of these sources → pending as flagged (background) work."""
+        return await self._call("POST", "/rebuild/release", json={"run": run, "items": items})
+
     async def flush(self) -> dict:
         return await self._call("POST", "/maintenance/flush")
 

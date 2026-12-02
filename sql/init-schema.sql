@@ -2101,3 +2101,15 @@ CREATE POLICY wiki_state_select ON alice.wiki_state FOR SELECT USING (TRUE);
 CREATE POLICY wiki_state_insert ON alice.wiki_state FOR INSERT WITH CHECK (TRUE);
 CREATE POLICY wiki_state_update ON alice.wiki_state FOR UPDATE USING (TRUE);
 CREATE POLICY wiki_state_delete ON alice.wiki_state FOR DELETE USING (TRUE);
+
+-- 26. MAIL IMPORT: one-time re-classification (PROJ-123, category notification)
+-- Marker so that the re-classification of all mails runs once only (cursor: resume after a restart).
+CREATE TABLE IF NOT EXISTS alice.mail_import_state (
+    name        TEXT         PRIMARY KEY,
+    cursor      TEXT,
+    done_at     TIMESTAMPTZ,
+    started_at  TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+);
+ALTER TABLE alice.mail_import_state ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS mail_import_state_all ON alice.mail_import_state;
+CREATE POLICY mail_import_state_all ON alice.mail_import_state FOR ALL USING (TRUE) WITH CHECK (TRUE);
