@@ -14,6 +14,21 @@ CREATE TABLE IF NOT EXISTS alice.schema_markers (
     applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+ALTER TABLE alice.schema_markers ENABLE ROW LEVEL SECURITY;
+DO $$
+DECLARE
+    t TEXT := 'schema_markers';
+BEGIN
+    EXECUTE format('DROP POLICY IF EXISTS %I_select ON alice.%I', t, t);
+    EXECUTE format('DROP POLICY IF EXISTS %I_insert ON alice.%I', t, t);
+    EXECUTE format('DROP POLICY IF EXISTS %I_update ON alice.%I', t, t);
+    EXECUTE format('DROP POLICY IF EXISTS %I_delete ON alice.%I', t, t);
+    EXECUTE format('CREATE POLICY %I_select ON alice.%I FOR SELECT USING (TRUE)', t, t);
+    EXECUTE format('CREATE POLICY %I_insert ON alice.%I FOR INSERT WITH CHECK (TRUE)', t, t);
+    EXECUTE format('CREATE POLICY %I_update ON alice.%I FOR UPDATE USING (TRUE)', t, t);
+    EXECUTE format('CREATE POLICY %I_delete ON alice.%I FOR DELETE USING (TRUE)', t, t);
+END $$;
+
 WITH marker AS (
     INSERT INTO alice.schema_markers (name) VALUES ('PROJ-118-reclassify-2026-12-02')
     ON CONFLICT DO NOTHING

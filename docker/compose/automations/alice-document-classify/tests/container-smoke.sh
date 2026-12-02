@@ -54,7 +54,7 @@ def register(req):
     if path.endswith("/claim"):
         body = json.loads(req.content)
         assert body == {"limit": 1, "kinds": ["document"], "requires": ["extract"]}, body
-        items = [] if state else [{"source_id": "abcdefghijkl", "token": str(uuid.uuid4())}]
+        items = [] if "written" in state else [{"source_id": "abcdefghijkl", "token": str(uuid.uuid4())}]
         return httpx.Response(200, json={"paused": False, "items": items})
     if path.endswith("/document") and req.method == "GET":
         fm = {"title": "scan.pdf", "modified": "2026-10-14T07:32:11+00:00", "language": "de", "manual": [],
