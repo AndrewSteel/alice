@@ -35,20 +35,20 @@ PROJ-119 befüllt die Tabellen und hält sie synchron; Lese-Schnittstellen (Such
 ### Abfragbare Daten
 Wie die Tabellen gebaut sind, entscheidet die Factory. Abfragbar sein muss:
 
-**Je Dokument (alle Typen, eine Zeile):** `id` der Quelle, `type`, `title`, `summary`, `tags`, `document_date`, `sender`, `recipient`, `language`, `classification.confidence`, `classification.uncertain`, `summary_language_uncertain`, `modified`, `captured`, Pfad der Quell-Markdown im Repo, Fundorte der Originale (`locations`).
+**Je Dokument (alle Typen, eine Zeile):** `id` der Quelle, `type`, `title`, `summary`, `tags`, `document_date`, `document_period`, `sender`, `sender_original`, `recipient`, `recipient_original`, `language`, `classification.confidence`, `classification.uncertain`, `summary_language_uncertain`, `modified`, `captured`, Pfad der Quell-Markdown im Repo, Fundorte der Originale (`locations`).
 
 **Je Typ (eine Detail-Zeile, verknüpft mit dem Dokument):**
 
 | Typ | Daten |
 |---|---|
-| `Invoice` | `invoice_number`, `invoice_date`, `due_date`, `amount_gross`, `amount_net`, `vat_rate`, `currency` |
+| `Invoice` | `invoice_number`, `invoice_date`, `due_date`, `amount_gross`, `amount_net`, `vat_rate`, `currency`, `line_items_mismatch`, `line_items_difference` |
 | `BankStatement` | `bank_name`, `account_holder`, `iban`, `period_from`, `period_to`, `opening_balance`, `closing_balance`, `currency`, `balance_mismatch`, `balance_difference` |
 | `SecuritySettlement` | `bank`, `depot_number`, `transaction_date`, `security_name`, `isin`, `transaction_type`, `quantity`, `price`, `settlement_amount`, `currency` |
-| `Contract` | `contract_type`, `contract_partner`, `sign_date`, `start_date`, `end_date`, `notice_period`, `monthly_cost`, `annual_cost`, `currency` |
+| `Contract` | `contract_type`, `contract_partner`, `contract_partner_original`, `sign_date`, `start_date`, `end_date`, `notice_period`, `monthly_cost`, `annual_cost`, `currency` |
 | `Document` | keine Detail-Zeile |
 
 **Eigene Datensätze:**
-- **Buchung** (aus `fields.transactions` eines `BankStatement`): Buchungsdatum, Wertstellung, Gegenpartei, Verwendungszweck, Betrag mit Vorzeichen, Währung des Auszugs, Position im Auszug (Dokumentreihenfolge), Verweis auf den Auszug, Dubletten-Merker (siehe unten).
+- **Buchung** (aus `fields.transactions` eines `BankStatement`): Buchungsdatum, Wertstellung, Buchungsart (`booking_type`), Gegenpartei, Verwendungszweck, Betrag mit Vorzeichen, Währung des Auszugs, Position im Auszug (Dokumentreihenfolge), Verweis auf den Auszug, Dubletten-Merker (siehe unten).
 - **Rechnungsposition** (aus `fields.line_items` einer `Invoice`): Bezeichnung, Menge, Betrag, Position in der Rechnung, Verweis auf die Rechnung.
 
 - Typen in der DB: Daten als Datum, Beträge/Mengen als exakte Dezimalzahl (keine Fließkommazahl), Zeitpunkte mit Zeitzone. `null` im Frontmatter bleibt `null` in der DB.
@@ -135,6 +135,13 @@ Wie die Tabellen gebaut sind, entscheidet die Factory. Abfragbar sein muss:
 - [ ] AK-32: Angenommen der neue Dienst läuft, wenn das alte System arbeitet, dann laufen die alten Workflows unverändert, und der Dienst schreibt nicht nach Weaviate und nicht in Redis-Schlüssel des alten Systems.
 - [ ] AK-33: Angenommen das Schema-Skript, wenn es auf einer frischen Wegwerf-DB und auf einer DB mit bestehendem Phase-4-Schema angewendet wird, dann laufen beide ohne Fehler und die fachlichen Tabellen existieren im Schema `alice`.
 
+### Ergänzung neue Felder aus PROJ-118 (2026-12-02)
+- [ ] AK-36: Angenommen ein Dokument mit `document_period: 1989`, `document_date: null`, `sender: Ctrip` und `sender_original: 携程旅行网机票预订部`, wenn die Stufe `database` läuft, dann sind `document_period`, `sender` und `sender_original` abfragbar, `document_date` ist `null`.
+- [ ] AK-37: Angenommen ein Kontoauszug mit Buchungen mit `booking_type` („Überweisung“, „Gutschrift“), wenn die Stufe läuft, dann ist `booking_type` je Buchung abfragbar und filterbar; fehlt `booking_type` (ältere Frontmatter), bleibt der Wert `null`.
+- [ ] AK-38: Angenommen eine Rechnung mit `line_items_mismatch: true` und `line_items_difference: 1.00` bzw. ein Vertrag mit `contract_partner_original`, wenn die Stufe läuft, dann sind diese Werte abfragbar; ohne die Felder sind sie `null` bzw. `false`.
+- [ ] AK-39: Angenommen Kurs 101.1732 und Stück 126.47256 im Frontmatter, wenn die Stufe läuft, dann stehen genau diese Werte in der DB (exakte Dezimalzahl, keine Rundung).
+- [ ] AK-40: Angenommen bestehende Daten ohne die neuen Felder, wenn die Änderung ausgerollt wird, dann bleiben sie gültig (neue Werte `null`), und nach der Neuklassifizierung aus PROJ-118 (dort AK-63) sind die neuen Felder befüllt, ohne eigenen Neuaufbau.
+
 ### Live-Tests nach Deploy
 - [ ] AK-34 (Live-Test nach Deploy): Angenommen die in PROJ-118 klassifizierten echten Dokumente, wenn die Stufe durchgelaufen ist, dann stimmen bei Stichprobe je Typ die DB-Werte mit dem Frontmatter überein, und die Summe der Buchungen eines echten Kontoauszugs ergibt Endsaldo minus Anfangssaldo.
 - [ ] AK-35 (Live-Test nach Deploy): Angenommen ein Betrag wird in einer echten Quell-Markdown von Hand korrigiert, wenn höchstens 15 Minuten vergangen sind, dann steht der korrigierte Wert in der DB.
@@ -173,3 +180,4 @@ Wie die Tabellen gebaut sind, entscheidet die Factory. Abfragbar sein muss:
 - Nur `kind: document` und erst nach `classify` = `done`; laufende Verarbeitung; Mails/Bilder entscheiden ihre Features selbst; fehlgeschlagene Klassifizierungen sind über PROJ-122 sichtbar, nicht über die DB (2026-11-24)
 - Ungültige Werte aus Hand-Korrekturen lassen `database` sichtbar scheitern (Feld und Wert in der Meldung), die DB behält den letzten gültigen Stand: eine Korrektur darf nie still als `null` verloren gehen (2026-11-24)
 - Korrekturen nur in der Quell-Markdown; die DB wird bei jedem Lauf je Dokument vollständig aus dem Frontmatter ersetzt — so übersteht eine Hand-Korrektur jeden Neuaufbau über `manual` (PROJ-115) (2026-11-24)
+- Neue Felder aus der Nachschärfung von PROJ-118 (`document_period`, `sender_original`, `recipient_original`, `contract_partner_original`, `booking_type`, `line_items_mismatch`, `line_items_difference`) werden abfragbar übernommen, damit Such-Tools und Agent z. B. nach Buchungsart filtern können; die 1:1-Abbildung des Frontmatters bleibt das Prinzip (2026-12-02)

@@ -38,6 +38,10 @@ Das Feature hat keine Oberfläche. Getestet wird mit Wegwerf-Datenbank, PROJ-115
 ### Dokumenttypen
 `Invoice`, `BankStatement`, `Contract`, `SecuritySettlement`, `Document` (Auffangtyp), wie in PROJ-115 festgelegt. Der Prompt enthält je Typ unterscheidende Merkmale (z. B. „Invoice: Rechnungsnummer, Bruttobetrag, Fälligkeitsdatum“).
 
+- **`Contract`** nur für eine konkrete Vereinbarung mit dem Haushalt: Vertrag, Auftragsbestätigung, Vertragsänderung, Kündigung und Kündigungsbestätigung, Versicherungsschein, Mietvertrag, Kaufvertrag — erkennbar daran, dass ein Haushaltsmitglied als Partei genannt ist (Name, Kunden- oder Vertragsnummer).
+- **Allgemeine Vertragsunterlagen ohne konkrete Partei** sind `Document`: AGB, Allgemeine Versicherungsbedingungen, Preislisten und Preisblätter, Leistungsbeschreibungen, Produktinformationsblätter, Widerrufsbelehrungen, Datenschutzhinweise. Ihr Bezug (z. B. „AGB Telekom Mobilfunk“) steht in Titel und Tags.
+- Enthält eine Datei Vertrag und angehängte AGB, bleibt sie `Contract`.
+
 ### Unsichere Klassifizierung
 - Erster Versuch deterministisch (Temperatur 0) mit einer Konfidenz (0–1) im Ergebnis.
 - Liegt die Konfidenz unter einem konfigurierbaren Schwellwert, folgt ein zweiter Versuch mit erhöhter Temperatur. Übernommen wird das Ergebnis mit der höheren Konfidenz; bei Gleichstand der zweite Versuch.
@@ -54,19 +58,26 @@ Alle fachlichen Felder stehen gesammelt im Block `fields:` des Frontmatters (eng
 | `fields.sender` | Absender/Aussteller |
 | `fields.recipient` | Empfänger |
 | `fields.tags` | 3–8 deutsche Schlagwörter |
+| `fields.document_period` | unvollständiges Dokumentdatum (`JJJJ` oder `JJJJ-MM`), nur gesetzt, wenn `document_date` leer ist, weil die Quelle keinen Tag nennt |
+| `fields.sender_original`, `fields.recipient_original` | Name in Originalschrift, nur gesetzt, wenn er vom lateinischen Namen in `sender` bzw. `recipient` abweicht |
 
 Je Typ zusätzlich:
 
 | Typ | Felder |
 |---|---|
 | `Invoice` | `invoice_number`, `invoice_date`, `due_date`, `amount_gross`, `amount_net`, `vat_rate`, `currency`, `line_items` (je Position: Bezeichnung, Menge, Betrag) |
-| `BankStatement` | `bank_name`, `account_holder`, `iban`, `period_from`, `period_to`, `opening_balance`, `closing_balance`, `currency`, `transactions` (je Buchung: Buchungsdatum, Wertstellung, Gegenpartei, Verwendungszweck, Betrag mit Vorzeichen) |
+| `BankStatement` | `bank_name`, `account_holder`, `iban`, `period_from`, `period_to`, `opening_balance`, `closing_balance`, `currency`, `transactions` (je Buchung: Buchungsdatum, Wertstellung, Buchungsart `booking_type`, Gegenpartei, Verwendungszweck, Betrag mit Vorzeichen) |
 | `SecuritySettlement` | `bank`, `depot_number`, `transaction_date`, `security_name`, `isin`, `transaction_type` (`buy`/`sell`/`dividend`/`distribution`), `quantity`, `price`, `settlement_amount`, `currency` |
-| `Contract` | `contract_type`, `contract_partner`, `sign_date`, `start_date`, `end_date`, `notice_period`, `monthly_cost`, `annual_cost`, `currency` |
+| `Contract` | `contract_type`, `contract_partner` (+ `contract_partner_original`), `sign_date`, `start_date`, `end_date`, `notice_period`, `monthly_cost`, `annual_cost`, `currency` |
 | `Document` | nur die gemeinsamen Felder |
 
 - Daten im ISO-Format `YYYY-MM-DD`, Beträge und Mengen als Zahl, Währung als ISO-Code (z. B. `EUR`).
 - Nicht gefundene Werte bleiben `null` — nichts wird geraten.
+- **Datumsfelder** werden nur gesetzt, wenn Tag, Monat und Jahr in der Quelle stehen; kein erfundener Tag (nicht „1989-01-01“ für „1989“). Für das Dokumentdatum steht ein unvollständiges Datum in `document_period`; die übrigen Datumsfelder bleiben dann `null`.
+- **Zahlen** (Beträge, Salden, Kurse, Stückzahlen, Steuersätze) werden mit der Genauigkeit der Quelle übernommen, ohne Rundung (z. B. Kurs 101,1732, Stück 126,47256).
+- **Namen in lateinischer Schrift:** `sender`, `recipient` und `contract_partner` stehen in lateinischer Schrift — offizieller lateinischer Name bzw. bekannter Markenname (z. B. „Ctrip“; darf vom LLM ergänzt werden, auch wenn er nicht im Dokument steht), sonst Pinyin bzw. übliche Umschrift. Der Name in Originalschrift steht in `…_original`. Personennamen in lateinischer Schrift bleiben unverändert.
+- **Buchungen** (`BankStatement`): Jede Buchung hat einen Betrag; eine Buchung ohne Betrag wird nicht gespeichert. Textzeilen ohne eigenen Betrag (weiterer Verwendungszweck, Notiz wie „Umbau“) gehören zur zugehörigen Buchung und ergänzen deren Verwendungszweck. Die Buchungsart (Überweisung, Gutschrift, Lastschrift, Dauerauftrag, Zinsen …) steht in `booking_type` (Freitext wie in der Quelle), nicht im Verwendungszweck.
+- **Rechnungspositionen** (`Invoice`): Menge nur, wenn sie in der Quelle ausdrücklich als Menge steht (Spalte „Menge/Anzahl“, „3 x“, „3 Stück“), sonst `null`. Positionsnummern am Zeilenanfang sind weder Menge noch Teil der Bezeichnung. Betrag = Positionsbetrag derselben Zeile bzw. Positionsgruppe; Zwischensummen und Summenzeilen sind keine Positionen.
 - Wechselt der Typ, werden Felder des alten Typs entfernt; Felder in `manual` bleiben erhalten.
 - Ungültige Werte (Datum nicht parsebar, Betrag keine Zahl, `transaction_type` nicht aus der Liste) werden als `null` gespeichert.
 
@@ -92,6 +103,12 @@ Je Typ zusätzlich:
 ### Plausibilitätsprüfung
 - **Saldo:** Bei `BankStatement` prüft eine Regel ohne LLM, ob `opening_balance` + Summe der Buchungen = `closing_balance` (Toleranz 0,01). Stimmt es nicht, wird trotzdem gespeichert und `balance_mismatch: true` mit der Differenz (`balance_difference`) gesetzt — kein Fehler, kein erneuter Versuch. Fehlt einer der Salden, entfällt die Prüfung (kein Flag).
 - **Prüfziffern:** `iban` und `isin` werden auf gültige Prüfziffer geprüft; ein ungültiger Wert wird nicht gespeichert (`null`).
+- **Rechnungspositionen:** Bei `Invoice` mit Positionen prüft eine Regel ohne LLM, ob die Summe der Positionsbeträge `amount_net` oder `amount_gross` ergibt (Toleranz 0,01). Stimmt beides nicht, wird trotzdem gespeichert und `line_items_mismatch: true` mit der Differenz zum näheren der beiden Beträge (`line_items_difference`) gesetzt — kein Fehler, kein erneuter Versuch. Ohne Positionen oder ohne beide Beträge entfällt die Prüfung (kein Flag).
+
+### Einmalige Neuklassifizierung des Bestands
+- Beim ersten Start mit diesen Regeln setzt der Dienst `classify` aller Dokumente mit `classify` = `done` einmalig auf `pending` (ein weiterer Start tut das nicht erneut). Sie werden als Hintergrundlast neu klassifiziert, ohne Freigabe und ohne Zeitfenster; neue Dokumente haben Vorrang.
+- Felder in `manual` bleiben geschützt; ein von Hand gesetzter `type` hat Vorrang (Felder werden mit dem Hand-Typ neu extrahiert).
+- Massenlauf mit Sammel-Commits (PROJ-115); Folgestufen (`database`, `rag`, `wiki`) laufen nach PROJ-115 mit. Fortsetzbar nach Neustart, bereits neu klassifizierte Dokumente werden nicht erneut klassifiziert.
 
 ### Leeres Dokument
 - Bei `extraction.empty: true` ruft die Stufe das LLM nicht auf: `type` = `Document`, `summary` leer, Felder `null`, `title` bleibt unverändert (Originalname). Stufe `done`.
@@ -126,6 +143,7 @@ Hand-Änderungen nur an einzelnen Feldern (z. B. `fields.amount_gross`, `summary
 - Klassifizierung von Mails (Kategorie in PROJ-123), Bildbeschreibung und Geocoding (PROJ-125) — auch wenn der alte `alice-dms-processor` sie miterledigt hat
 - Zusammenfassung über das ganze Dokument bei langen Dokumenten (nur der Anfang; später möglich)
 - Felder `customer_number`, `contract_number` u. ä. (bewusst nicht im Feldsatz)
+- Übernahme der neuen Felder (`document_period`, `sender_original`, `recipient_original`, `contract_partner_original`, `booking_type`, `line_items_mismatch`/`line_items_difference`) in die Tabellen (PROJ-119, eigene Ergänzung)
 - Entfernen von `suggested_type` aus `alice.dms_watched_folders` und aus den Ordner-Einstellungen der WebApp (PROJ-139/PROJ-142); PROJ-118 ignoriert die Spalte nur
 - Änderung, Abschaltung oder Datenübernahme der alten n8n-Workflows und ihrer Weaviate-/Redis-Bestände (PROJ-142)
 - Übersetzung der Zusammenfassung in andere Nutzersprachen (PROJ-81, zurückgestellt)
@@ -203,9 +221,21 @@ Hand-Änderungen nur an einzelnen Feldern (z. B. `fields.amount_gross`, `summary
 - [ ] AK-47: Angenommen der Dienst, wenn man ihn von außerhalb des Docker-Netzes (über nginx) aufrufen will, dann ist er nicht erreichbar; es gibt keine nginx-Route.
 - [ ] AK-48: Angenommen der neue Dienst läuft, wenn das alte System arbeitet, dann laufen `alice-dms-processor` und die übrigen alten Workflows unverändert; der Dienst schreibt nicht nach Weaviate und nicht in Redis-Schlüssel des alten Systems.
 
+### Nachschärfung nach Live-Test PROJ-129 (2026-12-02)
+- [ ] AK-55: Angenommen ein Dokument „Allgemeine Geschäftsbedingungen Endgeräte-Servicepaket“ ohne genannte Person, Kunden- oder Vertragsnummer und ein LLM-Mock, der `Document` liefert, wenn klassifiziert wird, dann ist `type` = `Document`; der Prompt enthält die Regel „`Contract` nur für konkrete Vereinbarungen mit dem Haushalt, AGB/Bedingungen/Preislisten/Leistungsbeschreibungen/Produktinformationen/Widerrufsbelehrungen/Datenschutzhinweise sind `Document`“.
+- [ ] AK-56: Angenommen der LLM-Mock liefert als Dokumentdatum nur „1989“ bzw. „2015-03“, wenn gespeichert wird, dann ist `document_date` = `null` und `document_period` = `1989` bzw. `2015-03`; liefert er ein vollständiges Datum, ist `document_period` nicht gesetzt.
+- [ ] AK-57: Angenommen der LLM-Mock liefert `invoice_date` „2015“ oder ein auf den 1. Januar gesetztes Datum mit Kennzeichnung „nur Jahr“, wenn gespeichert wird, dann ist `invoice_date` = `null`; kein Datumsfeld enthält einen Tag, der nicht in der Antwort als Tag angegeben war.
+- [ ] AK-58: Angenommen der LLM-Mock liefert Kurs 101.1732, Stück 126.47256 und Betrag 5545.72, wenn gespeichert wird, dann stehen genau diese Werte im Frontmatter (keine Rundung).
+- [ ] AK-59: Angenommen der LLM-Mock liefert `sender` „Ctrip“ und `sender_original` „携程旅行网机票预订部“, wenn gespeichert wird, dann stehen beide Felder im Frontmatter; liefert er `sender` nur in nicht-lateinischer Schrift, wird der Wert in `sender_original` übernommen und `sender` bleibt `null`; der Prompt verlangt lateinische Namen und erlaubt bekannte lateinische Markennamen.
+- [ ] AK-60: Angenommen ein Kontoauszug, bei dem der LLM-Mock Buchungen mit Betrag und zusätzlich Einträge ohne Betrag liefert, wenn gespeichert wird, dann enthält `transactions` nur Buchungen mit Betrag, jede mit `booking_type`; der Prompt verlangt, Textzeilen ohne Betrag dem Verwendungszweck der zugehörigen Buchung zuzuordnen und die Buchungsart in `booking_type` statt im Verwendungszweck anzugeben.
+- [ ] AK-61: Angenommen eine Rechnung mit Positionen 10,00 + 5,00, `amount_net` 15,00, wenn gespeichert wird, dann ist `line_items_mismatch` nicht gesetzt; bei Positionen 10,00 + 4,00 und `amount_net` 15,00 / `amount_gross` 17,85 steht `line_items_mismatch: true` und `line_items_difference` 1,00.
+- [ ] AK-62: Angenommen der Prompt für Rechnungen, wenn man ihn am Gateway-Mock prüft, dann verlangt er Mengen nur bei ausdrücklicher Mengenangabe, schließt Positionsnummern und Summenzeilen aus und gibt `null` statt einer geschätzten Menge vor.
+- [ ] AK-63: Angenommen der Dienst startet mit diesen Regeln zum ersten Mal und es gibt Dokumente mit `classify` = `done`, wenn er läuft, dann stehen sie einmalig auf `pending` und werden nach neuen Dokumenten neu klassifiziert; ein zweiter Start setzt nichts erneut zurück; Felder in `manual` bleiben unverändert; es entstehen Sammel-Commits.
+
 ### Live-Tests nach Deploy
 - [ ] AK-49 (Live-Test nach Deploy): Angenommen je eine echte Rechnung, ein echter mehrseitiger Kontoauszug, ein echter Vertrag, eine echte Wertpapierabrechnung und ein englisches Dokument auf dem NAS, wenn die Stufe läuft, dann stimmen Typ und Kernfelder bei Stichprobe, der Kontoauszug geht ohne `balance_mismatch` auf, alle Titel und Zusammenfassungen sind Deutsch, und die Dateien tragen den Titel mit Zeitstempel-Präfix.
 - [ ] AK-50 (Live-Test nach Deploy): Angenommen die Stufe arbeitet eine Reihe von Dokumenten ab, wenn parallel im Chat und per Sprache gefragt wird, dann bleibt die Antwortzeit spürbar unverändert.
+- [ ] AK-64 (Live-Test nach Deploy): Angenommen die Neuklassifizierung (AK-63) ist abgeschlossen, wenn der Mensch prüft, dann sind die AGB-/Bedingungs-Dokumente nicht mehr `Contract`, der Ctrip-Absender steht lateinisch mit Original, das Gedicht „1989“ hat `document_period` statt eines erfundenen Datums, Kurse von Wertpapierabrechnungen haben die volle Genauigkeit, die ING-Extra-Konto-Auszüge haben keine Buchungen ohne Betrag mehr und die Telekom-Rechnung 01/2017 hat plausible Positionen.
 
 ## Edge Cases
 - EC-1: Dokument enthält mehrere Typen (z. B. Vertrag mit beiliegender Rechnung) → ein Typ (beste Schätzung), ggf. `uncertain: true`; keine Aufteilung in mehrere Quellen.
@@ -224,6 +254,10 @@ Hand-Änderungen nur an einzelnen Feldern (z. B. `fields.amount_gross`, `summary
 - EC-13: Redis-Neustart → keine Auswirkung, Arbeit kommt aus dem Register (PROJ-115).
 - EC-14: Neuaufbau mit vielen Quellen → Sammel-Commits, Hintergrund-Stufe im Gateway; Chat bleibt bedienbar.
 - EC-15: Quelle wird während der Klassifizierung gelöscht (`deleted`) → Ergebnis wird verworfen bzw. nicht mehr geschrieben, kein Fehler.
+- EC-16: Vertrag und angehängte AGB in einer Datei → `Contract`.
+- EC-17: Kündigungsbestätigung eines Vertrags → `Contract` (konkrete Vereinbarung mit dem Haushalt).
+- EC-18: Absender nur als chinesischer Personenname ohne bekannte Umschrift → `sender` in Pinyin, Original in `sender_original`.
+- EC-19: Rechnung mit Rabatt- oder Gutschriftposition → Positionen inkl. negativem Betrag; geht die Summe trotzdem nicht auf, nur `line_items_mismatch`, kein Fehler.
 
 ## Technische Anforderungen
 - Testbar ohne GPU und ohne Produktivsysteme: LLM als OpenAI-kompatibler Fake-Server bzw. Gateway-Mock, Wegwerf-Postgres/Redis, PROJ-115 mit temporärem Git-Repo.
@@ -251,3 +285,11 @@ Hand-Änderungen nur an einzelnen Feldern (z. B. `fields.amount_gross`, `summary
 - Plausibilität bei Kontoauszügen per Saldenprüfung ohne LLM mit Flag `balance_mismatch` statt Fehler; Dubletten an Abschnittsgrenzen werden zusammengeführt; ungültige IBAN/ISIN werden nicht gespeichert (2026-11-23)
 - Fällt ein Abschnitt eines Kontoauszugs aus, scheitert die ganze Quelle: lieber sichtbarer Fehler als eine Buchungsliste mit stiller Lücke (2026-11-23)
 - Präfix bei Mail-Anhängen = Datum der ältesten Mail statt `modified`: Bei Anhängen ist `modified` der Tag der Ablage im Mail-Archiv (2026-11-27 bei ~1.900 von ~2.200 Anhängen), gefunden im Live-Test von PROJ-125; gleiche Regel wie dort; bestehende Titel werden ohne LLM korrigiert. Gleicher Titel für gleichnamige Anhänge derselben Mail wird akzeptiert (selten, Dateien über `id` eindeutig, von Hand korrigierbar); AK-19 gilt nur noch ohne `parents` (2026-11-30)
+- Nachschärfung nach dem Live-Test von PROJ-129 (2026-12-02), Pfad „Lücken im Betrieb“: AGB, Bedingungen, Preislisten u. ä. sind `Document`, `Contract` nur für konkrete Vereinbarungen mit dem Haushalt (19 von 90 Verträgen waren AGB u. ä. und hätten Vertragsseiten im Wiki erzeugt) (2026-12-02)
+- Kein erfundener Tag: unvollständiges Dokumentdatum in neuem Feld `document_period`, Datumsfelder sonst `null` („1989“ wurde zu 1989-01-01) (2026-12-02)
+- Namen lateinisch mit Original in `…_original`; bekannte lateinische Markennamen dürfen ergänzt werden, sonst bliebe nur schwer auffindbares Pinyin — gleiche Regel wie Wiki-Titel in PROJ-129 (2026-12-02)
+- Zahlen ohne Rundung: Kurse wurden auf 2 Nachkommastellen gerundet (127 von 135 Wertpapierabrechnungen) (2026-12-02)
+- Buchung immer mit Betrag, Buchungsart in eigenem Feld `booking_type`: 85 Buchungen ohne Betrag in 10 Auszügen, Verwendungszweck-Zeilen als eigene Buchung erfasst (2026-12-02)
+- Rechnungspositionen: Menge nur bei ausdrücklicher Angabe, Positionsprüfung `line_items_mismatch` analog zur Saldenprüfung (Positionsnummern wurden als Mengen gelesen) (2026-12-02)
+- Einmalige Neuklassifizierung aller ~2.800 Dokumente statt gezielter ~1.050: neue Felder überall einheitlich, Typregel greift auch für falsch als `Document` eingestufte Verträge; ~1–2 Tage Hintergrundlast akzeptiert (2026-12-02)
+- Übernahme der neuen Felder in die Tabellen als eigene Ergänzung von PROJ-119, eigenes Issue (Factory baut je Spec) (2026-12-02)
