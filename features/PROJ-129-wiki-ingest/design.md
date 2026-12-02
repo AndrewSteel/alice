@@ -95,3 +95,9 @@ Nicht ohne Produktivsysteme testbar: echtes LLM (Qualität der Seitenwahl, Chine
 | Wiki-Commits über das Register | eigener Git-Zugriff im neuen Dienst | ein Schreiber, keine Sperrkonflikte, kein NAS-Mount im Dienst |
 | Bestandsreihenfolge über Liste fälliger IDs + Datum aus der Markdown | Datumsspalte im Register | keine Schemaänderung an `alice.sources`, kein Backfill; Preis: einmaliges Lesen der Markdowns je Aufbau der Liste |
 | Seiten-/Quellenlinks `page:`/`src:` mit stabilen IDs | Dateinamen/Wikilinks | bleibt bei Umbenennung/Verschieben gültig (AK-14/15), einfach für PROJ-131/132 aufzulösen |
+
+## Deployment Nachtrag #33 (2026-12-02)
+
+- Compose-Sync, Rebuild und Health von `alice-wiki-ingest`: ok. Beim Start entstand der Commit `wiki: init structure`; die 32 vorhandenen Seiten blieben unverändert.
+- Danach als Fehler festgestellt: Die Neuklassifizierung aus PROJ-118 setzt `wiki` als neue Arbeit auf `pending`. Ein Dokument (`o62j7679acs0`, aus der Stichprobe) wurde trotz gesperrtem Bestand eingespielt. Der Dienst ist gestoppt (Folge-Issue #45).
+- **Offen:** Wiki-Reset und zweiter Lauf der 40er-Stichprobe (AK-50), nach Abschluss der Neuklassifizierung und dem Deploy von #45.

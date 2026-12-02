@@ -181,3 +181,10 @@ Deploy-Schritte für den Menschen:
 - `by_folder` zählt seit dem Neustart des Dienstes, nicht dauerhaft; für die Gesamtverteilung bleibt die Auswertung der Markdown-Dateien bzw. der Logs.
 
 **Deploy:** `sql/migrations/2026-12-02_PROJ-123_notification.sql` anwenden, `alice-mail-import` und `alice-chat-stream` neu bauen. Danach startet die Neukategorisierung von selbst (~10–20 h GPU, Hintergrundlast).
+
+### Deployment Erweiterung #35 (2026-12-02)
+
+- Migration `2026-12-02_PROJ-123_notification.sql` (Mensch). Compose-Sync, Rebuild und Health von `alice-chat-stream` und `alice-mail-import`: ok.
+- Beim Start um 19:47 UTC wurde die Neukategorisierung aller 7642 Mails freigegeben. Sie läuft parallel zur Neuklassifizierung der Dokumente aus PROJ-118. Eigene gesendete Mails werden laut Spec `important`.
+- `alice-wiki-ingest` ist gestoppt, solange #45 offen ist: Sonst würde die Neukategorisierung die Mails als neue Arbeit ins Wiki schieben.
+- **Offen:** AK-65 (Live-Stichprobe mit 50 Mails, nach Abschluss der Neukategorisierung).
