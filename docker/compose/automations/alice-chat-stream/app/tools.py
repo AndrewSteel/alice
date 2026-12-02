@@ -140,7 +140,7 @@ def _archive_schema() -> list[dict]:
              "date_from": _DATE_FROM, "date_to": _DATE_TO,
              "sender": {"type": "string", "description": "Absender, Name oder Adresse (Teilstring, optional)"},
              "recipient": {"type": "string", "description": "Empfänger, Name oder Adresse (Teilstring, optional)"},
-             "category": {"type": "string", "description": "Kategorie, z.B. important, promotion, social, spam (optional)"},
+             "category": {"type": "string", "description": "Kategorie: important (Wichtig), notification (Benachrichtigung, automatische Mitteilungen), promotion (Werbung, Newsletter), social, spam (optional)"},
              "has_attachments": {"type": "boolean", "description": "Nur Mails mit (true) bzw. ohne (false) Anhänge"},
              "sort_mode": _SORT,
              "limit": {"type": "integer", "description": "Standard 5. " + _LIMIT_RULE}},

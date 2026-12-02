@@ -164,3 +164,20 @@ Deploy-Schritte für den Menschen:
 **Offen:** Ende des Erstimports und ersten Nachtlauf des Mail-Imports (`last_nightly` beim Deploy noch leer) sowie die Abgleich-Ebenen 5/6 im nächsten Vollständigkeitsabgleich ansehen.
 
 **Nachkontrolle 2026-11-29 (beim Deploy von PROJ-124):** Erstimport abgeschlossen (7.598 Mails, Postfach `active`, kein Fehler). Nachtlauf des Mail-Imports läuft (zuletzt 2026-11-29 01:30, `done`, 1 Fundort entfernt / 1 Mail `deleted`, nicht blockiert). Vollständigkeitsabgleich: Ebenen 5 „IMAP ↔ Register“ und 6 „Register ↔ Mail-Archiv“ in den Nachtläufen vom 2026-11-28/29 und im Abgleich auf Abruf ohne Lücken. Damit ist der offene Punkt erledigt.
+
+## Erweiterung 2026-12-02: Kategorie `notification` und Neukategorisierung (AK-59–65)
+
+**Was gebaut wurde**
+- `alice-mail-import`, Stufe `classify`: fünfte Kategorie `notification` (auch „Benachrichtigung“); Prompt mit allen fünf Kategorien und den Abgrenzungen aus der Spec (Newsletter → `promotion`, automatische Mitteilungen → `notification`, Mails von Menschen → `important`). Alles außer den fünf Werten bleibt eine ungültige Kategorie (Backoff wie bisher).
+- Einmalige Neukategorisierung: Beim ersten Start mit dieser Änderung setzt der Classify-Worker `classify` aller E-Mails mit Zustand `done` über die Register-Schnittstelle `POST /rebuild/release` zurück auf `pending`. Diese Arbeit ist dort als „Rebuild“-Arbeit markiert, das Register gibt sie nach allen neuen Mails aus (Hintergrundlast, neue Mails haben Vorrang). Die Run-ID ist die feste Zahl `900000123`; das Register prüft sie nicht, `alice-etl-rebuild` zählt ab 1.
+- Marker gegen Wiederholung: Tabelle `alice.mail_import_state` (Name `classify_notification`, Cursor, `done_at`). Der Cursor (letzte freigegebene Quell-ID) lässt eine unterbrochene Freigabe fortsetzen (EC-16) und die Freigabe läuft nur seitenweise vorwärts, sodass bereits neu eingestufte Mails nicht erneut freigegeben werden (höchstens die letzte Seite von 200).
+- `manual`: Das Register behält Felder aus `manual` beim Schreiben; `category` bleibt, `summary` wird erneuert (AK-62, wie AK-32).
+- Folgestufen: Die Markdown ändert sich, das Register setzt abhängige Stufen zurück (PROJ-115). `wiki` (PROJ-129) entfernt Beiträge von Mails, die nicht mehr `important` sind, bereits selbst; dort ist keine Änderung nötig. Sammel-Commits (`rebuild: classify <n> sources`) und Backoff kommen vom Register.
+- Verteilung (AK-65): `GET /status` von `alice-mail-import` liefert unter `classify` den Stand der Neukategorisierung (`recategorize`) und die Anzahl je Ordner-Rolle (`by_folder`: `inbox`/`sent`) und Kategorie seit dem Start; zusätzlich je Mail eine Logzeile `Classified <id>: <kategorie> (<rolle>)`.
+- Mail-Suche des Agenten: Beschreibung des Filters `category` in `alice-chat-stream` nennt alle fünf Kategorien. Der Filter selbst in `alice-search-tools` war schon frei (Textvergleich), keine Änderung.
+
+**Abweichungen / Annahmen**
+- Der Marker liegt in einer eigenen kleinen Tabelle; sie wird zusätzlich beim Start per `CREATE TABLE IF NOT EXISTS` angelegt, damit ein vergessenes Migrationsskript den Dienst nicht stoppt.
+- `by_folder` zählt seit dem Neustart des Dienstes, nicht dauerhaft; für die Gesamtverteilung bleibt die Auswertung der Markdown-Dateien bzw. der Logs.
+
+**Deploy:** `sql/migrations/2026-12-02_PROJ-123_notification.sql` anwenden, `alice-mail-import` und `alice-chat-stream` neu bauen. Danach startet die Neukategorisierung von selbst (~10–20 h GPU, Hintergrundlast).

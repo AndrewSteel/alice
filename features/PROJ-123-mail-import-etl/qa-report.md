@@ -108,3 +108,19 @@
 ## Hinweise
 - Sammel-Commits des Registers heißen wie bisher `rebuild: <stufe> <n> sources` (PROJ-115), auch beim Erstimport.
 - Runde 2: Abnahme-Befunde behoben. B-1 (gleiche Message-ID zweimal im Ordner → Abruf und Commit je Takt, High), B-2 (Quelle ohne `.eml` nach hartem Abbruch, Medium), B-3 (weitergeleitete Mail mit LF statt CRLF, Low). Je ein neuer Test bzw. eine verschärfte Prüfung.
+
+## Erweiterung 2026-12-02: `notification` und Neukategorisierung (AK-59–65)
+
+| AK | Ergebnis | Test |
+|---|---|---|
+| AK-59 | ✅ | `test_notification_category_accepted`, `test_classify_prompt_and_notification` (LLM-Mock liefert „Benachrichtigung“ → `notification`, `classify` `done`; unbekannter Wert → ungültig) |
+| AK-60 | ✅ | `test_classify_prompt_and_notification` (Prompt am Gateway-Mock enthält alle fünf Kategorien mit Abgrenzungen) |
+| AK-61 | ✅ | `test_recategorize_once` (alle `done` → `pending`, neue Mail vor dem Rückstau, zweiter Start gibt nichts mehr frei) |
+| AK-62 | ✅ | `test_recategorize_once` (Kategorie in `manual` bleibt, `summary` neu) |
+| AK-63 | ✅ (teilweise im Register geprüft) | Freigabe und Commits über die Register-Schnittstelle; `wiki` entfernt Beiträge Nicht-`important`-Mails (Tests PROJ-129) |
+| AK-64 | ✅ | Tool-Beschreibung in `alice-chat-stream` nennt alle fünf Kategorien; Filter in `alice-search-tools` unverändert |
+| AK-65 | nicht live geprüft | nach dem Deploy: `GET /status` (`classify.by_folder`), Stichprobe durch den Menschen |
+| EC-14, EC-15 | nicht live geprüft | hängen am echten LLM; Prompt enthält die Regel |
+| EC-16 | ✅ | Cursor im Marker, zweiter Start gibt nichts frei (`test_recategorize_once`) |
+
+Suiten `alice-mail-import` (95), `alice-chat-stream` (429), `alice-wiki-ingest` (51) grün.
