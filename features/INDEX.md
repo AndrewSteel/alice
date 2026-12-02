@@ -37,7 +37,7 @@ Status: `Roadmap` → `Planned` (Spec fertig) → `Architected` → `In Progress
 | PROJ-126 | 4.2 | Vorschaubilder aus dem neuen ETL — Thumbnails für Dokumente, Mails und Bilder, begrenzte Parallelität; ersetzt `alice-dms-thumbnailer`-Workflow und -Backfill | Deployed | features/PROJ-126-vorschaubilder-etl/ |
 | PROJ-127 | 4.3 | RAG-Index aus der Quell-Markdown — neue Weaviate-Collections aus den Markdown-Dateien statt Plaintext, Sync bei Änderung/Löschung, Bildsuche bleibt erhalten | Approved | features/PROJ-127-rag-index-quell-markdown/ |
 | PROJ-128 | 4.3 | Such-Tools als Service — Dokument-, Mail- und Bildsuche plus Details für den Agenten; ersetzt `alice-tool-search` und `alice-mail-tools` | Deployed | features/PROJ-128-such-tools-service/ |
-| PROJ-129 | 4.3 | Wiki-Ingest — lokales LLM pflegt je neuer Quell-Markdown die betroffenen Wiki-Seiten (Personen, Organisationen, Verträge, Konten/Depots, Orte, Themen, Index) im Hintergrund, Quellenlink je Aussage, Git-Commit | Planned | features/PROJ-129-wiki-ingest/ |
+| PROJ-129 | 4.3 | Wiki-Ingest — lokales LLM pflegt je neuer Quell-Markdown die betroffenen Wiki-Seiten (Personen, Organisationen, Verträge, Konten/Depots, Orte, Themen, Index) im Hintergrund, Quellenlink je Aussage, Git-Commit | Approved | features/PROJ-129-wiki-ingest/ |
 | PROJ-130 | 4.3 | Wiki-Lint nächtlich — Widersprüche, verwaiste Seiten, fehlende/kaputte Links finden und beheben | Roadmap | |
 | PROJ-131 | 4.3 | Wiki-Ansicht in der WebApp — nur lesen, Navigation über Links, Suche, Sprung zur Quell-Markdown bzw. zum Original; für `haushalt`/`admin` | Roadmap | |
 | PROJ-132 | 4.3 | Wiki-Tool für den Agenten — Wiki-Seiten lesen, suchen und Links folgen, zusätzlich zum RAG | Roadmap | |

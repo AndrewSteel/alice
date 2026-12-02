@@ -42,6 +42,7 @@ STACKS ?= \
   automations/alice-thumbnails \
   automations/alice-rag-index \
   automations/alice-search-tools \
+  automations/alice-wiki-ingest \
   ai/ollama \
   ai/llama-3090 \
   ai/openwebui \

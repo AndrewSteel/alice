@@ -141,6 +141,7 @@ class Rebuilds:
         self.lock = asyncio.Lock()  # one tick or control action at a time
         self.on_done = None  # callback(run_id) → automatic reconciliation (AK-17)
         self.db_error: str | None = None
+        self.wiki = None  # PROJ-129: WikiIngestClient; a rebuild from `wiki` discards the wiki first
 
     # ================================================================ start
     async def start(self, start_stage: str, kind: str | None, started_by: str) -> dict:
@@ -191,6 +192,14 @@ class Rebuilds:
                 await con.execute("UPDATE alice.rebuild_runs SET total = $2 WHERE id = $1", run_id, total)
             async with self.pool.acquire() as con:
                 await con.execute("ANALYZE alice.rebuild_items")  # fresh estimates for the progress queries
+            if start_stage == "wiki" and kind is None and self.wiki is not None:  # PROJ-129 AK-47
+                try:
+                    res = await self.wiki.reset(self.s.long_timeout_seconds)
+                    logger.info("Wiki discarded for rebuild run %d (%s files, SCHEMA.md and README.md kept)",
+                                run_id, res.get("removed"))
+                except Exception as exc:
+                    await self._set_state(run_id, "cancelled", f"Wiki konnte nicht verworfen werden: {exc}")
+                    raise Rejected(f"Das Wiki konnte nicht verworfen werden, der Lauf wurde abgebrochen: {exc}") from exc
             logger.info("Rebuild run %d started by %s: from stage %s, kind %s, %d sources; scope %s",
                         run_id, started_by, start_stage, kind or "all", total,
                         {k: v["stages"] for k, v in scope.items() if v["stages"]})

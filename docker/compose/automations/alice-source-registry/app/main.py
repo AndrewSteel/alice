@@ -47,6 +47,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from . import markdown as md
 from .config import Settings
 from .gitrepo import RepoUnavailable
+from .wiki import WikiPathInvalid
 from .service import Conflict, Invalid, Locked, NotFound, Registry
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
@@ -495,3 +496,48 @@ async def repo_check(request: Request):
 @app.post("/maintenance/repo-repair")
 async def repo_repair(body: RepairIn, request: Request):
     return await _reg(request).repo_repair([i.model_dump() for i in body.items])
+
+
+# ---------------------------------------------------------------- PROJ-129 (wiki)
+@app.exception_handler(WikiPathInvalid)
+async def _wiki_path_invalid(request: Request, exc: WikiPathInvalid):
+    return JSONResponse(status_code=422, content={"detail": str(exc)})
+
+
+class WikiCommitIn(BaseModel):
+    files: dict[str, str | None] = Field(..., min_length=1, max_length=5000)
+    message: str = Field(..., min_length=1, max_length=300)
+    batch: bool = False
+    key: str = Field("wiki", max_length=40)
+
+
+class WikiReadIn(BaseModel):
+    paths: list[str] = Field(..., min_length=1, max_length=2000)
+
+
+@app.get("/wiki/tree")
+async def wiki_tree(request: Request):
+    """Every file below wiki/ with its blob id; hand changes are committed first (AK-46, AK-54)."""
+    return await _reg(request).wiki_tree()
+
+
+@app.post("/wiki/read")
+async def wiki_read(body: WikiReadIn, request: Request):
+    return await _reg(request).wiki_read(body.paths)
+
+
+@app.post("/wiki/commit")
+async def wiki_commit(body: WikiCommitIn, request: Request):
+    """Write/delete files below wiki/ and commit them in one commit (all or nothing); `batch`: collective commit."""
+    return await _reg(request).wiki_commit(body.files, body.message, body.batch, body.key)
+
+
+@app.post("/wiki/reset")
+async def wiki_reset(request: Request):
+    return await _reg(request).wiki_reset()
+
+
+@app.get("/stages/{stage}/ids")
+async def stage_ids(stage: str, request: Request, kind: list[str] | None = Query(None), after: str | None = None,
+                    limit: int = Query(1000, ge=1, le=5000)):
+    return await _reg(request).stage_ids(stage, kind, after, limit)

@@ -264,3 +264,53 @@ class GitRepo:
             return None
         self.git("commit", "-q", "-m", message, "--", *present, author=author)
         return self.head()
+
+
+# ---------------------------------------------------------------- wiki (PROJ-129)
+WIKI_DIR = "wiki"
+
+
+def _wiki_methods():
+    def wiki_status(self) -> list[str]:
+        """Uncommitted paths below wiki/ (modified, deleted, untracked)."""
+        out = self.git("status", "--porcelain=v1", "-z", "-uall", "--", WIKI_DIR)
+        parts, paths, i = out.split("\0"), [], 0
+        while i < len(parts):
+            entry = parts[i]
+            i += 1
+            if len(entry) < 4:
+                continue
+            paths.append(entry[3:])
+            if entry[0] in "RC":
+                paths.append(parts[i])
+                i += 1
+        return paths
+
+    def wiki_files(self) -> list[str]:
+        """Existing files below wiki/ (tracked or not)."""
+        out = self.git("ls-files", "-z", "-c", "-o", "--exclude-standard", "--", WIKI_DIR)
+        return sorted({p for p in out.split("\0") if p and os.path.isfile(self.abs(p))})
+
+    def tracked_wiki(self) -> list[str]:
+        return [p for p in self.git("ls-files", "-z", "--", WIKI_DIR).split("\0") if p]
+
+    def hash_paths(self, paths: list[str]) -> dict[str, str]:
+        if not paths:
+            return {}
+        out = self.git("hash-object", "--stdin-paths", stdin=("\n".join(self.abs(p) for p in paths) + "\n").encode())
+        return dict(zip(paths, out.split()))
+
+    def in_head(self, rel: str) -> bool:
+        return self._run("cat-file", "-e", f"HEAD:{rel}").returncode == 0
+
+    def restore(self, rel: str) -> None:
+        if self.in_head(rel):
+            self.git("checkout", "HEAD", "--", rel)
+        else:
+            self.remove(rel)
+
+    return wiki_status, wiki_files, tracked_wiki, hash_paths, in_head, restore
+
+
+for _fn in _wiki_methods():
+    setattr(GitRepo, _fn.__name__, _fn)
