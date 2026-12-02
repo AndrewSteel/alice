@@ -574,3 +574,23 @@ def test_looks_binary():
     assert looks_binary("�PNG IHDR JFIF Exif " + "�" * 3 + " hallo welt text")
     assert not looks_binary(DE) and not looks_binary("Kurz") and not looks_binary("")
     assert not looks_binary("Datei IHDR heißt hier einfach so und enthält sonst nur gewöhnlichen Text.")
+
+
+def test_private_use_is_not_binary_and_removed():  # AK-43, EC-15, EC-16
+    from app.text import looks_binary, strip_control, tidy
+    score = "" * 40 + " Ave Maria Bariton Klavier " + "" * 40
+    assert not looks_binary(score)
+    cleaned = tidy(score)
+    assert cleaned.strip() == "Ave Maria Bariton Klavier" and "" not in cleaned
+    assert strip_control(" Punkt eins") == " Punkt eins"
+    assert looks_binary(PNG.decode("latin-1") + "" * 50)
+    assert not looks_binary("Das Wort JFIF und Exif steht hier im normalen Fließtext, sonst nichts Besonderes.")
+
+
+def test_extractor_keeps_words_of_music_page(tmp_path, extractor, monkeypatch):  # AK-43
+    from app.formats import pdf as pdfmod
+    from app.text import Result, Section
+    body = "" * 60 + " Titel Komponist Bariton Klavier " + "" * 60
+    monkeypatch.setattr(extractor, "_extract", lambda path, progress=None: Result(sections=[Section(None, body)]))
+    r = extractor.extract(str(tmp_path / "x.pdf"))
+    assert not r.empty and "Bariton" in r.markdown() and "" not in r.markdown()

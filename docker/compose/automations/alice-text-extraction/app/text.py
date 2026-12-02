@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from .errors import PermanentError
 
 _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+_PRIVATE_USE = re.compile("[\ue000-\uf8ff\U000f0000-\U000ffffd\U00100000-\U0010fffd]")
 _PUNCT = set(".,;:!?()[]{}\"'/\\@#$%&*+-=<>^~`|€£¥°§_«»„“”‘’–—…•·")
 
 
@@ -28,8 +29,13 @@ def decode_text(data: bytes, ext: str) -> str:
     return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
+def strip_private_use(text: str) -> str:
+    """Unicode private-use characters (music/symbol fonts, Wingdings bullets) carry no meaning without the font."""
+    return _PRIVATE_USE.sub("", text)
+
+
 def strip_control(text: str) -> str:
-    return _CONTROL.sub("", text.replace("\r\n", "\n").replace("\r", "\n"))
+    return strip_private_use(_CONTROL.sub("", text.replace("\r\n", "\n").replace("\r", "\n")))
 
 
 def tidy(text: str) -> str:
@@ -69,13 +75,14 @@ _BINARY_SIGNATURES = ("IHDR", "JFIF", "Exif", "IDAT", "PNG\r\n", "GIF87a", "GIF8
 
 
 def _unprintable(c: str) -> bool:
-    return c == "\ufffd" or (not c.isprintable() and not c.isspace()) or unicodedata.category(c) in ("Co", "Cn", "Cs")
+    return c == "\ufffd" or (not c.isprintable() and not c.isspace()) or unicodedata.category(c) in ("Cn", "Cs")
 
 
 def looks_binary(text: str) -> bool:
     """True if an extraction result is mostly unprintable characters or carries binary signatures
     (PNG/JPEG/GIF/PDF/ZIP headers): it is not text and is treated like "no text"."""
-    chars = [c for c in text if not c.isspace()]
+    # private-use characters (music/symbol fonts) are neutral: not counted at all
+    chars = [c for c in text if not c.isspace() and unicodedata.category(c) != "Co"]
     if len(chars) < 8:
         return False
     ratio = sum(map(_unprintable, chars)) / len(chars)
