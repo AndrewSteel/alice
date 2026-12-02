@@ -19,7 +19,7 @@ PROJ-123 holt die Mails aller konfigurierten IMAP-Postfächer in den neuen ETL:
 
 1. **Import:** Neue Mails aus `INBOX` und dem Gesendet-Ordner werden ab dem Startdatum des Postfachs nur lesend vom Server geholt. Jede Mail wird als `*.eml` im **Mail-Archiv** abgelegt, also auf dem NAS, nicht im Git-Repo. Die echten Anhänge sind dabei aus der `.eml` ausgelagert: Sie liegen als einzelne Dateien daneben, und die `.eml` verweist per Link auf sie. Die Mail wird als Quelle `kind: email` im Register angelegt.
 2. **Mail-Markdown:** Aus der archivierten `.eml` entsteht die Quell-Markdown. Das Frontmatter enthält die Mail-Felder, der Inhaltsteil den Mailtext als Markdown und die Links auf die Anhänge. Dafür ist kein LLM nötig.
-3. **Kategorie und Zusammenfassung:** Eine LLM-Stufe setzt `category` (Wichtig/Werbung/Social/Spam) und eine kurze deutsche `summary`. Sie läuft als Hintergrundlast.
+3. **Kategorie und Zusammenfassung:** Eine LLM-Stufe setzt `category` (Wichtig/Benachrichtigung/Werbung/Social/Spam) und eine kurze deutsche `summary`. Sie läuft als Hintergrundlast.
 4. **Abgleich:** Jede Nacht wird je Postfach und Ordner mit dem Server abgeglichen. Mails, die dort verschwunden sind, werden `deleted`. Das Archiv bleibt dabei erhalten.
 
 PROJ-123 **ersetzt** die n8n-Workflows `alice-mail-sync`, `alice-mail-attachment-processor`, `alice-mail-attachment-backfill` und `alice-mail-reconcile`. Sie werden mit dem Deploy deaktiviert, es gibt keinen Parallelbetrieb. Bis PROJ-127/128 gibt es keine Mail-Suche über neue Mails im Chat. Das ist bewusst in Kauf genommen.
@@ -32,7 +32,7 @@ Das Feature hat keine neue Oberfläche. Der bestehende Settings-Tab „E-Mail-Po
 - Als Haushaltsmitglied möchte ich jede Mail aus Posteingang und Gesendet als lesbare Markdown-Datei in der Quelle der Wahrheit finden, damit Alice später Fragen zu Mails mit Quellenangabe beantworten kann.
 - Als Haushaltsmitglied möchte ich, dass Mails auch dann in Alice erhalten bleiben, wenn ich sie im Postfach lösche, damit ich Speicherplatz beim Mailanbieter sparen kann, ohne Wissen zu verlieren.
 - Als Haushaltsmitglied möchte ich die Anhänge einer Mail als eigene Dateien neben der Mail finden, damit sie später wie jedes andere Dokument verarbeitet werden können (PROJ-124).
-- Als Haushaltsmitglied möchte ich an jeder Mail eine Kategorie (Wichtig/Werbung/Social/Spam) und eine kurze Zusammenfassung sehen, damit ich und Alice Wichtiges von Werbung unterscheiden können.
+- Als Haushaltsmitglied möchte ich an jeder Mail eine Kategorie (Wichtig/Benachrichtigung/Werbung/Social/Spam) und eine kurze Zusammenfassung sehen, damit ich und Alice Wichtiges von Werbung unterscheiden können.
 - Als Admin möchte ich im Settings-Tab sehen, ob ein Postfach erreichbar ist und wann zuletzt importiert wurde, damit ich Zugangsprobleme schnell bemerke.
 - Als Admin möchte ich die gesamte Mail-Historie ab dem Startdatum ohne Eingriff importieren lassen, ohne dass Chat und Sprache dabei langsamer werden.
 - Als Admin möchte ich die Mail-Markdowns jederzeit aus dem Archiv neu erzeugen können, auch ohne Verbindung zum Mailserver.
@@ -79,7 +79,7 @@ Das Feature hat keine neue Oberfläche. Der bestehende Settings-Tab „E-Mail-Po
 | `locations` | Postfach + Ordner + UID je Fundort |
 | `archive` | Pfad der `.eml` im Mail-Archiv |
 | `attachments` | Liste der echten Anhänge mit Dateiname, MIME-Typ, Größe und Pfad im Archiv. Die Quell-`id` je Anhang trägt PROJ-124 nach |
-| `category` | `important` / `promotion` / `social` / `spam` (leer bis zur Kategorisierung) |
+| `category` | `important` / `notification` / `promotion` / `social` / `spam` (leer bis zur Kategorisierung) |
 | `summary` | kurze deutsche Zusammenfassung, 2–3 Sätze (leer bis zur Kategorisierung) |
 | `language` | Sprache des Mailtexts, ohne LLM erkannt; leer bei zu wenig Text |
 
@@ -103,7 +103,18 @@ Das Feature hat keine neue Oberfläche. Der bestehende Settings-Tab „E-Mail-Po
 - Ändert sich der Inhalt der Mail-Markdown (neue Erzeugung, Hand-Korrektur), gelten die Regeln aus PROJ-115 für abhängige Stufen.
 
 ### Kategorisierung (Stufe `classify`)
-- Das LLM bekommt Absender, Empfänger, Betreff und den Anfang des Mailtexts (Länge konfigurierbar) und liefert eine der vier Kategorien und eine Zusammenfassung.
+- Das LLM bekommt Absender, Empfänger, Betreff und den Anfang des Mailtexts (Länge konfigurierbar) und liefert eine der fünf Kategorien und eine Zusammenfassung.
+- **Kategorien:**
+
+| Kategorie | Anzeige | Gehört dazu |
+|---|---|---|
+| `important` | Wichtig | Mails von Menschen (persönlich oder geschäftlich, auch eigene gesendete Mails und von Menschen weitergeleitete Mails) und Mails mit echtem Inhalt oder Handlungsbedarf: Korrespondenz mit Behörden, Anwalt, Handwerker, Versicherung, Arbeitgeber; Verträge, Vertragsänderungen, Kündigungen, Mahnungen, Fristen; Rechnungen und Bescheide, deren Inhalt im Mailtext steht |
+| `notification` | Benachrichtigung | automatisch erzeugte Mitteilungen von Firmen und Systemen ohne eigenen Inhalt über den Hinweis hinaus: Versand- und Lieferstatus, Bestell- und Buchungsbestätigungen, „Ihre Rechnung / Ihr Kontoauszug ist online“, Passwort, Login, Sicherheitshinweise, Konto- und Datenschutzänderungen, Termin-Erinnerungen von Systemen, Status- und Fehlermeldungen von Geräten und Diensten |
+| `promotion` | Werbung | Werbung, Angebote, Rabattaktionen, **Newsletter und redaktionelle Rundmails** (auch ohne Angebot) |
+| `social` | Social | Benachrichtigungen sozialer Netzwerke und Plattformen (neue Follower, Kommentare, Nachrichten-Hinweise) |
+| `spam` | Spam | unerwünschte Massenmails, Betrugs- und Phishing-Versuche |
+
+- Im Zweifel zwischen `notification` und `important` entscheidet, ob ein Mensch die Mail geschrieben hat oder ob sie Handlungsbedarf bzw. Inhalt trägt, der nicht anderswo (Anhang, Kundenportal) steht.
 - Der Aufruf geht über `alice-llm-gateway` als Hintergrundlast (niedrigste Priorität) und ausdrücklich ohne „Thinking“. Der Chat hat immer Vorrang.
 - Liefert das LLM eine ungültige Kategorie oder unbrauchbare Antwort, gilt das als vorübergehender Fehler mit Backoff aus PROJ-115.
 - Die Zusammenfassung ist immer deutsch, unabhängig von der Sprache der Mail (wie die Dokument-Zusammenfassung in PROJ-118).
@@ -210,6 +221,12 @@ Das Feature hat keine neue Oberfläche. Der bestehende Settings-Tab „E-Mail-Po
 - [ ] AK-30: Angenommen ein englischer Mailtext, wenn er kategorisiert wird, dann wird die Zusammenfassung auf Deutsch angefordert.
 - [ ] AK-31: Angenommen der LLM-Mock liefert eine unbekannte Kategorie bzw. ist nicht erreichbar, wenn die Stufe läuft, dann steht `classify` auf `failed` mit Fehlermeldung und Backoff nach PROJ-115. Die Mail-Markdown ist im Übrigen unverändert und vollständig.
 - [ ] AK-32: Angenommen `category` steht in `manual`, wenn die Stufe erneut läuft, dann bleibt die Kategorie unverändert, `summary` wird aktualisiert.
+- [ ] AK-59: Angenommen ein LLM-Mock, der „Benachrichtigung“ bzw. `notification` liefert, wenn die Stufe läuft, dann steht `category: notification`, und `classify` ist `done`; die Werte `important`, `notification`, `promotion`, `social`, `spam` (und ihre deutschen Entsprechungen) werden angenommen, alles andere ist eine ungültige Kategorie (AK-31).
+- [ ] AK-60: Angenommen die Stufe `classify` ruft das LLM, wenn man den Prompt am Gateway-Mock prüft, dann enthält er alle fünf Kategorien mit den Abgrenzungen aus der Tabelle „Kategorien“, darunter ausdrücklich: Newsletter → `promotion`, automatische Mitteilungen (Versand, „Rechnung ist online“, Passwort/Login) → `notification`, Mails von Menschen → `important`.
+- [ ] AK-61: Angenommen der Dienst wird mit dieser Änderung zum ersten Mal gestartet und es gibt Mails mit `classify` = `done`, wenn er läuft, dann setzt er `classify` aller Mails einmalig wieder auf `pending` (ein erneuter Start tut das nicht noch einmal), die Mails werden als Hintergrundlast neu kategorisiert, `category` und `summary` werden ersetzt, und neue Mails haben Vorrang.
+- [ ] AK-62: Angenommen eine Mail mit `category` in `manual`, wenn die Neukategorisierung (AK-61) läuft, dann bleibt ihre Kategorie unverändert; nur `summary` wird erneuert (AK-32).
+- [ ] AK-63: Angenommen die Neukategorisierung läuft, wenn man das Register und die Commits prüft, dann werden Sammel-Commits nach PROJ-115 geschrieben, Fehlversuche folgen dem Backoff aus PROJ-115, und Mails, deren Kategorie sich ändert, lösen die Folgestufen nach PROJ-115 aus (z. B. `wiki` nach PROJ-129: `important` → `notification` entfernt die Wiki-Beiträge der Mail).
+- [ ] AK-64: Angenommen die Mail-Suche des Agenten (PROJ-128), wenn man ihre Tool-Beschreibung liest und nach `category: notification` filtert, dann nennt die Beschreibung alle fünf Kategorien, und der Filter liefert nur Mails dieser Kategorie.
 
 ### Abgleich und Löschen
 - [ ] AK-33: Angenommen eine importierte Mail wird auf dem Server gelöscht, wenn der Nachtlauf läuft, dann wird ihr Fundort entfernt, die Quelle ist `deleted`, die Markdown liegt unter `deleted/emails/…` mit `deleted: <Zeitpunkt>`, und `.eml` sowie Anhänge liegen weiter unverändert im Archiv.
@@ -248,6 +265,7 @@ Das Feature hat keine neue Oberfläche. Der bestehende Settings-Tab „E-Mail-Po
 - [ ] AK-56: Angenommen die Deploy-Schritte des PRs, wenn man sie liest, dann deaktivieren sie `alice-mail-sync`, `alice-mail-attachment-processor`, `alice-mail-attachment-backfill` und `alice-mail-reconcile`, und `alice-mail-api`, `alice-mail-tools` sowie `alice-mail-reader` bleiben unverändert.
 - [ ] AK-57 (Live-Test nach Deploy): Angenommen das produktive Postfach, wenn der Erstimport abgeschlossen ist, dann haben alle Mails aus `INBOX` und Gesendet ab Startdatum eine Mail-Markdown, die Anhänge liegen im Archiv, der Abgleich meldet keine Lücken, und Chat und Sprache waren während des Imports spürbar unverändert.
 - [ ] AK-58 (Live-Test nach Deploy): Angenommen eine Testmail mit PDF-Anhang an das produktive Postfach, wenn sie eingeht, dann steht sie nach spätestens 15 min mit Anhang-Link in der Quelle der Wahrheit, und später mit plausibler Kategorie und Zusammenfassung.
+- [ ] AK-65 (Live-Test nach Deploy): Angenommen die Neukategorisierung (AK-61) ist abgeschlossen, wenn der Admin die Verteilung je Kategorie abruft (Register/ETL-Status oder Log), dann ist sie für INBOX und Gesendet getrennt sichtbar; eine Zufallsstichprobe von 50 INBOX-Mails wird vom Menschen geprüft, und mindestens 45 sind plausibel eingestuft (insbesondere Newsletter nicht als `important`, Versand-/Konto-Mitteilungen als `notification`).
 
 ## Edge Cases
 - EC-1: Mail an sich selbst → liegt in `INBOX` und Gesendet → eine Quelle, zwei Fundorte (AK-7).
@@ -260,7 +278,10 @@ Das Feature hat keine neue Oberfläche. Der bestehende Settings-Tab „E-Mail-Po
 - EC-8: Verschlüsselte oder signierte Mail (S/MIME, PGP) → wird archiviert, Inhalt so weit lesbar übernommen. Verschlüsselter Inhalt wird nicht entschlüsselt, die Markdown vermerkt „verschlüsselt“.
 - EC-9: Kalendereinladung (`text/calendar`) → zählt als echter Anhang.
 - EC-10: Postfach-Anzeigename wird geändert → Archivpfad und Fundorte bleiben stabil.
-- EC-11: Hand-Korrektur der Kategorie in der Markdown → steht in `manual`, wird nie überschrieben (AK-32).
+- EC-11: Hand-Korrektur der Kategorie in der Markdown → steht in `manual`, wird nie überschrieben (AK-32), auch nicht bei der Neukategorisierung (AK-62).
+- EC-14: Von einem Menschen weitergeleitete Benachrichtigung (z. B. „Fwd: Buchungsbestätigung“ mit eigener Zeile) → `important`; reine automatische Weiterleitung ohne eigenen Text → Kategorie des weitergeleiteten Inhalts.
+- EC-15: Rechnungsmail mit PDF-Anhang und nur einem Hinweistext („anbei Ihre Rechnung“) → `notification`; die Rechnung selbst fließt als Anhang-Dokument (PROJ-124) in DB, RAG und Wiki.
+- EC-16: Neukategorisierung wird durch Neustart unterbrochen → läuft fortsetzbar weiter, bereits neu eingestufte Mails werden nicht erneut eingestuft.
 - EC-12: Restart von Redis → keine Auswirkung, Fortschritt und Zustand kommen aus PostgreSQL bzw. dem Register.
 - EC-13: Zwei Postfächer mit demselben IMAP-Konto → jede Mail eine Quelle mit Fundorten in beiden Postfächern (AK-7).
 
@@ -289,6 +310,9 @@ Das Feature hat keine neue Oberfläche. Der bestehende Settings-Tab „E-Mail-Po
 - Alter Mail-Import wird mit dem Deploy abgeschaltet, kein Parallelbetrieb: Die bisherigen Mail-Antworten im Chat sind ohnehin unbrauchbar. Doppelte Arbeit lohnt nicht, auf Mail-Anfragen wird bis PROJ-127/128 verzichtet. `alice-mail-api`/`-reader` bleiben für die Settings bis PROJ-140, `alice-mail-tools` bis PROJ-128 (2026-11-26)
 - PROJ-123 pflegt die Statusfelder des Postfachs, damit der Settings-Tab ohne Frontend-Änderung aussagekräftig bleibt (2026-11-26)
 - Proaktive Benachrichtigungen bei „Wichtig“-Mails entfallen ersatzlos, eigener Roadmap-Eintrag PROJ-143: Das ist ein Nutzer-Feature, kein ETL (2026-11-26)
+- Fünfte Kategorie `notification` (Anzeige „Benachrichtigung“) und Newsletter ausdrücklich unter `promotion`: Im Live-Betrieb waren 6.053 von 7.624 Mails (79 %) `important`, weil automatische Mitteilungen keinen Platz hatten und Newsletter durchrutschten. Das machte „Wichtig“ als Filter fast wertlos und hätte den Wiki-Bestand (PROJ-129) auf ~6.000 Mails aufgebläht. Eigene Kategorie statt nur schärferer Definitionen, weil das LLM Benachrichtigungen sonst zwischen zwei falschen Kategorien einordnen muss (2026-12-02)
+- Einmalige Neukategorisierung aller Mails (nicht nur `important`, auch `social` enthält Systemmails) automatisch als Hintergrundlast ohne Freigabe und Zeitfenster: kurze Aufrufe (~10–20 h GPU insgesamt), Chat hat Vorrang; `manual`-Kategorien bleiben geschützt (2026-12-02)
+- Die Mail-Suche des Agenten kennt die neue Kategorie (Ausnahme von „keine Änderung an `alice-mail-tools`“ — die Suche liegt inzwischen in PROJ-128) (2026-12-02)
 - Erstimport als Massenlauf mit Sammel-Commits, fortsetzbar; neue Mails haben Vorrang vor der Historie (2026-11-26)
 - Neuaufbau erzeugt Mail-Markdowns aus dem Archiv, nicht vom IMAP-Server: Gelöschte Mails bleiben erhalten, kein Mailserver nötig. Deshalb ist `extract` für Mails die Erzeugung aus der `.eml` (2026-11-26)
 - PROJ-120 bekommt die Abgleich-Ebenen „IMAP ↔ Register“ und „Register ↔ Mail-Archiv“ (2026-11-26)
