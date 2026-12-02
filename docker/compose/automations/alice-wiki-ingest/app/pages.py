@@ -7,6 +7,7 @@ of the content of SCHEMA.md or the quality of the answer.
 """
 from __future__ import annotations
 
+import hashlib
 import re
 import secrets
 import unicodedata
@@ -93,6 +94,114 @@ def one_line(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
+# ---------------------------------------------------------------- identifiers, masking, Latin titles
+IBAN_RE = re.compile(r"\b[A-Za-z]{2}\d{2}(?: ?[A-Za-z0-9]{4}){2,7}(?: ?[A-Za-z0-9]{1,3})?\b")
+ISIN_RE = re.compile(r"\b[A-Z]{2}[A-Z0-9]{9}[0-9]\b")
+WKN_RE = re.compile(r"\bWKN\b[:\s#]*([A-Z0-9]{6})\b", re.I)
+LABELED_NUMBER = re.compile(
+    r"(?P<label>(?P<kind>depot|konto|account)\w*(?:[\s-]*(?:nr|no|number)\b\.?)?[\s:#]*)(?P<num>\d[\d ./-]{3,24}\d)", re.I)
+LONG_NUMBER = re.compile(r"\b\d{8,}\b")
+
+
+def _alnum(text: str) -> str:
+    return re.sub(r"[^A-Z0-9]", "", str(text).upper())
+
+
+def iban_valid(raw: str) -> bool:
+    iban = _alnum(raw)
+    if not 15 <= len(iban) <= 34 or not iban[:2].isalpha() or not iban[2:4].isdigit():
+        return False
+    num = "".join(str(int(c, 36)) for c in iban[4:] + iban[:4])
+    return int(num) % 97 == 1
+
+
+def to_ident(kind: str, raw: str) -> list[str]:
+    """Normalized identifiers of one raw value. IBAN, account and depot numbers are stored hashed (the page
+    must not carry them in clear text), ISIN and WKN are public and stored normalized."""
+    def h(k, v):
+        return f"{k}:" + hashlib.sha256(v.encode()).hexdigest()[:16]
+    value = _alnum(raw)
+    if kind == "iban" and iban_valid(value):
+        out = [h("iban", value)]
+        if value.startswith("DE") and len(value) == 22:  # the account number of a German IBAN is its last 10 digits
+            out.append(h("acct", value[-10:].lstrip("0")))
+        return out
+    if kind in ("depot", "account", "acct"):
+        digits = re.sub(r"\D", "", str(raw)).lstrip("0")
+        return [h("depot" if kind == "depot" else "acct", digits)] if len(digits) >= 4 else []
+    if kind == "isin" and ISIN_RE.fullmatch(value):
+        return [f"isin:{value}"]
+    if kind == "wkn" and re.fullmatch(r"[A-Z0-9]{6}", value):
+        return [f"wkn:{value}"]
+    return []
+
+
+def scan_identifiers(text: str) -> list[tuple[str, str]]:
+    """(kind, raw value) of every identifier found in a text."""
+    text = str(text or "")
+    out = [("iban", m.group(0)) for m in IBAN_RE.finditer(text) if iban_valid(m.group(0))]
+    out += [("isin", m.group(0)) for m in ISIN_RE.finditer(text)]
+    out += [("wkn", m.group(1)) for m in WKN_RE.finditer(text)]
+    for m in LABELED_NUMBER.finditer(text):
+        out.append(("depot" if m["kind"].lower() == "depot" else "account", m["num"]))
+    return out
+
+
+def extract_idents(text: str) -> set[str]:
+    return {i for kind, raw in scan_identifiers(text) for i in to_ident(kind, raw)}
+
+
+def classify_identifier(kind, raw) -> tuple[str, str] | None:
+    """An identifier named by the LLM: (kind, value) or None if it cannot be classified."""
+    raw = str(raw or "").strip()
+    kind = str(kind or "").strip().lower()
+    if kind in ("iban", "isin", "wkn", "depot", "account", "acct"):
+        return kind, raw
+    if iban_valid(raw):
+        return "iban", raw
+    if ISIN_RE.fullmatch(_alnum(raw)):
+        return "isin", raw
+    return None
+
+
+def mask_numbers(text: str, strict: bool = False) -> str:
+    """Account numbers are only written shortened (last 4 digits): IBAN, numbers after Konto/Depot/account.
+    `strict` (account pages) also shortens any run of 8 or more digits. The service enforces this regardless
+    of SCHEMA.md; the page is still found again through its hashed identifiers."""
+    def iban(m):
+        return "…" + _alnum(m.group(0))[-4:] if iban_valid(m.group(0)) else m.group(0)
+
+    def labeled(m):
+        digits = re.sub(r"\D", "", m["num"])
+        return m["label"] + "…" + digits[-4:]
+    text = IBAN_RE.sub(iban, str(text))
+    text = LABELED_NUMBER.sub(labeled, text)
+    if strict:
+        text = LONG_NUMBER.sub(lambda m: "…" + m.group(0)[-4:], text)
+    return text
+
+
+def has_latin(text: str) -> bool:
+    return any(c.isalpha() and unicodedata.name(c, "").startswith("LATIN") for c in text)
+
+
+def latin_title(title: str, aliases: list[str]) -> tuple[str, list[str]]:
+    """The title is written in Latin script (spec: language). A title without Latin letters is replaced by the
+    first alias that has some (the old title becomes an alias); without such an alias the answer is rejected."""
+    if has_latin(title):
+        return title, aliases
+    for a in aliases:
+        if has_latin(a):
+            return a, [title, *[x for x in aliases if x != a]]
+    raise Rejected(f"Seitentitel „{title[:60]}“ hat keine lateinischen Buchstaben und kein Alias in lateinischer Schrift")
+
+
+def add_idents(page: "Page", idents) -> int:
+    new = [i for i in sorted(set(idents)) if i not in page.idents]
+    page.idents.extend(new)
+    return len(new)
+
+
 @dataclass
 class Statement:
     id: str
@@ -129,6 +238,7 @@ class Page:
     path: str = ""
     blob: str = ""
     extra: dict = field(default_factory=dict)  # unknown frontmatter keys survive
+    idents: list[str] = field(default_factory=list)  # normalized identifiers (see `to_ident`), never in clear text
 
     def statements(self):
         for sec in self.sections:
@@ -150,11 +260,13 @@ class Page:
         sections = [Section(s.name, [Statement(i.id, i.text, list(i.sources), i.state, i.date, i.by)
                                      if isinstance(i, Statement) else i for i in s.items]) for s in self.sections]
         return Page(self.id, self.type, self.title, list(self.aliases), sections, self.path, self.blob,
-                    dict(self.extra))
+                    dict(self.extra), list(self.idents))
 
     def render(self) -> str:
-        fm = {"type": self.type, "id": self.id, "title": self.title, "aliases": self.aliases,
-              "sources": self.sources, **self.extra, "schema": SCHEMA_VERSION}
+        fm = {"type": self.type, "id": self.id, "title": self.title, "aliases": self.aliases}
+        if self.idents:
+            fm["idents"] = sorted(self.idents)
+        fm.update({"sources": self.sources, **self.extra, "schema": SCHEMA_VERSION})
         head = yaml.safe_dump(fm, allow_unicode=True, sort_keys=False, default_flow_style=False, width=10_000)
         out = [f"---\n{head}---\n", f"# {self.title}\n"]
         for sec in self.sections:
@@ -208,8 +320,12 @@ def parse(text: str, path: str = "") -> Page:
     sources = fm.get("sources") or []
     if not isinstance(sources, list) or any(not isinstance(s, str) or not SOURCE_ID.match(s) for s in sources):
         raise PageInvalid("sources ist keine Liste von Quell-IDs")
-    extra = {k: v for k, v in fm.items() if k not in ("type", "id", "title", "aliases", "sources", "schema")}
-    page = Page(pid, typ, title.strip(), [str(a) for a in aliases], [], path, "", extra)
+    extra = {k: v for k, v in fm.items() if k not in ("type", "id", "title", "aliases", "sources", "schema", "idents")}
+    idents = fm.get("idents") or []
+    if not isinstance(idents, list):
+        raise PageInvalid("idents ist keine Liste von Texten")
+    page = Page(pid, typ, title.strip(), [str(a) for a in aliases], [], path, "", extra,
+                [str(i) for i in idents if isinstance(i, (str, int))])
     section = None
     for line in body.splitlines():
         if line.startswith("# ") and section is None and not page.sections:
@@ -294,7 +410,7 @@ def _ids(page: Page) -> set[str]:
     return {s.id for s in page.statements()}
 
 
-def clean_text(text, known_pages: set[str], local_refs: dict[str, str]) -> str:
+def clean_text(text, known_pages: set[str], local_refs: dict[str, str], strict_mask: bool = False) -> str:
     """Statement text: one line; links to pages that exist (or are created in this ingest) stay, all other
     links are written as plain text (AK-18); source links come only from the `sources` list."""
     def link(m):
@@ -306,7 +422,7 @@ def clean_text(text, known_pages: set[str], local_refs: dict[str, str]) -> str:
         elif scheme in ("http", "https", "mailto"):
             return m.group(0)
         return label
-    return _LINK.sub(link, one_line(text))
+    return mask_numbers(_LINK.sub(link, one_line(text)), strict_mask)
 
 
 def _check_date(value) -> str | None:
@@ -329,12 +445,18 @@ def apply_page_ops(page: Page, ops: list[dict], ctx: Context, known_pages: set[s
     changes = 0
     refs: dict[str, str] = {}
     allowed_here = ctx.allowed | set(page.sources)
+    pending: dict[str, str] = {}  # ref of an 'add' of this page → its statement id (also for marks written before it)
+    for op in ops:
+        if isinstance(op, dict) and op.get("op") == "add" and op.get("ref"):
+            if not (op.get("id") and STMT_ID.match(str(op["id"]))):
+                op["id"] = new_id()
+            pending[str(op["ref"])] = str(op["id"])
     for n, op in enumerate(ops, 1):
         if not isinstance(op, dict):
             raise Rejected(f"Operation {n} ist kein Objekt")
         kind = op.get("op")
         if kind == "add":
-            text = clean_text(op.get("text") or "", known_pages, local_refs)
+            text = clean_text(op.get("text") or "", known_pages, local_refs, page.type == "account")
             if not text:
                 raise Rejected(f"Aussage {n} ohne Text")
             if len(text) > MAX_TEXT:
@@ -393,7 +515,11 @@ def apply_page_ops(page: Page, ops: list[dict], ctx: Context, known_pages: set[s
                 stmt.state = state
                 by = op.get("by")
                 if by:
-                    stmt.by = refs.get(str(by), str(by)) if (refs.get(str(by)) or page.stmt(str(by))) else None
+                    by_id = pending.get(str(by), str(by))
+                    if by_id == sid:
+                        raise Rejected(f"Aussage {sid} auf „{page.title}“ verweist mit by auf sich selbst; "
+                                       "by muss auf die neuere Aussage zeigen, die sie ablöst")
+                    stmt.by = by_id if (page.stmt(by_id) or by_id in pending.values()) else None
                 changes += 1
         else:
             raise Rejected(f"Unbekannte Operation {kind!r}")

@@ -24,6 +24,16 @@ Geprüft mit Wegwerf-Postgres/Redis, echtem Register (in-process), temporärem G
 | AK-57 | ✅ (durch Lesen) | `app/templates/SCHEMA.md`: Seitentypen, sieben Zustände, Widerspruch, Belege, Entwicklung, Konfliktprioritäten, Sprache; keine `raw/`/`sources/`/`log.md`/Query/Web/Obsidian-Abschnitte |
 | AK-50–52 | ⏳ nicht live geprüft | nur mit echtem LLM/Daten nach Deploy |
 
+## Nachtrag #33 (Fehler aus Live-Test AK-50)
+| Punkt | Ergebnis | Nachweis |
+|---|---|---|
+| 1 Dubletten über Kennungen (AK-16, AK-22, EC-3) | ✅ | `test_same_identifier_same_page_despite_name_and_spelling`, `test_security_same_isin_new_fund_name`, `test_invented_identifier_is_not_stored`, `test_identifiers_are_normalized_and_hashed` |
+| 2 Depot ↔ Wertpapier (AK-22, AK-24) | ✅ | `test_depot_and_securities_are_linked_both_ways` |
+| 3 Kürzung | ✅ | `test_numbers_are_shortened`, `test_numbers_in_statements_are_shortened_on_every_page` |
+| 4 Lateinischer Titel | ✅ | `test_title_needs_latin_letters`, `test_non_latin_title_replaced_by_latin_alias`, `test_non_latin_title_without_alias_is_rejected` |
+| 5 `by` Selbstverweis (AK-21) | ✅ | `test_outdated_must_not_point_to_itself`, `test_outdated_pointing_to_itself_is_rejected` |
+| Live-Neuaufbau der 40 Quellen | ⏳ Mensch | `POST /rebuild/reset`, Quellen erneut einspielen, vergleichen |
+
 ## Sicherheit
 - Keine Route in nginx, keine Zugangsdaten im Repo (`.env.example` nur Platzhalter); Wiki-Pfade im Register werden gegen `wiki/…​.md` ohne `..` geprüft (Test `test_only_paths_below_wiki`).
 - LLM nur über das Gateway mit Hintergrund-Schlüssel; Antworten werden nie als Seitendatei übernommen, nur als geprüfte Operationen.

@@ -80,6 +80,7 @@ Answer format:
     "ref": "<short local name of a NEW page, used in links as page:<ref>>",
     "type": "person|organization|contract|account|security|place|topic",   (required for new pages)
     "title": "<title>", "aliases": ["<other spellings>"],
+    "identifiers": [{{"kind": "iban|account|depot|isin|wkn", "value": "<exactly as in the source>"}}],
     "operations": [
       {{"op": "add", "section": "<section name>", "text": "<one statement, one line>",
         "state": "fact|synthesis|interpretation|hypothesis|open_question|contradiction|outdated",
@@ -100,6 +101,13 @@ Rules the service enforces (an answer that breaks one is rejected completely):
   processed source is dropped. Statements of other sources are never removed: mark them "outdated" (a newer source
   changes the value; keep the old statement, add the new one with its date) or "contradiction" (sources disagree;
   add a statement that names both sources, mark both).
+- Accounts, depots and securities: always list their identifiers (IBAN, account number, depot number, ISIN, WKN)
+  in "identifiers"; the same identifier is always the same page, even if the name differs. Write IBAN, account
+  and depot numbers in texts, titles and aliases only shortened to the last 4 digits (…1234); the service
+  shortens them anyway. A depot page links the securities in it and a security page links its depot(s)
+  (the service adds these links when the source names both).
+- The page title is in Latin script; a title without Latin letters is rejected. "by" of a "mark" points to the
+  NEWER statement that replaces it, never to the marked statement itself.
 - Prefer existing pages (check titles AND aliases) over new pages. No page for passing mentions.
 - Statements that the processed source already made on a page are shown with their id; when you re-derive a
   changed source, statements of this source that are no longer true are simply not re-added.
@@ -212,8 +220,52 @@ class Ingest:
         for isin in set(ISIN.findall(text)):
             for pid in store.names.get(P.norm(isin), ()):
                 scored[pid] = scored.get(pid, 0) + 50
+        for ident in self.source_idents(src, text):  # same identifier = same page, whatever the name (AK-16)
+            for pid in store.idents.get(ident, ()):
+                scored[pid] = scored.get(pid, 0) + 60
         ranked = sorted(scored, key=lambda p: (-scored[p], p))
         return ranked[: max(self.s.max_candidates, len(store.by_source.get(src.id, ())) )]
+
+    @staticmethod
+    def source_idents(src: SourceInput, text: str) -> set[str]:
+        return P.extract_idents(" ".join([src.title or "", json.dumps(src.frontmatter or {}, ensure_ascii=False),
+                                          text]))
+
+    @staticmethod
+    def source_alnum(src: SourceInput, text: str) -> str:
+        parts = [src.title or "", text, *[str(p.get("content") or "") for p in src.parents]]
+        return P._alnum(" ".join(parts))
+
+    @staticmethod
+    def entry_idents(e: dict, alnum: str, src_pairs: list | None = None, typ: str | None = None) -> set[str]:
+        """Identifiers of one page entry: named by the LLM or found in its title, aliases and statements. Only
+        what really stands in the source counts (no invented identifiers)."""
+        pairs = []
+        for item in e.get("identifiers") or []:
+            if isinstance(item, dict):
+                c = P.classify_identifier(item.get("kind"), item.get("value"))
+            elif isinstance(item, (str, int)):
+                c = P.classify_identifier("", item)
+            else:
+                c = None
+            if c:
+                pairs.append(c)
+        texts = [str(e.get("title") or ""), *[str(a) for a in e.get("aliases") or [] if isinstance(a, (str, int))]]
+        texts += [str(o.get("text") or "") for o in e.get("operations") or [] if isinstance(o, dict)]
+        for t in texts:
+            pairs += P.scan_identifiers(t)
+        out: set[str] = set()
+        for kind, raw in pairs:
+            digits = re.sub(r"\D", "", raw).lstrip("0")
+            probe = P._alnum(raw) if kind in ("iban", "isin", "wkn") else digits
+            if probe and probe in alnum:
+                out.update(P.to_ident(kind, raw))
+        if not out and src_pairs:  # the LLM named none: a source with exactly one fitting identifier gives it
+            fit = [(k, r) for k, r in src_pairs if k == "isin"] if typ == "security" else \
+                  [(k, r) for k, r in src_pairs if k in ("iban", "depot", "account")] if typ == "account" else []
+            if len({tuple(P.to_ident(k, r)) for k, r in fit}) == 1:
+                out.update(P.to_ident(*fit[0]))
+        return out
 
     def check_broken(self, src: SourceInput, text: str) -> None:
         hay = P.norm(" ".join([src.title or "", text]))
@@ -239,7 +291,7 @@ class Ingest:
         out += ["", f"SOURCE TEXT (part {n} of {total})", "-----", part, "-----"]
         return "\n".join(out)
 
-    def _resolve(self, answer: dict, work: dict[str, P.Page], created: dict[str, dict]) -> list[tuple]:
+    def _resolve(self, answer: dict, work: dict[str, P.Page], created: dict[str, dict], alnum: str = "", src_pairs: list | None = None) -> list[tuple]:
         entries = answer.get("pages")
         if not isinstance(entries, list):
             raise P.Rejected("Antwort ohne Liste „pages“")
@@ -254,6 +306,17 @@ class Ingest:
             for op in ops:
                 if isinstance(op, dict):
                     op.pop("id", None)
+            idents = self.entry_idents(e, alnum, src_pairs, store.pages[str(pid)].type
+                                       if pid and str(pid) in store.pages else e.get("type"))  # from the raw answer, before numbers are shortened
+            title_raw = str(e.get("title") or "").strip()
+            aliases_raw = [str(a).strip() for a in (e.get("aliases") or [])
+                           if isinstance(a, (str, int, float)) and str(a).strip()]
+            if title_raw:
+                title_raw, aliases_raw = P.latin_title(title_raw, aliases_raw)
+            strict = (store.pages[str(pid)].type if pid and str(pid) in store.pages else e.get("type")) == "account"
+            e["title"] = P.mask_numbers(title_raw, strict)
+            e["aliases"] = [P.mask_numbers(a, strict) for a in aliases_raw]
+            e["_idents"] = sorted(idents)
             if pid:
                 pid = str(pid)
                 if pid in created or pid in store.pages:
@@ -267,9 +330,15 @@ class Ingest:
                 if typ not in P.TYPES or not title:
                     raise P.Rejected("Neue Seite ohne gültigen Typ oder Titel")
                 key = P.norm(title)
+                by_ident = sorted({i for x in idents for i in store.idents.get(x, ()) if store.pages[i].type == typ} |
+                                  {i for i, c in created.items() if c["type"] == typ and idents & set(c.get("idents", ()))})
                 hit = [i for i in store.names.get(key, ()) if store.pages[i].type == typ] + \
                       [i for i, c in created.items() if c["type"] == typ and P.norm(c["title"]) == key]
-                if hit:
+                if by_ident:
+                    pid = by_ident[0]  # same identifier = same page, the new name becomes an alias (AK-16, AK-22)
+                    e["aliases"] = [title, *e["aliases"]]
+                    e["title"] = ""
+                elif hit:
                     pid = sorted(hit)[0]  # same entity: extend instead of a second page (AK-16)
                 else:
                     for b in store.broken.values():
@@ -277,7 +346,9 @@ class Ingest:
                             raise BrokenPage(f"Wiki-Seite {b.path} hat ein ungültiges Frontmatter; keine zweite "
                                              "Seite zur selben Entität")
                     pid = P.new_page_id()
-                    created[pid] = {"type": typ, "title": title[:P.MAX_TITLE], "aliases": []}
+                    created[pid] = {"type": typ, "title": title[:P.MAX_TITLE], "aliases": [], "idents": []}
+            if pid in created:
+                created[pid]["idents"] = sorted({*created[pid].get("idents", ()), *idents})
             if ref:
                 local[str(ref)] = pid
             plan.append((pid, e, ops))
@@ -292,8 +363,8 @@ class Ingest:
                 work[pid] = self.store.pages[pid].copy()
         return work[pid]
 
-    def _apply(self, answer, work, created, log, ctx) -> int:
-        plan = self._resolve(answer, work, created)
+    def _apply(self, answer, work, created, log, ctx, alnum: str = "", src_pairs: list | None = None) -> int:
+        plan = self._resolve(answer, work, created, alnum, src_pairs)
         local = {}
         for pid, e, _ in plan:
             if e.get("ref"):
@@ -307,9 +378,11 @@ class Ingest:
             n = P.apply_page_ops(page, ops, ctx, known, local)
             if pid in created and not n:
                 continue
-            n += self._names(page, title, alias_add)
+            idents = e.get("_idents") or []
+            n += self._names(page, title, alias_add) + P.add_idents(page, idents)
             changes += n
-            log.append({"page": pid, "title": title, "aliases": alias_add, "ops": ops, "local": local})
+            log.append({"page": pid, "title": title, "aliases": alias_add, "idents": idents, "ops": ops,
+                        "local": local})
         for pid in [p for p in created if p in work and not list(work[p].statements())]:
             work.pop(pid)  # a new page without any statement is not created
             created.pop(pid)
@@ -331,6 +404,44 @@ class Ingest:
                 n += 1
         return n
 
+    # ---------------------------------------------------------------- depot ↔ security links
+    def _link_depots(self, src: SourceInput, text: str, work, created, log, ctx) -> None:
+        """AK-22, AK-24: a security page cited by this source links the depot page(s) whose depot number the
+        source names, and the depot page links the securities. Done by the service, not left to the LLM."""
+        store = self.store
+        depots_in_source = {i for i in self.source_idents(src, text) if i.startswith("depot:")}
+        if not depots_in_source:
+            return
+        depots = []
+        for pid in dict.fromkeys([*store.pages, *created]):
+            page = work.get(pid) or store.pages.get(pid)
+            idents = page.idents if page else created[pid].get("idents", ())
+            ctype = page.type if page else created[pid]["type"]
+            if ctype == "account" and depots_in_source & set(idents):
+                depots.append(pid)
+        secs = [pid for pid, pg in work.items() if pg.type == "security" and src.id in pg.sources]
+        if not depots or not secs:
+            return
+        de = self.s.language == "de"
+        held, holds = ("Gehalten im Depot", "Enthält Wertpapier") if de else ("Held in depot", "Holds security")
+        known = set(store.pages) | set(created)
+        for d in sorted(depots):
+            dpage = self._page(d, work, created)
+            for s_id in sorted(secs):
+                spage = work[s_id]
+                for page, target, label, section in ((spage, dpage, held, "Depots" if de else "Depots"),
+                                                     (dpage, spage, holds, "Wertpapiere" if de else "Securities")):
+                    ops = []
+                    existing = next((st for st in page.statements() if f"(page:{target.id})" in st.text), None)
+                    if existing:
+                        ops.append({"op": "cite", "statement": existing.id})
+                    else:
+                        ops.append({"op": "add", "section": section, "state": "fact", "sources": [src.id],
+                                    "text": f"{label} [{target.title}](page:{target.id})"})
+                    if P.apply_page_ops(page, ops, ctx, known, {}):
+                        log.append({"page": page.id, "title": "", "aliases": [], "idents": [], "ops": ops,
+                                    "local": {}})
+
     async def plan(self, src: SourceInput) -> dict:
         """Phase 1: everything the LLM contributes. Returns the recorded plan for the replay."""
         schema = self.store.schema()
@@ -350,11 +461,14 @@ class Ingest:
         P.strip_source(work, src.id)
         shown_ids = self.candidates(src, text)
         system = system_prompt(self.s, schema)
+        alnum = self.source_alnum(src, text)
+        src_pairs = P.scan_identifiers(" ".join([src.title or "", text]))
         for i, part in enumerate(sections, 1):
             shown = [self._page(pid, work, created) for pid in dict.fromkeys([*shown_ids, *created])
                      if pid in work or pid in self.store.pages or pid in created]
             answer = await self.llm.ask(system, self._request(src, part, i, len(sections), shown))
-            self._apply(answer, work, created, log, ctx)
+            self._apply(answer, work, created, log, ctx, alnum, src_pairs)
+        self._link_depots(src, text, work, created, log, ctx)
         return {"created": created, "log": log, "sections": len(sections), "stripped": sorted(work)}
 
     # ---------------------------------------------------------------- phase 2
@@ -387,7 +501,7 @@ class Ingest:
                         before[pid] = store.pages[pid].render()
                     page = fresh[pid]
                     n = P.apply_page_ops(page, entry["ops"], ctx, known, entry["local"])
-                    n += self._names(page, entry["title"], entry["aliases"])
+                    n += self._names(page, entry["title"], entry["aliases"]) + P.add_idents(page, entry.get("idents", ()))
                     if n:
                         changed_ids.add(pid)
             files: dict[str, str | None] = {}

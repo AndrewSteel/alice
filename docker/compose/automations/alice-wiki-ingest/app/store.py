@@ -39,6 +39,7 @@ class WikiStore:
         self.texts: dict[str, str] = {}  # fixed files
         self.names: dict[str, set[str]] = {}  # normalized name → page ids
         self.by_source: dict[str, set[str]] = {}
+        self.idents: dict[str, set[str]] = {}  # normalized identifier → page ids
         self.lock = asyncio.Lock()  # one writer: refresh → apply → commit
 
     # ---------------------------------------------------------------- reading
@@ -90,8 +91,10 @@ class WikiStore:
         self.by_path[page.path] = page.id
 
     def _reindex(self) -> None:
-        self.names, self.by_source = {}, {}
+        self.names, self.by_source, self.idents = {}, {}, {}
         for page in self.pages.values():
+            for i in page.idents:
+                self.idents.setdefault(i, set()).add(page.id)
             for n in page.names():
                 key = P.norm(n)
                 if key:
