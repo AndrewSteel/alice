@@ -103,3 +103,25 @@ Dateien relativ zu `docker/compose/automations/`. „E2E“ = echter Register-Co
 - `scripts/test-containers.sh alice-document-classify alice-source-registry alice-llm-gateway`: bestanden (Rauchtest mit Selbsttest im Image)
 - Migration gegen das Schema von `dev` zweimal fehlerfrei angewendet; neues `init-schema.sql` startet fehlerfrei
 - Manuell: Docker-Aufbau aus Wegwerf-Postgres/Redis, Register, Gateway-Attrappe und Dienst (Rechnung, Kontoauszug mit Saldenabweichung, Bild, Quelle vor der Extraktion, Gateway-Ausfall)
+
+
+## Nachschärfung (#36, 2026-12-02)
+
+**Ergebnis:** AK-55–63 bestanden (Service-Tests: 121 bestanden, davon 13 End-to-End mit echtem Register-Code und Wegwerf-Postgres). AK-64 ist ein Live-Test nach Deploy. Bugs: Critical 0 · High 0 · Medium 0 · Low 0.
+
+Dateien relativ zu `docker/compose/automations/alice-document-classify/`.
+
+| AK | Ergebnis | Nachweis |
+|---|---|---|
+| AK-55 | ✅ | `tests/test_classifier.py::test_agb_is_document_and_prompt_has_the_rule` |
+| AK-56 | ✅ | `tests/test_normalize.py::test_document_period`, `test_document_period_not_with_full_date`; `test_dates_numbers_names_in_fields` |
+| AK-57 | ✅ | `test_normalize.py::test_no_invented_day` (Jahr, 1. Januar mit Kennzeichnung `…_precision`) |
+| AK-58 | ✅ | `test_normalize.py::test_amounts_not_rounded`, `test_classifier.py::test_dates_numbers_names_in_fields` |
+| AK-59 | ✅ | `test_normalize.py::test_latin_names` (Ctrip mit Original, nur nicht-lateinisch → `…_original`, Prompt-Regel geprüft) |
+| AK-60 | ✅ | `test_normalize.py::test_transactions_need_amount`, `test_classifier.py::test_bank_statement_bookings_with_amount_only` |
+| AK-61 | ✅ | `test_normalize.py::test_line_items_check` (inkl. EC-19 Rabattposition), `test_classifier.py::test_invoice_line_items_check_and_prompt` |
+| AK-62 | ✅ | `test_classifier.py::test_invoice_line_items_check_and_prompt` (Prompt) |
+| AK-63 | ✅ | `tests/test_e2e.py::test_one_time_reclassification` (Migration → `pending`, neue Dokumente zuerst, zweite Ausführung ohne Wirkung), `tests/test_worker.py::test_rebuild_work_is_batched` |
+| AK-64 | ⏳ | Live-Test nach Deploy durch den Menschen |
+
+**Hinweis:** `manual`-Schutz bei der Neuklassifizierung liegt im bestehenden Schreibweg des Registers (AK-36/38, unverändert getestet). Die Migration wird vom Menschen angewendet, nicht vom Dienst (siehe `design.md`).

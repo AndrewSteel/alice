@@ -112,7 +112,11 @@ class FakeRegistry:
         self.max_running = 0
         self.classified: list[str] = []  # attachments with classify done (title date correction)
 
-    def add(self, sid, content="Rechnung", **fm):
+    rebuild: set = set()
+
+    def add(self, sid, content="Rechnung", rebuild=False, **fm):
+        if rebuild:
+            self.rebuild = self.rebuild | {sid}
         self.docs[sid] = {"id": sid, "frontmatter": frontmatter(id=sid, **fm), "content": content}
         self.queue.append(sid)
         self.state[sid] = "pending"
@@ -131,7 +135,7 @@ class FakeRegistry:
             self.state[sid] = "running"
             self.running += 1
             self.max_running = max(self.max_running, self.running)
-            items.append({"source_id": sid, "token": str(uuid.uuid4()), "kind": "document",
+            items.append({"source_id": sid, "token": str(uuid.uuid4()), "kind": "document", "rebuild": sid in self.rebuild,
                           "title": self.docs[sid]["frontmatter"]["title"]})
         self.calls.append(("claim", limit, len(items)))
         return {"paused": False, "reason": None, "items": items}

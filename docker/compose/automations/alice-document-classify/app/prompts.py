@@ -11,37 +11,61 @@ TYPE_FEATURES = {
     "Invoice": "Rechnung/invoice: invoice number, gross amount, VAT, due date, line items, request for payment",
     "BankStatement": "Kontoauszug/bank statement: bank name, IBAN, statement period, opening and closing balance, "
                      "list of bookings with dates and amounts",
-    "Contract": "Vertrag/contract: contract parties, contract type, start/end date, notice period, recurring "
-                "costs, signatures",
+    "Contract": "Vertrag/contract: a concrete agreement with the household (contract, order confirmation, "
+                "amendment, termination and termination confirmation, insurance policy, rental or purchase "
+                "agreement); a household member is named as a party (name, customer or contract number); "
+                "contract type, start/end date, notice period, recurring costs, signatures",
     "SecuritySettlement": "Wertpapierabrechnung/securities settlement: depot number, security name, ISIN, "
                           "buy/sell/dividend/distribution, quantity, price, settlement amount",
-    "Document": "any other document (letters, notices, information, manuals, certificates …) — fallback type",
+    "Document": "any other document (letters, notices, information, manuals, certificates …) — fallback type; "
+                "also general contract material without a concrete party: terms and conditions (AGB), general "
+                "insurance conditions, price lists, service descriptions, product information sheets, "
+                "cancellation/withdrawal instructions, privacy notices",
 }
 
 FIELD_HINTS = {
-    "document_date": "date of the document", "sender": "sender / issuer", "recipient": "recipient",
+    "document_date": "date of the document (only if day, month and year are given)",
+    "document_period": "only if the document date is incomplete: YYYY or YYYY-MM, otherwise null",
+    "sender_original": "sender name in the original script, only if it differs from `sender`",
+    "recipient_original": "recipient name in the original script, only if it differs from `recipient`",
+    "contract_partner_original": "contract partner in the original script, only if it differs", "sender": "sender / issuer, Latin script", "recipient": "recipient, Latin script",
     "tags": "list of 3-8 German keywords", "invoice_number": "invoice number", "invoice_date": "invoice date",
     "due_date": "payment due date", "amount_gross": "gross total", "amount_net": "net total",
     "vat_rate": "VAT rate in percent, e.g. 19", "currency": "ISO currency code, e.g. EUR",
-    "line_items": "list of {description, quantity, amount}", "bank_name": "name of the bank",
+    "line_items": "list of {description, quantity, amount}; see the rules for line items", "bank_name": "name of the bank",
     "account_holder": "account holder", "iban": "IBAN of the account", "period_from": "first day of the period",
     "period_to": "last day of the period", "opening_balance": "balance at the start (signed)",
     "closing_balance": "balance at the end (signed)", "bank": "bank / broker", "depot_number": "depot number",
     "transaction_date": "trade or payment date", "security_name": "name of the security", "isin": "ISIN",
     "transaction_type": "one of buy, sell, dividend, distribution", "quantity": "number of units",
     "price": "price per unit", "settlement_amount": "final amount of the settlement",
-    "contract_type": "kind of contract, e.g. Stromvertrag", "contract_partner": "the other contract party",
+    "contract_type": "kind of contract, e.g. Stromvertrag", "contract_partner": "the other contract party, Latin script",
     "sign_date": "date of signature", "start_date": "start of the contract", "end_date": "end of the contract",
     "notice_period": "notice period as text, e.g. 3 Monate zum Monatsende", "monthly_cost": "monthly cost",
     "annual_cost": "annual cost",
 }
 
-TRANSACTION_SHAPE = ('{"booking_date": "YYYY-MM-DD", "value_date": "YYYY-MM-DD", "counterparty": "...", '
-                     '"purpose": "...", "amount": -12.5}')
+TRANSACTION_SHAPE = ('{"booking_date": "YYYY-MM-DD", "value_date": "YYYY-MM-DD", "booking_type": "...", '
+                     '"counterparty": "...", "purpose": "...", "amount": -12.5}')
 
-VALUE_RULES = ("Rules for values: dates as YYYY-MM-DD; amounts and quantities as JSON numbers (debits "
-               "negative where a sign applies); currency as ISO code. If a value is not in the document, use "
-               "null. Never guess or invent values.")
+VALUE_RULES = ("Rules for values: dates as YYYY-MM-DD, only if day, month and year are all stated in the "
+               "document; if only the year or month is known, never invent a day (not 1989-01-01 for 1989): "
+               "use null for the date field (for the document date put the known part in `document_period` as "
+               "YYYY or YYYY-MM). Amounts, prices, rates and quantities as JSON numbers with the full "
+               "precision of the document, never rounded (e.g. 101.1732, 126.47256); debits negative where a "
+               "sign applies; currency as ISO code. If a value is not in the document, use null. Never guess "
+               "or invent values.")
+
+NAME_RULES = ("Names (`sender`, `recipient`, `contract_partner`) must be in Latin script: the official Latin "
+              "name or a well-known brand name (e.g. Ctrip; you may add it even if it is not in the "
+              "document), otherwise Pinyin or the usual transliteration. Put the name in its original script "
+              "into the matching `…_original` field. Personal names already in Latin script stay unchanged.")
+
+INVOICE_RULES = ("Line items: `quantity` only if the document states it explicitly as a quantity (column "
+                 "Menge/Anzahl, \"3 x\", \"3 Stück\"), otherwise null — never estimate a quantity. Item numbers "
+                 "at the start of a line are neither quantity nor part of the description. `amount` is the "
+                 "amount of the same line or item group. Subtotals and total lines are no line items; discounts "
+                 "and credits are items with a negative amount.")
 
 
 def document_block(text: str, language: str | None, label: str = "document") -> str:
@@ -69,6 +93,12 @@ def classify(head: str, language: str | None, mail: dict | None = None) -> tuple
     system = ("TASK: classify\n"
               "You classify documents of a private household. Choose exactly one document type:\n"
               f"{types}\n"
+              "Contract only for a concrete agreement with the household (Contract nur für konkrete "
+              "Vereinbarungen mit dem Haushalt). Terms and conditions (AGB, Bedingungen), general insurance "
+              "conditions, price lists (Preislisten), service descriptions (Leistungsbeschreibungen), product "
+              "information (Produktinformationen), withdrawal instructions (Widerrufsbelehrungen) and privacy "
+              "notices (Datenschutzhinweise) are Document, even if they belong to a contract. A file "
+              "containing a contract and attached terms stays Contract.\n"
               "If no specific type fits, choose Document. Give your confidence between 0 and 1.\n"
               'Answer with JSON only: {"type": "<one of ' + ", ".join(TYPES) + '>", "confidence": 0.0}')
     return system, document_block(head, language) + mail_hint(mail)
@@ -87,9 +117,10 @@ def extract(doc_type: str, head: str, language: str | None, strict_german: bool 
         german += ("\nIMPORTANT: The previous answer was not German. `title` and `summary` MUST be written "
                    "entirely in German. Translate, do not copy English sentences. Only proper names may stay.")
     note = " Only the header data of the statement, no bookings." if doc_type == "BankStatement" else ""
+    extra = f"\n{INVOICE_RULES}" if doc_type == "Invoice" else ""
     system = ("TASK: extract\n"
               f"The document is of type {doc_type}. Extract these fields:{note}\n{fields}\n"
-              f"{VALUE_RULES}\n{german}\n"
+              f"{VALUE_RULES}\n{NAME_RULES}{extra}\n{german}\n"
               f"Answer with JSON only in this shape: {json.dumps(shape, ensure_ascii=False)}")
     return system, document_block(head, language) + mail_hint(mail)
 
@@ -98,7 +129,10 @@ def transactions(section: str, language: str | None, where: str) -> tuple[str, s
     system = ("TASK: transactions\n"
               f"The text is one section ({where}) of a bank statement. List every booking of this section "
               "in the order of the document; do not skip any and do not add bookings from other text "
-              "(balances are no bookings).\n"
+              "(balances are no bookings). Every booking has an amount; a line of text without an amount of "
+              "its own (further purpose, note) belongs to the purpose (Verwendungszweck) of the booking it goes with and is no "
+              "booking itself. Put the kind of booking (Überweisung, Gutschrift, Lastschrift, Dauerauftrag, "
+              "Zinsen …, as worded in the document) into `booking_type`, not into `purpose`.\n"
               f"{VALUE_RULES}\n"
               f'Answer with JSON only: {{"transactions": [{TRANSACTION_SHAPE}]}} — an empty list if the '
               "section has no bookings.")
