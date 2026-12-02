@@ -212,7 +212,7 @@ def main():
     # ---- conversion timeout (AK-23): transient error, the killed LibreOffice leaves no zombie
     #      (checked afterwards by no_zombies.py in container-smoke.sh)
     try:
-        Extractor(Settings(file_timeout_seconds=0.5, ocr_page_timeout_seconds=120)).extract(docs["docx"])
+        Extractor(Settings(file_timeout_seconds=0.05, ocr_page_timeout_seconds=120)).extract(docs["docx"])
         check("conversion timeout: transient error", False, "no error")
     except TransientError as exc:
         check("conversion timeout: transient error", "Zeitüberschreitung" in str(exc), str(exc))

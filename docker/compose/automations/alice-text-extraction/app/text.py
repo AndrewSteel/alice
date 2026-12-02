@@ -63,6 +63,28 @@ def text_layer_usable(text: str, min_chars: int, min_quality: float) -> bool:
     return text_quality(text) >= min_quality
 
 
+# ---------------------------------------------------------------- binary guard (PROJ-117 bug: embedded images)
+_BINARY_SIGNATURES = ("IHDR", "JFIF", "Exif", "IDAT", "PNG\r\n", "GIF87a", "GIF89a", "\ufffdPNG", "%PDF-", "PK\x03\x04",
+                      "\x89PNG", "\xff\xd8\xff", "\ufffd\ufffd\ufffd\ufffd")
+
+
+def _unprintable(c: str) -> bool:
+    return c == "\ufffd" or (not c.isprintable() and not c.isspace()) or unicodedata.category(c) in ("Co", "Cn", "Cs")
+
+
+def looks_binary(text: str) -> bool:
+    """True if an extraction result is mostly unprintable characters or carries binary signatures
+    (PNG/JPEG/GIF/PDF/ZIP headers): it is not text and is treated like "no text"."""
+    chars = [c for c in text if not c.isspace()]
+    if len(chars) < 8:
+        return False
+    ratio = sum(map(_unprintable, chars)) / len(chars)
+    if ratio > 0.3:
+        return True
+    head = text[:4096]
+    return ratio > 0.05 and any(sig in head for sig in _BINARY_SIGNATURES)
+
+
 # ---------------------------------------------------------------- OCR cleaning
 def clean_ocr_text(text: str) -> str:
     """Remove OCR noise while keeping content (taken over from dms-extractor-ocr) and join words

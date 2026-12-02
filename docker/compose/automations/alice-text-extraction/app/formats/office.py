@@ -19,7 +19,7 @@ from html.parser import HTMLParser
 from typing import Callable
 
 from ..errors import PermanentError, TransientError
-from ..text import Result, Section, md_table, strip_control, tidy
+from ..text import Result, Section, clean_ocr_text, looks_binary, md_table, strip_control, tidy
 
 logger = logging.getLogger("alice-text-extraction.office")
 
@@ -228,8 +228,10 @@ def libreoffice_convert(path: str, target: str, timeout: float, workdir: str) ->
         raise TransientError("Speichermangel bei der Umwandlung") from None
     if proc.returncode < 0:
         raise TransientError(f"Umwandlungsprogramm abgestürzt (Signal {-proc.returncode})")
-    produced = [os.path.join(out, n) for n in os.listdir(out)]
-    if not produced:
+    # the HTML export writes embedded images next to the document: pick the document itself
+    wanted = "." + TARGETS[target].split(":")[0]
+    produced = sorted((os.path.join(out, n) for n in os.listdir(out)), key=lambda p: not p.endswith(wanted))
+    if not produced or not produced[0].endswith(wanted):
         logger.info("LibreOffice produced no output (rc=%s): %s", proc.returncode,
                     err.decode(errors="replace").strip()[:300])
         if proc.returncode != 0:
@@ -453,7 +455,28 @@ def slides_to_result(pptx_path: str) -> Result:
 
 
 # ---------------------------------------------------------------- entry
-def extract_office(path: str, ext: str, *, convert: Converter, timeout: float) -> Result:
+IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff")
+
+
+def _ocr_embedded_images(html_path: str, ocr: Callable[[bytes, int], str]) -> Result:
+    """A text document without text but with images: the converter wrote the embedded images next to
+    the HTML file; read them by OCR (only for such documents, never when the document has text)."""
+    folder = os.path.dirname(html_path)
+    images = sorted(n for n in os.listdir(folder) if n.lower().endswith(IMAGE_SUFFIXES))
+    result = Result()
+    for n, name in enumerate(images, start=1):
+        with open(os.path.join(folder, name), "rb") as f:
+            text = clean_ocr_text(ocr(f.read(), n))
+        if text.strip():
+            result.ocr_pages.append(n)
+            result.sections.append(Section(None, text))
+    if result.ocr_pages:
+        result.method = "ocr"
+    return result
+
+
+def extract_office(path: str, ext: str, *, convert: Converter, timeout: float,
+                   ocr: Callable[[bytes, int], str] | None = None) -> Result:
     precheck(path, ext)
     kind = group(ext)
     found = content_group(path)
@@ -463,8 +486,13 @@ def extract_office(path: str, ext: str, *, convert: Converter, timeout: float) -
                        source_id.get(), found, ext, found)
         kind = found
     if kind == "text":
-        html = _read_html(convert(path, "html", timeout))
-        return Result(sections=[Section(None, html_to_markdown(strip_control(html)))])
+        html_path = convert(path, "html", timeout)
+        result = Result(sections=[Section(None, html_to_markdown(strip_control(_read_html(html_path))))])
+        if looks_binary(result.sections[0].body):
+            result.sections[0].body = ""
+        if result.empty and ocr is not None:
+            result = _ocr_embedded_images(html_path, ocr)
+        return result
     if kind == "sheet":
         return sheets_to_result(convert(path, "xlsx", timeout))
     if kind == "slide":

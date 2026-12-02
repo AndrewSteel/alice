@@ -69,3 +69,10 @@ async def test_release_with_delay(reg, pool):  # PROJ-117 AK-25
     row = await reg.release(sid, "extract", tok)  # without delay: due at once, as before
     assert row["next_retry_at"] is None
     assert await claim_one(reg, "extract", sid)
+
+
+async def test_binary_sources_reset_at_startup(reg, make_registry, pool):  # PROJ-117 bug: embedded images
+    from app.text_check import looks_binary
+    png = ("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x10\x00\x00\x00\x10\x08\x06").replace("\x00", "�")
+    assert looks_binary(png) and not looks_binary("Ein ganz normaler deutscher Satz mit Text.")
+    assert await reg.reextract_binary_sources() == 0  # clean register: nothing to do

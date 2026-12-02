@@ -158,3 +158,13 @@ Deploy-Schritte für den Menschen:
 - AK-27 live: „erneut versuchen“ für `terrassenberechnung.odt` (Tabelle mit Endung `.odt`) nach dem Änderungswunsch → `done` mit `## Blatt Tabelle1`.
 - AK-24 (eine einzelne Freigabe fehlt, Quelle der Wahrheit erreichbar) nicht live geprüft, nur im Factory-Test mit Testordner.
 - Nach dem Deploy war keine `extract`-Arbeit mehr fällig (das Staging hatte den Bestand abgearbeitet). Neue Office-Endungen (pptx, rtf, csv …) kommen mit den nächsten Läufen der Datei-Erkennung.
+
+## Nachtrag Fehlerbehebung #34: Office-Dateien mit eingebetteten Bildern (2026-12-02)
+
+**Ursache:** LibreOffice schreibt beim HTML-Export eingebettete Bilder als eigene Dateien neben die HTML-Datei. `libreoffice_convert` nahm die erste Datei des Ausgabeordners; war das ein Bild, wurde dessen Binärinhalt als „Text“ gelesen.
+
+**Änderungen** (Entscheidung des Menschen im Issue: Option A, OCR für Office ohne Text; der Spec-Absatz „kein OCR“ für Office wird per `/refine` nachgezogen, die Spec bleibt unverändert):
+- Die Umwandlung wählt gezielt die Ergebnisdatei mit der erwarteten Endung (nicht mehr „die erste“).
+- **Binärschutz für alle Formate** (`looks_binary` in `app/text.py`): überwiegend nicht druckbare Zeichen oder Binärsignaturen (`IHDR`, `JFIF`, `Exif` …) → Abschnitt wird wie „kein Text“ behandelt (`extraction.empty: true`, PROJ-118 überspringt das LLM).
+- Textdokument ohne Text, aber mit Bildern → OCR der eingebetteten Bilder (`extraction.method: ocr`, `ocr_pages` = Bildnummern). Hat das Dokument Text, erscheint nur der Text (keine OCR).
+- **Bestand:** `alice-source-registry` prüft beim Start (`reextract_binary_sources`) die Quell-Markdowns extrahierter Dokumente; bei Binärinhalt (und `content` nicht in `manual`) werden `extract` und alle späteren Stufen auf `pending` gesetzt. Danach laufen sie neu (PROJ-115-Mechanik). Ohne Treffer passiert nichts.

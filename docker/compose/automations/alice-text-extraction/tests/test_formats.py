@@ -498,3 +498,79 @@ cp {tmp_path / "conv.html"} "$out/input.html"
     assert '"DisableMacrosExecution"' in args and "<value>true</value>" in args
     assert '"MacroSecurityLevel"' in args
     assert os.listdir(tmpd) == []  # working directory and profile removed
+
+
+# ---------------------------------------------------------------- embedded images (binary instead of text)
+PNG = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x10\x00\x00\x00\x10\x08\x06\x00\x00\x00\x1f\xf3\xff\xa1" * 4
+
+
+def make_image_only(path, member):
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr("[Content_Types].xml", "<Types/>")
+        z.writestr(member, PNG)
+    return str(path)
+
+
+def image_converter(html_body: str, images=1):
+    """Converter double like LibreOffice: HTML plus the embedded images next to it (images sort first)."""
+    calls = []
+
+    def convert(path, target, timeout):
+        d = os.path.join(os.path.dirname(path), "lo-out")
+        os.makedirs(d, exist_ok=True)
+        for i in range(images):
+            write(os.path.join(d, f"a_html_{i}.png"), PNG)
+        return write(os.path.join(d, "input.html"), f"<html><body>{html_body}</body></html>")
+
+    return lambda: convert, calls
+
+
+@pytest.mark.parametrize("name,member", [("scan.docx", "word/media/image1.png"), ("scan.odt", "Pictures/1.png")])
+def test_image_only_office_is_read_by_ocr(tmp_path, settings, name, member):
+    ocr = FakeOcr(text="Rechnung Nr. {n} über 120 Euro")
+    factory, _ = image_converter('<p><img src="a_html_0.png"></p>')
+    r = Extractor(settings, ocr=ocr, converter_factory=factory).extract(make_image_only(tmp_path / name, member))
+    assert not r.empty and r.method == "ocr" and r.ocr_pages == [1]
+    assert "Rechnung Nr. 1" in r.markdown() and "IHDR" not in r.markdown()
+
+
+def test_image_only_office_without_ocr_text_is_empty(tmp_path, settings):
+    factory, _ = image_converter("<p></p>")
+    r = Extractor(settings, ocr=FakeOcr(text="  "), converter_factory=factory).extract(
+        make_image_only(tmp_path / "a.docx", "word/media/image1.png"))
+    assert r.empty and r.ocr_pages == []
+
+
+def test_text_plus_image_only_text_no_ocr(tmp_path, settings):
+    ocr = FakeOcr()
+    factory, _ = image_converter("<p>Nur dieser Text zählt.</p>")
+    r = Extractor(settings, ocr=ocr, converter_factory=factory).extract(
+        make_image_only(tmp_path / "a.docx", "word/media/image1.png"))
+    assert r.markdown() == "Nur dieser Text zählt." and ocr.calls == [] and r.method == "text"
+
+
+def test_binary_html_is_not_text(tmp_path, settings):
+    """Even if the converter hands over image bytes as the document: never written as text."""
+    factory = lambda: (lambda p, t, to: write(tmp_path / "x.html", PNG))  # noqa: E731
+    r = Extractor(settings, ocr=FakeOcr(text=""), converter_factory=factory).extract(
+        make_image_only(tmp_path / "a.docx", "word/media/image1.png"))
+    assert r.empty
+
+
+def test_libreoffice_picks_document_not_image(tmp_path, settings, fake_soffice):
+    fake_soffice(f"""while [ $# -gt 0 ]; do [ "$1" = "--outdir" ] && out="$2"; shift; done
+cp {tmp_path / "img.png"} "$out/a_html_1.png"
+cp {tmp_path / "conv.html"} "$out/input.html"
+""")
+    write(tmp_path / "img.png", PNG)
+    write(tmp_path / "conv.html", HTML)
+    md = Extractor(settings, ocr=FakeOcr()).extract(make_docx_zip(tmp_path / "a.docx")).markdown()
+    assert "## Mietvertrag" in md and "IHDR" not in md
+
+
+def test_looks_binary():
+    from app.text import looks_binary
+    assert looks_binary(PNG.decode("latin-1")) and looks_binary(PNG.decode("utf-8", "replace"))
+    assert looks_binary("�PNG IHDR JFIF Exif " + "�" * 3 + " hallo welt text")
+    assert not looks_binary(DE) and not looks_binary("Kurz") and not looks_binary("")
+    assert not looks_binary("Datei IHDR heißt hier einfach so und enthält sonst nur gewöhnlichen Text.")
