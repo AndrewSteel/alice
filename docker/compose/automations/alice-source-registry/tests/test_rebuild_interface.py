@@ -260,3 +260,27 @@ async def test_http_endpoints(reg):
         r = await c.post(f"/sources/{sid}/events", json={"event": "reconcile_x", "message": "m"})
         assert r.status_code == 200
     assert (await stages(reg, sid))["extract"]["state"] == "pending"
+
+
+async def test_reset_by_rebuild_write_keeps_rebuild_flag(reg, pool):  # PROJ-129 (#45)
+    """A rebuild-flagged classify write resets database/rag/wiki as rebuild work (backlog); a write
+    outside rebuild work (new content, normal classify) leaves them normal work."""
+    a, b = await _sources(reg, 2)
+    for sid in (a, b):
+        await _done(reg, sid, "extract", "classify", "database", "rag", "wiki")
+    await reg.release_rebuild(5, [{"id": a, "stages": ["classify"]}])
+    tok = await claim_one(reg, "classify", a)
+    res = await reg.write_document(a, stage="classify", token=tok, fields={"type": "Invoice"})
+    assert sorted(res["reset"]) == ["database", "rag", "wiki"]
+    for st in ("database", "rag", "wiki"):
+        row = await _row(pool, a, st)
+        assert (row["state"], row["rebuild_run"]) == ("pending", 5)
+    # not rebuild work: the flag stays empty
+    await reg.write_document(b, stage="extract", content="Neuer Text", fields={"language": "de"})
+    for st in ("database", "rag", "wiki"):
+        assert (await _row(pool, b, st))["rebuild_run"] is None
+    # wiki: rebuild work is no new work, normal work is
+    async with pool.acquire() as con:
+        cutoff = await con.fetchval("SELECT now() - interval '1 hour'")
+    items = (await reg.claim("wiki", 10, changed_since=cutoff))["items"]
+    assert [i["source_id"] for i in items] == [b]
