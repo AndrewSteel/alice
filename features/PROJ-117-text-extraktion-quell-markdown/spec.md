@@ -32,7 +32,7 @@ Das Feature hat keine Oberfläche. Getestet wird mit temporären Dateien als „
 | Original | Behandlung |
 |---|---|
 | `pdf` | Text je Seite aus der Textebene; hat eine Seite keine brauchbare Textebene, wird genau diese Seite per OCR gelesen |
-| `docx`, `docm`, `doc`, `dotx`, `odt`, `ott`, `rtf` | Text, Überschriften und Tabellen, soweit die Umwandlung sie liefert |
+| `docx`, `docm`, `doc`, `dotx`, `odt`, `ott`, `rtf` | Text, Überschriften und Tabellen, soweit die Umwandlung sie liefert; hat das Dokument keinen Text, aber eingebettete Bilder, werden diese per OCR gelesen (siehe „OCR eingebetteter Bilder“) |
 | `xlsx`, `xlsm`, `xls`, `ods`, `ots` | je Tabellenblatt ein Abschnitt, Zellen als Markdown-Tabelle |
 | `csv` | ein Abschnitt, Zellen als Markdown-Tabelle; Trennzeichen und Zeichenkodierung werden erkannt |
 | `pptx`, `pptm`, `ppt`, `ppsx`, `pps`, `odp`, `otp` | je Folie ein Abschnitt mit dem Text aller Textfelder und Tabellen; Sprechernotizen der Folie werden darunter als „Notizen“ mitgenommen |
@@ -53,6 +53,19 @@ Das Feature hat keine Oberfläche. Getestet wird mit temporären Dateien als „
 - Eine PDF-Seite gilt als „ohne brauchbare Textebene“, wenn ihre Textebene leer ist oder nur aus Steuerzeichen/Müll besteht (Schwelle konfigurierbar). Nur diese Seiten gehen an die OCR; Seiten mit Text werden nie per OCR gelesen.
 - OCR-Text wird bereinigt (Müllzeichen, kaputte Zeilenumbrüche) wie im bisherigen OCR-Extraktor.
 - Im Frontmatter wird die Herkunft vermerkt: `extraction` mit Verfahren je Dokument (`text`, `ocr`, `mixed`) und der Liste der OCR-Seiten, damit man OCR-Qualität einschätzen kann. Das Feld liegt im Frontmatter (kein Verarbeitungszustand), weil es eine Eigenschaft des Inhalts ist.
+
+### OCR eingebetteter Bilder (nur Textdokumente)
+- Gilt nur für die Textgruppe (`docx`, `docm`, `doc`, `dotx`, `odt`, `ott`, `rtf`), typisch für Dokumente, die im Wesentlichen nur ein eingefügtes Bild enthalten (z. B. eingescannte Seite als Mail-Anhang).
+- Liefert die Umwandlung keinen verwertbaren Text und enthält das Dokument eingebettete Bilder, wird jedes Bild per OCR gelesen und bereinigt wie bei gescannten PDFs. Der Text der Bilder steht in Reihenfolge der Bilder im Inhaltsteil, ohne Abschnittsmarken.
+- Frontmatter: `extraction.method: ocr`, `extraction.ocr_pages` = Nummern der Bilder, aus denen Text kam. Liefert auch die OCR keinen Text, gilt „Leeres Ergebnis“.
+- Hat das Dokument Text, werden eingebettete Bilder nicht gelesen; im Inhaltsteil steht nur der Text.
+- Tabellenkalkulationen und Präsentationen: keine OCR eingebetteter Bilder.
+
+### Binärinhalt und Sonderzeichen
+- Binärdaten (eingebettete Bilder, OLE-Objekte, Schriften, fremde Dateiköpfe) landen nie im Inhaltsteil, unabhängig vom Format und davon, wie sie in das Umwandlungsergebnis geraten sind.
+- Ein Abschnitt (Seite, Folie, Blatt bzw. das ganze Dokument), der überwiegend aus nicht druckbaren Zeichen besteht oder typische Binärsignaturen enthält (z. B. Kennungen von PNG, JPEG, GIF, PDF, ZIP), gilt als „kein Text“: Er wird nicht geschrieben; bleibt insgesamt nichts übrig, gilt „Leeres Ergebnis“.
+- Zeichen aus dem Unicode-Privatbereich (z. B. Noten- und Symbolschriften, Wingdings-Aufzählungszeichen) sind **kein** Hinweis auf Binärdaten. Sie tragen ohne die Schrift keine Bedeutung und werden aus dem Inhaltsteil entfernt; der übrige Text bleibt vollständig erhalten.
+- Quellen, deren Inhalt durch eine frühere, fehlerhafte Einstufung leer geworden ist, werden über den Neuaufbau ab `extract` (PROJ-120) für genau diese Quellen neu extrahiert; ein Automatismus dafür ist nicht nötig.
 
 ### Sprache
 - Beim Extrahieren wird `language` aus dem Text erkannt (ISO-Code, z. B. `de`, `en`) ohne LLM. Bei zu wenig oder unsicherem Text bleibt das Feld leer.
@@ -85,7 +98,7 @@ Das Feature hat keine Oberfläche. Getestet wird mit temporären Dateien als „
 - Bilder als eigenständige Quellen und ihre Beschreibung (PROJ-125); Audio/Video-Inhalte; E-Mail-Inhalte (PROJ-123)
 - Chunking und Kürzung für LLM/Weaviate (PROJ-118, PROJ-127)
 - Apple iWork (`pages`, `numbers`, `key`), HTML, E-Books und weitere Nicht-Office-Formate (eigenes Feature, wenn Bedarf)
-- Bilder, Diagramme und eingebettete Objekte in Office-Dateien (z. B. Text in Grafiken auf Folien): kein OCR
+- OCR von Bildern, Diagrammen und eingebetteten Objekten in Office-Dateien, die Text haben, sowie in Tabellenkalkulationen und Präsentationen (z. B. Text in Grafiken auf Folien, Logos im Briefkopf); OCR eingebetteter Bilder gibt es nur für Textdokumente ganz ohne Text
 - Abschaltung oder Änderung der alten `dms-extractor-*`-Container (PROJ-142); sie laufen unverändert weiter
 - Übernahme alter Extraktionsergebnisse aus Redis/Weaviate
 - Oberfläche für Fehler und „erneut versuchen“ (PROJ-122)
@@ -142,6 +155,14 @@ Das Feature hat keine Oberfläche. Getestet wird mit temporären Dateien als „
 - [ ] AK-37: Angenommen das alte System, wenn der neue Dienst läuft, dann verarbeiten die bisherigen `dms-extractor-*`-Container weiter ihre MQTT-/Redis-Aufträge unverändert; der neue Dienst abonniert deren Topics nicht und schreibt nicht in deren Redis-Queues.
 - [ ] AK-38 (Live-Test nach Deploy): Angenommen ein echtes gescanntes Dokument und ein echtes Text-PDF auf dem NAS, wenn die Stufe läuft, dann sind beide Quell-Markdowns vollständig und lesbar, das gescannte mit `extraction: ocr`, und die Chat/Sprach-Antwortzeit bleibt spürbar unverändert.
 
+### Eingebettete Bilder und Binärschutz
+- [ ] AK-39: Angenommen eine `.docx` und eine `.odt`, die nur ein eingebettetes Bild mit lesbarem Text enthalten, wenn sie extrahiert werden, dann steht der Text des Bildes im Inhaltsteil, `extraction.method` ist `ocr`, `extraction.ocr_pages` nennt das Bild, und es stehen keine Binärdaten im Inhaltsteil.
+- [ ] AK-40: Angenommen eine `.docx`, die nur ein eingebettetes Bild ohne Text enthält, wenn sie extrahiert wird, dann ist `extraction.empty` `true` und der Inhaltsteil enthält den Hinweis „Kein Text extrahiert“.
+- [ ] AK-41: Angenommen eine `.docx` mit Text und einem eingebetteten Bild, wenn sie extrahiert wird, dann enthält der Inhaltsteil nur den Text, `extraction.method` ist `text`, und die OCR wurde nicht aufgerufen (Test-Mock zählt die Aufrufe).
+- [ ] AK-42: Angenommen ein Umwandlungsergebnis beliebigen Formats, das überwiegend aus nicht druckbaren Zeichen besteht oder Binärsignaturen eines Bildes enthält, wenn die Quell-Markdown geschrieben wird, dann steht dieser Abschnitt nicht im Inhaltsteil; ist nichts anderes übrig, ist `extraction.empty` `true`.
+- [ ] AK-43: Angenommen ein PDF, dessen Textebene überwiegend aus Zeichen des Unicode-Privatbereichs (Notenschrift) besteht und dazwischen normale Wörter enthält (Titel, Stimmbezeichnungen), wenn es extrahiert wird, dann gilt es nicht als Binärinhalt, die Wörter stehen im Inhaltsteil, die Privatbereich-Zeichen nicht, und `extraction.empty` ist `false`.
+- [ ] AK-44 (Live-Test nach Deploy): Angenommen die Noten-PDF, die nach dem Deploy der Fehlerbehebung zu #34 fälschlich auf `extraction.empty: true` steht, wenn sie über den Neuaufbau ab `extract` neu extrahiert wird, dann enthält ihr Inhaltsteil wieder Titel und Stimmbezeichnungen ohne Notenzeichen-Rauschen, und die 28 Office-Quellen aus #34 enthalten weiterhin keine Binärdaten.
+
 ## Edge Cases
 - EC-1: PDF mit Textebene, die offensichtlich Müll ist (falsches Encoding) → Seite gilt als „ohne brauchbare Textebene“ und geht an die OCR.
 - EC-2: PDF mit Text und eingebettetem Scan auf derselben Seite → die Textebene gewinnt, die Seite wird nicht per OCR gelesen (kein Doppeln).
@@ -155,6 +176,10 @@ Das Feature hat keine Oberfläche. Getestet wird mit temporären Dateien als „
 - EC-10: Hand-Korrektur und Extraktion kurz nacheinander → Hand-Korrektur zuerst committet, Extraktion respektiert `manual` (PROJ-115).
 - EC-11: Restart von Redis → keine Auswirkung auf die Extraktion, Arbeit kommt aus dem Register (PROJ-115).
 - EC-12: Dokument sehr kurz (wenige Wörter) → `language` leer, kein Fehler.
+- EC-13: Textdokument mit Text und Logo im Briefkopf → nur der Text, keine OCR des Logos.
+- EC-14: Textdokument mit mehreren eingebetteten Bildern ohne Text, nur einige davon mit lesbarem Text → nur deren Text, `ocr_pages` nennt nur diese Bilder.
+- EC-15: Aufzählungen mit Symbolschrift (z. B. Wingdings) → Aufzählungszeichen entfernt, der Text der Punkte bleibt.
+- EC-16: Wort wie „JFIF“ oder „Exif“ im normalen Fließtext → kein Binärinhalt, der Text bleibt (nur in Verbindung mit überwiegend nicht druckbaren Zeichen zählt eine Signatur).
 
 ## Technische Anforderungen
 - Testbar ohne NAS und ohne GPU: temporäre Dateien als Originale, Wegwerf-Postgres/Redis, PROJ-115 mit temporärem Git-Repo; OCR und LibreOffice dürfen in Tests durch kleine Fakes/Testdateien ersetzt werden, solange die Logik (OCR je Seite, Fehlerarten, Zeitüberschreitung) geprüft wird.
@@ -181,3 +206,7 @@ Das Feature hat keine Oberfläche. Getestet wird mit temporären Dateien als „
 - Alle per LibreOffice umsetzbaren MS-Office- und OpenDocument-Formate inkl. Präsentationen, Vorlagen-, Makro- und Show-Varianten, `rtf` und `csv`; Sprechernotizen werden mitgenommen; Apple iWork bleibt draußen, weil nur teilweise lesbar (2026-11-22)
 - Erweiterung der Endungsliste von PROJ-116 in PROJ-117 statt per /refine: PROJ-116 ist bereits in Arbeit (2026-11-22)
 - Begrenzte Parallelität (Standard 2, konfigurierbar) und Zeitgrenze je Seite statt je Dokument: lange Scans gelingen, Server und Chat bleiben bedienbar (2026-11-22)
+- OCR eingebetteter Bilder nur für Textdokumente ganz ohne Text (Option A aus Issue #34, ersetzt „Bilder in Office-Dateien: kein OCR“): Dokumente, die nur ein eingefügtes Bild enthalten (meist eingescannte Seiten als Mail-Anhang), wären sonst leer; bei Dokumenten mit Text, bei Tabellen und Präsentationen bleibt es bei keiner OCR, weil Logos und Grafiken nur Rauschen und OCR-Last brächten (2026-12-02)
+- Binärschutz für alle Formate: eingebettete Bilder landeten als Binärdaten im Inhaltsteil (28 Quellen, Issue #34) und vergifteten Spracherkennung, Klassifizierung, RAG und Wiki; ein überwiegend nicht druckbares Ergebnis wird deshalb wie „kein Text“ behandelt (2026-12-02)
+- Zeichen aus dem Unicode-Privatbereich zählen nicht als Binärhinweis und werden entfernt: Notenschrift-PDFs wurden sonst komplett geleert (Issue #41); ohne Schrift tragen die Zeichen keine Bedeutung und stören Spracherkennung, Klassifizierung und RAG (2026-12-02)
+- Fälschlich geleerte Quellen werden über den Neuaufbau ab `extract` für einzelne Quellen repariert, kein Automatismus beim Start: es sind sehr wenige, und ein Automatismus über alle leeren Quellen würde echte Leerdokumente bei jedem Start erneut durch die OCR schicken (2026-12-02)
