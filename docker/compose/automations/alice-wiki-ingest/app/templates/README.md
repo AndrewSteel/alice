@@ -35,6 +35,8 @@ idents:                     # nur Konten, Depots, Wertpapiere: normalisierte Ken
 - isin:LU2082999306
 sources:                    # Quell-IDs, die auf der Seite belegt sind (Vereinigung aller Quellenlinks)
 - a1b2c3d4e5f6
+merged_ids:                 # optional: IDs von Seiten, die der nächtliche Lint in diese Seite zusammengeführt hat
+- p-7h1q0z8w2c
 schema: 1
 ---
 ```
@@ -45,6 +47,10 @@ stehen auf Seiten nur gekürzt (`…1234`), im Frontmatter nur als Hash. Der Sei
 
 Der Dateiname (`<titel>-<seiten-id>.md`) folgt dem Titel und kann sich bei Umbenennung ändern; maßgeblich ist
 die Seiten-ID im Frontmatter. Index-Seiten haben die ID `idx-<typ>` bzw. `idx-start`.
+
+`merged_ids` setzt nur der Lint (siehe unten): Hatten zwei Seiten desselben Typs dieselbe harte Kennung, bleibt eine
+Seite, die ID der anderen steht hier. Ein Link `page:<id>` auf eine solche ID führt zur verbleibenden Seite (PROJ-131/132
+lösen das auf; der Lint schreibt die Links im Wiki selbst um).
 
 ## Links
 
@@ -85,3 +91,16 @@ Quellenlink gibt es nicht; auch Interpretation, Hypothese und Offene Frage verli
   Veraltet markiert.
 - Wird eine Quelle gelöscht oder geändert, entfernt der Dienst ihre Quellenlinks; Aussagen ohne verbleibende
   Quelle fallen weg.
+
+## Nächtlicher Lint (`wiki/LINT.md`)
+
+Jede Nacht (Standard 00:30) prüft der Dienst das ganze Wiki, Commits `wiki-lint: …` des Pipeline-Autors:
+
+- **Mechanisch, ohne LLM:** kaputte Seitenlinks werden Klartext, Quellenlinks auf unbekannte oder gelöschte Quellen
+  entfernt (Aussagen ohne Quellenlink entfallen), `sources` neu berechnet, Index-Seiten neu erzeugt, leere Seiten
+  gelöscht, Seiten desselben Typs mit gleicher Kennung (`idents`) zusammengeführt (`merged_ids`, Links umgeschrieben).
+- **LLM, nur markieren und ergänzen:** Widersprüche und Veraltetes zwischen Seiten (Zustand `contradiction` bzw.
+  `outdated`, dazu Quellen- und Seitenlink der Gegenaussage) und Querverweise im Abschnitt „Verwandte Seiten“ — nur
+  zwischen Seiten mit gemeinsamer Quelle. Nie löschen oder umformulieren.
+- **Bericht `LINT.md`:** behoben / markiert / zu prüfen (Dubletten-Verdacht ohne gemeinsame Kennung, verwaiste Seiten,
+  kaputte Seiten). Der Bericht ist keine Wiki-Seite und wird bei jedem Lauf überschrieben (Historie in Git).

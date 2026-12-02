@@ -14,7 +14,8 @@ from . import pages as P
 logger = logging.getLogger("alice-wiki-ingest")
 TEMPLATES = pathlib.Path(__file__).parent / "templates"
 SCHEMA_PATH, README_PATH, START_PATH = "wiki/SCHEMA.md", "wiki/README.md", "wiki/index.md"
-FIXED = {SCHEMA_PATH, README_PATH, START_PATH, *(f"wiki/{f}/index.md" for f in P.TYPES.values())}
+LINT_PATH = "wiki/LINT.md"  # report of the nightly lint (PROJ-130): a fixed file, not a page
+FIXED = {SCHEMA_PATH, README_PATH, START_PATH, LINT_PATH, *(f"wiki/{f}/index.md" for f in P.TYPES.values())}
 UNAVAILABLE = (OSError, asyncio.TimeoutError, asyncpg.PostgresConnectionError, asyncpg.InterfaceError,
                asyncpg.CannotConnectNowError, asyncpg.TooManyConnectionsError)
 
@@ -78,6 +79,13 @@ class WikiStore:
             self.blobs.pop(p, None)
         self._reindex()
         return True
+
+    def merged_target(self, page_id: str) -> str | None:
+        """The page that took over `page_id` by a merge through identifier (PROJ-130, `merged_ids`)."""
+        for page in self.pages.values():
+            if page_id in (page.extra.get("merged_ids") or ()):
+                return page.id
+        return None
 
     def _drop(self, path: str) -> None:
         pid = self.by_path.pop(path, None)

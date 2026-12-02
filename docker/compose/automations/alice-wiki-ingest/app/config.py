@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
-from datetime import datetime, time as dtime
+from datetime import datetime, time as dtime, timedelta
 from zoneinfo import ZoneInfo
 
 LANGUAGE_NAMES = {"de": "Deutsch", "en": "English", "fr": "Français", "es": "Español", "it": "Italiano"}
@@ -15,6 +15,12 @@ def parse_window(value: str) -> tuple[dtime, dtime]:
     h1, m1 = start.strip().split(":")
     h2, m2 = end.strip().split(":")
     return dtime(int(h1), int(m1)), dtime(int(h2), int(m2))
+
+
+def parse_time(value: str) -> dtime:
+    """"00:30" → 00:30"""
+    h, m = value.strip().split(":")
+    return dtime(int(h), int(m))
 
 
 @dataclass
@@ -41,6 +47,15 @@ class Settings:
     timezone: str = "Europe/Berlin"
     backlog_refresh_seconds: float = 900
     batch_commits: bool = True  # backlog and rebuild: collective commits (AK-38)
+    # nightly lint (PROJ-130)
+    lint_enabled: bool = True
+    lint_time: str = "00:30"  # local time (WIKI_TIMEZONE) of the nightly run
+    lint_budget_seconds: float = 1800  # time budget of the LLM part (a running page group is finished)
+    lint_llm_timeout_seconds: float = 600  # per LLM call, including the wait in the gateway queue
+    lint_gateway_key: str = ""  # own key of the background tier (entry `wiki-lint`); empty: the key of the ingest
+    lint_max_group_pages: int = 8  # pages per group handed to the LLM
+    lint_max_statements: int = 60  # statements shown per page
+    lint_max_suspects: int = 200  # duplicate suspicions listed in the report
 
     @property
     def language_name(self) -> str:
@@ -50,6 +65,16 @@ class Settings:
         start, end = parse_window(self.backlog_window)
         t = (now or datetime.now(ZoneInfo(self.timezone))).astimezone(ZoneInfo(self.timezone)).time()
         return start <= t < end if start <= end else (t >= start or t < end)
+
+    def next_lint(self, after: datetime) -> datetime:
+        """The next planned start of the lint strictly after `after` (aware datetime)."""
+        zone = ZoneInfo(self.timezone)
+        local = after.astimezone(zone)
+        at = parse_time(self.lint_time)
+        cand = datetime.combine(local.date(), at, tzinfo=zone)
+        if cand <= local:
+            cand = datetime.combine(local.date() + timedelta(days=1), at, tzinfo=zone)
+        return cand
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -86,6 +111,15 @@ class Settings:
             timezone=env.get("WIKI_TIMEZONE") or d.timezone,
             backlog_refresh_seconds=num("WIKI_BACKLOG_REFRESH_SECONDS", d.backlog_refresh_seconds),
             batch_commits=flag("WIKI_BATCH_COMMITS", d.batch_commits),
+            lint_enabled=flag("WIKI_LINT_ENABLED", d.lint_enabled),
+            lint_time=(env.get("WIKI_LINT_TIME") or d.lint_time).strip(),
+            lint_budget_seconds=num("WIKI_LINT_BUDGET_MINUTES", d.lint_budget_seconds / 60) * 60,
+            lint_llm_timeout_seconds=num("WIKI_LINT_LLM_TIMEOUT_SECONDS", d.lint_llm_timeout_seconds),
+            lint_gateway_key=env.get("WIKI_LINT_GATEWAY_KEY") or "",
+            lint_max_group_pages=max(2, num("WIKI_LINT_MAX_GROUP_PAGES", d.lint_max_group_pages, int)),
+            lint_max_statements=max(10, num("WIKI_LINT_MAX_STATEMENTS", d.lint_max_statements, int)),
+            lint_max_suspects=max(1, num("WIKI_LINT_MAX_SUSPECTS", d.lint_max_suspects, int)),
         )
         parse_window(s.backlog_window)
+        parse_time(s.lint_time)
         return s

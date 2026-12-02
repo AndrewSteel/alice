@@ -239,6 +239,7 @@ class Page:
     blob: str = ""
     extra: dict = field(default_factory=dict)  # unknown frontmatter keys survive
     idents: list[str] = field(default_factory=list)  # normalized identifiers (see `to_ident`), never in clear text
+    declared: list[str] | None = None  # `sources` as written in the file (the lint compares it with the links)
 
     def statements(self):
         for sec in self.sections:
@@ -260,7 +261,7 @@ class Page:
         sections = [Section(s.name, [Statement(i.id, i.text, list(i.sources), i.state, i.date, i.by)
                                      if isinstance(i, Statement) else i for i in s.items]) for s in self.sections]
         return Page(self.id, self.type, self.title, list(self.aliases), sections, self.path, self.blob,
-                    dict(self.extra), list(self.idents))
+                    dict(self.extra), list(self.idents), self.declared)
 
     def render(self) -> str:
         fm = {"type": self.type, "id": self.id, "title": self.title, "aliases": self.aliases}
@@ -325,7 +326,7 @@ def parse(text: str, path: str = "") -> Page:
     if not isinstance(idents, list):
         raise PageInvalid("idents ist keine Liste von Texten")
     page = Page(pid, typ, title.strip(), [str(a) for a in aliases], [], path, "", extra,
-                [str(i) for i in idents if isinstance(i, (str, int))])
+                [str(i) for i in idents if isinstance(i, (str, int))], declared=sorted(set(sources)))
     section = None
     for line in body.splitlines():
         if line.startswith("# ") and section is None and not page.sections:
