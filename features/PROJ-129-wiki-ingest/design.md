@@ -106,3 +106,10 @@ Nicht ohne Produktivsysteme testbar: echtes LLM (Qualität der Seitenwahl, Chine
 **Fehler:** Das Register löschte `rebuild_run` beim Zurücksetzen der Folgestufen (`database`/`rag`/`wiki`) nach einer Neuklassifizierung. Der Wiki-Ingest hielt sie dadurch für neue Arbeit (`changed_since`) und spielte sie rund um die Uhr ein.
 **Behebung:** `_reset_dependents` im Register übernimmt die Kennzeichnung der schreibenden Stufe (`rebuild_run` von `classify`, wenn dessen Ergebnis geschrieben wird). Schreibt keine Neuaufbau-Arbeit (neuer Inhalt, Hand-Korrektur, Löschung, Einzel-Anstoß), bleibt das Feld leer, die Quelle gilt weiter als neue Arbeit. Der Wiki-Ingest bleibt unverändert: `changed_since` schließt gekennzeichnete Stufen schon aus, sie laufen nur als Bestand (gesperrt = nie, freigegeben = Zeitfenster, chronologisch). Neuaufbau nach PROJ-120 kennzeichnet `wiki` über `release_rebuild` bereits.
 **Test:** `test_reset_by_rebuild_write_keeps_rebuild_flag` (Register).
+
+## Deployment Fehlerbehebung #45 (2026-12-03)
+
+- Compose-Sync, Rebuild und Health von `alice-source-registry`: ok.
+- Live geprüft während der laufenden Neuklassifizierung (PROJ-118): Ein Stichproben-Dokument, das schon im Wiki war (`e7aq9cu0z0hv`), stand nach der Neuklassifizierung mit `rebuild_run = 0` auf `wiki` = `pending`, also als Bestand. Eine neu importierte Mail kam ohne Kennzeichnung als neue Arbeit an.
+- Schon vor dem Fix ohne Kennzeichnung eingereiht (bleiben neue Arbeit): 18 Quellen aus der 40er-Stichprobe und 7 neue Mails.
+- `alice-wiki-ingest` bleibt gestoppt bis zum Wiki-Reset und dem zweiten Lauf der Stichprobe (AK-50) nach Abschluss der Neuklassifizierung.
