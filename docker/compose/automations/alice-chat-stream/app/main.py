@@ -383,8 +383,7 @@ async def _persist_and_record_metrics(
                 token_count=int(usage.get("completion_tokens") or 0),
             )
             if final_text:
-                llm_count = await memory.count_llm_responses(session_id)
-                if llm_count == 1:
+                if await memory.session_needs_title(session_id):
                     asyncio.create_task(
                         memory.generate_title_async(session_id, user_message, final_text)
                     )

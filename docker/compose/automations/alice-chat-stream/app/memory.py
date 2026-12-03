@@ -486,17 +486,17 @@ async def insert_ha_result(
     )
 
 
-async def count_llm_responses(session_id: str) -> int:
-    """Count llm_response messages for session (used to detect first response)."""
+async def session_needs_title(session_id: str) -> bool:
+    """True while the session has no title yet (a failed attempt is retried on the next response)."""
     row = await pool().fetchrow(
         """
-        SELECT COUNT(*) AS cnt
-        FROM alice.messages
-        WHERE session_id = $1::uuid AND msg_type = 'llm_response'
+        SELECT title IS NULL AS needs_title
+        FROM alice.sessions
+        WHERE session_id = $1::uuid
         """,
         session_id,
     )
-    return int(row["cnt"])
+    return bool(row and row["needs_title"])
 
 
 async def upsert_profile_fact(user_id: str, key: str, value: Any) -> None:
@@ -516,8 +516,22 @@ async def upsert_profile_fact(user_id: str, key: str, value: Any) -> None:
     )
 
 
+TITLE_TIMEOUT_S = 120.0
+_titles_in_flight: set[str] = set()
+
+
 async def generate_title_async(session_id: str, user_message: str, llm_response: str) -> None:
     """Background asyncio task: call Ollama to generate a short German title for the session."""
+    if session_id in _titles_in_flight:
+        return
+    _titles_in_flight.add(session_id)
+    try:
+        await _generate_title(session_id, user_message, llm_response)
+    finally:
+        _titles_in_flight.discard(session_id)
+
+
+async def _generate_title(session_id: str, user_message: str, llm_response: str) -> None:
     prompt = (
         f"Erstelle einen sehr kurzen deutschen Titel (max. 60 Zeichen) für dieses Gespräch.\n"
         f"Nutzer: {user_message[:300]}\n"
@@ -525,7 +539,9 @@ async def generate_title_async(session_id: str, user_message: str, llm_response:
         f"Titel (nur der Titel, ohne Anführungszeichen):"
     )
     try:
-        async with httpx.AsyncClient(timeout=15.0) as client:
+        # Background task: under GPU load the gateway queue can take minutes,
+        # a short timeout left sessions without a title.
+        async with httpx.AsyncClient(timeout=TITLE_TIMEOUT_S) as client:
             resp = await client.post(
                 f"{OLLAMA_URL}/v1/chat/completions",
                 headers=_llm_headers(),
@@ -556,4 +572,4 @@ async def generate_title_async(session_id: str, user_message: str, llm_response:
                 )
                 logger.info("Title generated for session %s: %s", session_id, title)
     except Exception as exc:
-        logger.warning("Title generation failed for session %s: %s", session_id, exc)
+        logger.warning("Title generation failed for session %s: %r", session_id, exc)
