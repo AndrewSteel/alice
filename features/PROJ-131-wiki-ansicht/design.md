@@ -41,3 +41,12 @@ Frontend: Route /wiki (+ /wiki/<id>, /wiki/lint), Eintrag „Wiki“ in der User
 3. nginx-Konfiguration neu laden (`/api/wiki/`, `/wiki/`).
 4. Frontend deployen (`./scripts/deploy-frontend.sh`).
 Keine Datenbank-Migration, kein n8n.
+
+## Deployment (2026-12-03)
+
+- Frontend gebaut und deployt (Route `/wiki`), Compose-Sync (nur alte Build-Chunks entfernt).
+- `alice-wiki-view` neu angelegt, gebaut, Health ok. `alice-source-registry` und `alice-search-tools` neu gebaut, Health ok; ETL-Stufen liefen nach dem Neustart des Registers weiter.
+- nginx: `nginx -t` ok, neu geladen. `/wiki/<id>` liefert 200, `/api/wiki/` ohne JWT 401.
+- Mit dem Sync liegen auch die Lint-Dateien von `alice-wiki-ingest` (PROJ-130) auf dem Server; der Container bleibt gestoppt und wurde nicht neu gebaut.
+- **AK-45 (Live-Test):** bestanden – echter Wiki-Bestand (Stichprobe aus PROJ-129) am Desktop und am Handy geprüft.
+- **AK-46 (Live-Test):** in der WebApp nicht prüfbar, da es dort keine Gast-Konten gibt und geben wird. Gäste (nur per Sprache) haben keinen Zugriff auf das Wiki. Serverseitig abgedeckt durch `test_access_roles` (403 für `guest` auf allen Routen).
