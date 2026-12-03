@@ -1,0 +1,520 @@
+"""The wiki as the view sees it (PROJ-131): files below wiki/ read through the register (read-only), parsed into
+entries, a tree, a search index and page views. Format: wiki/README.md (PROJ-129/130).
+
+Nothing here writes. The URL never becomes a path: pages are looked up by their id in the parsed files, and only
+paths the register listed (and that match its wiki pattern) are ever read.
+"""
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import logging
+import re
+import time
+import unicodedata
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
+
+import yaml
+
+logger = logging.getLogger("alice-wiki-view")
+_Loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+
+# page type → folder below wiki/
+TYPES = {
+    "person": "persons", "organization": "organizations", "contract": "contracts", "account": "accounts",
+    "security": "securities", "place": "places", "topic": "topics",
+}
+FOLDER_TYPE = {v: k for k, v in TYPES.items()}
+STATES = ("fact", "synthesis", "interpretation", "hypothesis", "open_question", "contradiction", "outdated")
+STATE_LABELS = {"Synthese": "synthesis", "Interpretation": "interpretation", "Hypothese": "hypothesis",
+                "Offene Frage": "open_question", "Widerspruch": "contradiction", "Veraltet": "outdated",
+                "Synthesis": "synthesis", "Hypothesis": "hypothesis", "Open question": "open_question",
+                "Contradiction": "contradiction", "Outdated": "outdated"}
+HIDDEN = {"wiki/SCHEMA.md", "wiki/README.md", "wiki/LINT.md"}
+LINT_PATH = "wiki/LINT.md"
+START_PATH = "wiki/index.md"
+START_ID = "idx-start"
+# the register only reads paths of this shape (alice-source-registry/app/wiki.py)
+PATH = re.compile(r"^wiki/[A-Za-z0-9._ \-/]+\.md$")
+PAGE_ID = re.compile(r"^p-[a-z0-9]{10}$")
+SOURCE_ID = re.compile(r"^[a-z0-9]{12}$")
+URL_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+_COMMENT = re.compile(r"<!--.*?-->", re.S)
+_STMT = re.compile(r"^- (?P<text>.*?)\s*<!--\s*(?P<meta>[^>]*?)\s*-->\s*$")
+_LABEL = re.compile(r"^\*\*(?P<label>[^*:]{1,30}):\*\*\s*")
+_PAGE_LINK = re.compile(r"\]\(page:([^)\s]*)\)")
+_SRC_LINK = re.compile(r"\]\(src:([^)\s]*)\)")
+_ANY_LINK = re.compile(r"\[([^\]\n]*)\]\([^)\s]*\)")
+_FILENAME_ID = re.compile(r"-([a-z0-9]{10})\.md$")
+_LINT_TIME = re.compile(r"^- (?:Zeitpunkt|Time): (\d{4}-\d{2}-\d{2} \d{2}:\d{2}) \(([^)]+)\)", re.M)
+_DATE = re.compile(r"^[0-9]{4}(-[0-9]{2}(-[0-9]{2})?)?$")
+
+
+class Unavailable(Exception):
+    """The register (or its repo) cannot be reached."""
+
+
+def norm(text) -> str:
+    """Comparison form: NFKC, casefolded, whitespace collapsed (Latin and original scripts alike)."""
+    return re.sub(r"\s+", " ", unicodedata.normalize("NFKC", str(text or "")).casefold()).strip()
+
+
+# ---------------------------------------------------------------- identifiers (as in PROJ-129)
+def _alnum(text: str) -> str:
+    return re.sub(r"[^A-Z0-9]", "", str(text).upper())
+
+
+def iban_valid(raw: str) -> bool:
+    iban = _alnum(raw)
+    if not 15 <= len(iban) <= 34 or not iban[:2].isalpha() or not iban[2:4].isdigit():
+        return False
+    return int("".join(str(int(c, 36)) for c in iban[4:] + iban[:4])) % 97 == 1
+
+
+def _h(kind: str, value: str) -> str:
+    return f"{kind}:" + hashlib.sha256(value.encode()).hexdigest()[:16]
+
+
+def ident_candidates(query: str) -> set[str]:
+    """What a search input could be as a stored identifier: IBAN (and the account number of a German IBAN),
+    ISIN, WKN, account/depot number. Hashed kinds are only ever compared as a whole (spaces in IBANs don't matter)."""
+    out: set[str] = set()
+    value = _alnum(query)
+    if len(value) < 4:
+        return out
+    if iban_valid(value):
+        out.add(_h("iban", value))
+        if value.startswith("DE") and len(value) == 22:
+            out.add(_h("acct", value[-10:].lstrip("0")))
+    if re.fullmatch(r"[A-Z]{2}[A-Z0-9]{9}[0-9]", value):
+        out.add(f"isin:{value}")
+    if re.fullmatch(r"[A-Z0-9]{6}", value):
+        out.add(f"wkn:{value}")
+    digits = re.sub(r"\D", "", query).lstrip("0")
+    if len(digits) >= 4 and re.fullmatch(r"[\d ./-]+", query.strip()):
+        out.add(_h("acct", digits))
+        out.add(_h("depot", digits))
+    return out
+
+
+# ---------------------------------------------------------------- entries
+@dataclass
+class Entry:
+    path: str
+    blob: str
+    id: str
+    type: str  # person … topic | index
+    title: str
+    aliases: list[str] = field(default_factory=list)
+    idents: list[str] = field(default_factory=list)
+    sources: list[str] = field(default_factory=list)
+    merged_ids: list[str] = field(default_factory=list)
+    body: str = ""
+    broken: str | None = None  # reason (invalid frontmatter)
+    links: set[str] = field(default_factory=set)  # ids of pages this page links to
+    _plain: str | None = None
+    _nplain: str | None = None
+    ntitle: str = ""
+    naliases: list[str] = field(default_factory=list)
+    nidents: set[str] = field(default_factory=set)
+    plain_idents: list[str] = field(default_factory=list)  # lowercase, public kinds only (isin:/wkn:)
+
+    @property
+    def plain(self) -> str:
+        if self._plain is None:
+            self._plain = plain_text(self.body)
+        return self._plain
+
+    @property
+    def nplain(self) -> str:
+        if self._nplain is None:
+            self._nplain = norm(self.plain)
+        return self._nplain
+
+
+def plain_text(body: str) -> str:
+    text = _COMMENT.sub(" ", body)
+    text = _ANY_LINK.sub(lambda m: "" if m.group(1) == "Quelle" else m.group(1), text)
+    text = re.sub(r"[*_`#>]+", " ", text)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def split_frontmatter(text: str) -> tuple[dict, str]:
+    if not text.startswith("---\n"):
+        raise ValueError("Frontmatter fehlt")
+    end = text.find("\n---\n", 3)
+    if end < 0:
+        if text.rstrip().endswith("\n---"):
+            end = text.rstrip().rfind("\n---")
+        else:
+            raise ValueError("Frontmatter nicht abgeschlossen")
+    try:
+        fm = yaml.load(text[4:end + 1], Loader=_Loader)
+    except yaml.YAMLError as exc:
+        raise ValueError(f"Frontmatter ist kein gültiges YAML: {str(exc)[:100]}") from None
+    if not isinstance(fm, dict):
+        raise ValueError("Frontmatter ist kein Objekt")
+    return fm, text[end + 5:]
+
+
+def _strlist(value, what: str) -> list[str]:
+    if value is None:
+        return []
+    if not isinstance(value, list) or any(not isinstance(v, (str, int, float)) for v in value):
+        raise ValueError(f"{what} ist keine Liste von Texten")
+    return [str(v) for v in value]
+
+
+def _index_id(path: str) -> str | None:
+    if path == START_PATH:
+        return START_ID
+    parts = path.split("/")
+    if len(parts) == 3 and parts[2] == "index.md" and parts[1] in FOLDER_TYPE:
+        return f"idx-{FOLDER_TYPE[parts[1]]}"
+    return None
+
+
+def parse_entry(path: str, blob: str, text: str) -> Entry:
+    """Parse one file. A file with an unusable frontmatter becomes a `broken` entry that keeps its place
+    (folder by location, id from the file name) and its text."""
+    index_id = _index_id(path)
+    try:
+        fm, body = split_frontmatter(text)
+        pid, typ, title = fm.get("id"), fm.get("type"), fm.get("title")
+        if index_id:
+            if typ != "index":
+                raise ValueError(f"Seitentyp {typ!r} ist für eine Index-Seite ungültig")
+            pid = pid if isinstance(pid, str) and URL_ID.match(pid) else index_id
+        else:
+            if not isinstance(pid, str) or not PAGE_ID.match(pid):
+                raise ValueError("Seiten-ID fehlt oder ist ungültig")
+            if typ not in TYPES:
+                raise ValueError(f"Seitentyp {typ!r} ist ungültig")
+        if not isinstance(title, str) or not title.strip():
+            raise ValueError("Titel fehlt")
+        aliases = _strlist(fm.get("aliases"), "aliases")
+        idents = _strlist(fm.get("idents"), "idents")
+        sources = _strlist(fm.get("sources"), "sources")
+        if any(not SOURCE_ID.match(s) for s in sources):
+            raise ValueError("sources ist keine Liste von Quell-IDs")
+        merged = [m for m in _strlist(fm.get("merged_ids"), "merged_ids") if PAGE_ID.match(m)]
+    except ValueError as exc:
+        folder = path.split("/")[1] if path.count("/") >= 2 else ""
+        m = _FILENAME_ID.search(path)
+        pid = index_id or (f"p-{m.group(1)}" if m else "x-" + hashlib.sha1(path.encode()).hexdigest()[:10])
+        stem = path.rsplit("/", 1)[-1].removesuffix(".md")
+        stem = _FILENAME_ID.sub("", path.rsplit("/", 1)[-1]) if m else stem
+        title = stem.replace("-", " ").strip() or stem
+        e = Entry(path, blob, pid, FOLDER_TYPE.get(folder, "index" if index_id else "topic"), title, body=text,
+                  broken=str(exc), ntitle=norm(title))
+        e.links = {t for t in _PAGE_LINK.findall(text)}
+        return e
+    e = Entry(path, blob, pid, "index" if index_id else typ, title.strip(), aliases, idents, sources, merged, body)
+    e.ntitle = norm(e.title)
+    e.naliases = [n for n in (norm(a) for a in aliases) if n]
+    e.nidents = set(idents)
+    e.plain_idents = [i.lower() for i in idents if i.split(":", 1)[0] in ("isin", "wkn")]
+    e.links = set(_PAGE_LINK.findall(body))
+    return e
+
+
+# ---------------------------------------------------------------- body → sections
+def parse_state(meta: str) -> dict:
+    out = {}
+    for part in meta.split():
+        if "=" in part:
+            k, v = part.split("=", 1)
+            out[k] = v
+    return out
+
+
+def parse_body(body: str) -> list[dict]:
+    """Sections with items: {kind: statement, id, state, date, by, text} or {kind: md, text}. The machine-readable
+    comment is never part of the output; a statement without a usable one counts as a fact."""
+    sections: list[dict] = []
+    cur: dict | None = None
+    md: list[str] = []
+
+    def flush():
+        nonlocal md
+        text = "\n".join(md).strip("\n")
+        if text.strip() and cur is not None:
+            cur["items"].append({"kind": "md", "text": text})
+        md = []
+
+    def section(name: str | None) -> dict:
+        s = {"name": name, "anchor": f"sec-{len(sections)}", "items": []}
+        sections.append(s)
+        return s
+
+    first_h1 = True
+    for line in body.splitlines():
+        if line.startswith("# ") and first_h1 and not sections:
+            first_h1 = False
+            continue
+        if line.startswith("## "):
+            flush()
+            cur = section(_COMMENT.sub("", line[3:]).strip())
+            continue
+        if cur is None:
+            if not line.strip():
+                continue
+            cur = section(None)
+        m = _STMT.match(line)
+        meta = parse_state(m.group("meta")) if m else {}
+        if m and meta.get("state") in STATES:
+            flush()
+            text = m.group("text")
+            lm = _LABEL.match(text)
+            if lm and STATE_LABELS.get(lm.group("label")) == meta["state"]:
+                text = text[lm.end():]
+            date = meta.get("date") if _DATE.match(meta.get("date") or "") else None
+            sid = meta.get("s") if re.fullmatch(r"[a-z0-9]{8}", meta.get("s") or "") else None
+            by = meta.get("by") if re.fullmatch(r"[a-z0-9]{8}", meta.get("by") or "") else None
+            cur["items"].append({"kind": "statement", "id": sid, "state": meta["state"], "date": date, "by": by,
+                                 "text": _COMMENT.sub("", text).strip()})
+        else:
+            md.append(_COMMENT.sub("", line))
+    flush()
+    return sections
+
+
+def source_ids_of(body: str) -> list[str]:
+    seen: dict[str, None] = {}
+    for s in _SRC_LINK.findall(body):
+        if SOURCE_ID.match(s):
+            seen[s] = None
+    return list(seen)
+
+
+# ---------------------------------------------------------------- snapshot
+class Snapshot:
+    def __init__(self, entries: dict[str, Entry], lint: str | None, built: float):
+        self.entries = entries  # id → entry
+        self.lint = lint
+        self.built = built
+        self.merged: dict[str, str] = {}  # merged id → remaining page id
+        for e in entries.values():
+            for m in e.merged_ids:
+                if m not in entries:
+                    self.merged[m] = e.id
+        self._tree: dict | None = None
+        self._backlinks: dict[str, set[str]] | None = None
+
+    def resolve(self, pid: str) -> str | None:
+        """Page id after merges, or None if there is no such page."""
+        if pid in self.entries:
+            return pid
+        return self.merged.get(pid)
+
+    # ---- tree
+    def tree(self) -> dict:
+        if self._tree is None:
+            folders = {t: [] for t in TYPES}
+            other = []
+            for e in self.entries.values():
+                if e.type == "index":
+                    continue
+                item = {"id": e.id, "title": e.title, "broken": bool(e.broken)}
+                folders.get(e.type, other).append((e.ntitle, e.id, item))
+            out = []
+            for t in TYPES:
+                items = [i for _, _, i in sorted(folders[t], key=lambda x: (x[0], x[1]))]
+                out.append({"type": t, "index_id": f"idx-{t}", "count": len(items), "pages": items})
+            self._tree = {"folders": out, "total": sum(f["count"] for f in out) + len(other),
+                          "other": [i for _, _, i in sorted(other, key=lambda x: (x[0], x[1]))]}
+        return self._tree
+
+    # ---- backlinks
+    def backlinks(self, pid: str) -> list[dict]:
+        if self._backlinks is None:
+            back: dict[str, set[str]] = {}
+            for e in self.entries.values():
+                if e.type == "index" or e.broken:
+                    continue
+                for t in e.links:
+                    target = self.resolve(t)
+                    if target and target != e.id:
+                        back.setdefault(target, set()).add(e.id)
+            self._backlinks = back
+        groups: dict[str, list[dict]] = {}
+        for sid in self._backlinks.get(pid, ()):
+            e = self.entries[sid]
+            groups.setdefault(e.type, []).append({"id": e.id, "title": e.title, "_k": e.ntitle})
+        out = []
+        for t in TYPES:
+            if t in groups:
+                items = sorted(groups[t], key=lambda x: (x["_k"], x["id"]))
+                out.append({"type": t, "pages": [{"id": i["id"], "title": i["title"]} for i in items]})
+        return out
+
+    # ---- search
+    def search(self, query: str, limit: int) -> list[dict]:
+        q = norm(query)
+        if len(q) < 2:
+            return []
+        cands = ident_candidates(query)
+        hits: list[tuple[tuple, Entry, str]] = []
+        for e in self.entries.values():
+            if e.type == "index":
+                continue
+            rank = None
+            where = "text"
+            if e.ntitle == q:
+                rank, where = (0, 0), "title"
+            elif q in e.ntitle:
+                rank, where = (0, 1 if e.ntitle.startswith(q) else 2), "title"
+            elif cands & e.nidents or (len(q) >= 4 and any(q in i for i in e.plain_idents)):
+                rank, where = (1, 0), "ident"
+            elif any(q in a for a in e.naliases):
+                rank, where = (2, 0 if q in e.naliases else 1), "alias"
+            else:
+                pos = e.nplain.find(q)
+                if pos >= 0:
+                    rank, where = (3, 0), "text"
+            if rank is not None:
+                hits.append(((rank, e.ntitle, e.id), e, where))
+        hits.sort(key=lambda h: h[0])
+        out = []
+        for _, e, where in hits[:limit]:
+            out.append({"id": e.id, "type": e.type, "title": e.title, "match": where, "broken": bool(e.broken),
+                        "snippet": snippet(e.plain, q)})
+        return out
+
+
+def snippet(plain: str, q: str, width: int = 70) -> dict:
+    """A short excerpt around the first hit (or the start of the text) with the hit's offsets."""
+    low = norm(plain)
+    # normalisation can change lengths (NFKC); only highlight when the offsets are trustworthy
+    pos = low.find(q) if len(low) == len(plain.casefold()) and len(plain.casefold()) == len(plain) else -1
+    if pos < 0:
+        text = plain[:2 * width]
+        return {"text": text + ("…" if len(plain) > len(text) else ""), "start": None, "end": None}
+    a = max(0, pos - width)
+    b = min(len(plain), pos + len(q) + width)
+    pre = "…" if a > 0 else ""
+    text = pre + plain[a:b] + ("…" if b < len(plain) else "")
+    s = len(pre) + pos - a
+    return {"text": text, "start": s, "end": s + len(q)}
+
+
+# ---------------------------------------------------------------- cache
+class WikiCache:
+    """Files read through the register, re-read in the background and (at the latest) when older than max_age,
+    so a new commit is visible within a minute. Only changed files (blob id) are read again."""
+
+    def __init__(self, registry, max_age: float = 55):
+        self.registry = registry
+        self.max_age = max_age
+        self.snapshot: Snapshot | None = None
+        self.blobs: dict[str, str] = {}
+        self.entries: dict[str, Entry] = {}  # path → entry
+        self.texts: dict[str, str] = {}
+        self.lock = asyncio.Lock()
+
+    async def get(self) -> Snapshot:
+        s = self.snapshot
+        if s is None or time.monotonic() - s.built > self.max_age:
+            await self.refresh()
+            s = self.snapshot
+        return s
+
+    async def refresh(self) -> None:
+        async with self.lock:
+            s = self.snapshot
+            if s is not None and time.monotonic() - s.built < min(self.max_age, 1.0):
+                return  # a request that queued behind another refresh
+            tree = (await self.registry.tree())["files"]
+            tree = {p: b for p, b in tree.items() if PATH.match(p) and ".." not in p.split("/")}
+            changed = [p for p, b in tree.items() if self.blobs.get(p) != b]
+            gone = [p for p in self.blobs if p not in tree]
+            texts = await self.registry.read_files(changed) if changed else {}
+            await asyncio.to_thread(self._apply, tree, changed, gone, texts)
+
+    def _apply(self, tree: dict, changed: list[str], gone: list[str], texts: dict) -> None:
+        for p in gone:
+            self.entries.pop(p, None)
+            self.texts.pop(p, None)
+            self.blobs.pop(p, None)
+        for p in changed:
+            self.entries.pop(p, None)
+            self.texts.pop(p, None)
+            text = texts.get(p)
+            if text is None:
+                self.blobs.pop(p, None)
+                continue
+            self.blobs[p] = tree[p]
+            if p == LINT_PATH:
+                self.texts[p] = text
+            elif p in HIDDEN:
+                continue
+            else:
+                self.entries[p] = parse_entry(p, tree[p], text)
+        by_id: dict[str, Entry] = {}
+        for p in sorted(self.entries):
+            e = self.entries[p]
+            if e.id in by_id:
+                logger.warning("Wiki page id %s exists twice (%s, %s)", e.id, by_id[e.id].path, p)
+                continue
+            by_id[e.id] = e
+        self.snapshot = Snapshot(by_id, self.texts.get(LINT_PATH), time.monotonic())
+
+
+# ---------------------------------------------------------------- views
+def lint_info(text: str | None, stale_hours: float, now: datetime | None = None) -> dict:
+    if text is None:
+        return {"exists": False, "run_at": None, "stale": False}
+    m = _LINT_TIME.search(text)
+    run_at = None
+    stale = False
+    if m:
+        try:
+            try:
+                zone = ZoneInfo(m.group(2))
+            except Exception:
+                zone = timezone.utc
+            dt = datetime.strptime(m.group(1), "%Y-%m-%d %H:%M").replace(tzinfo=zone)
+            run_at = dt.isoformat()
+            stale = (now or datetime.now(timezone.utc)) - dt > timedelta(hours=stale_hours)
+        except ValueError:
+            pass
+    return {"exists": True, "run_at": run_at, "stale": stale}
+
+
+def targets_of(body: str) -> list[str]:
+    seen: dict[str, None] = {}
+    for t in _PAGE_LINK.findall(body):
+        seen[t] = None
+    return list(seen)
+
+
+def link_table(snap: Snapshot, body: str) -> dict:
+    """page link target → {exists, target (after merges), title}: broken links are shown as plain text."""
+    out = {}
+    for t in targets_of(body):
+        target = snap.resolve(t) if URL_ID.match(t) else None
+        if target is None and t.startswith("idx-"):  # synthesized index pages exist even without a file
+            target = t if t == START_ID or t[4:] in TYPES else None
+        out[t] = {"exists": target is not None, "target": target,
+                  "title": snap.entries[target].title if target in snap.entries else None}
+    return out
+
+
+LABELS = {"person": "Personen", "organization": "Organisationen", "contract": "Verträge",
+          "account": "Konten und Depots", "security": "Wertpapiere", "place": "Orte", "topic": "Themen"}
+
+
+def synthesized_index(snap: Snapshot, pid: str) -> dict | None:
+    """The start page or a folder index when its file is missing: built from the pages themselves."""
+    tree = snap.tree()
+    if pid == START_ID:
+        lines = [f"- [{LABELS[f['type']]}](page:{f['index_id']})" for f in tree["folders"]]
+        return {"title": "Wiki", "type": "index", "lines": lines, "start": True}
+    if pid.startswith("idx-") and pid[4:] in TYPES:
+        f = next(f for f in tree["folders"] if f["type"] == pid[4:])
+        return {"title": LABELS[f["type"]], "type": "index",
+                "lines": [f"- [{p['title']}](page:{p['id']})" for p in f["pages"]], "start": False}
+    return None

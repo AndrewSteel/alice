@@ -94,11 +94,13 @@ class WikiMixin:
             return await self._wiki_scan_locked()
 
     # ---------------------------------------------------------------- read
-    async def wiki_tree(self) -> dict:
-        """{path: blob id} of every file below wiki/ as it is now; hand changes are committed first."""
+    async def wiki_tree(self, scan: bool = True) -> dict:
+        """{path: blob id} of every file below wiki/ as it is now; hand changes are committed first
+        (`scan=False`: pure read, for the read-only view of PROJ-131)."""
         self.require_available()
         async with self.lock:
-            await self._wiki_scan_locked()
+            if scan:
+                await self._wiki_scan_locked()
             files = await self._io(self.repo.wiki_files)
             blobs = await self._io(self.repo.hash_paths, files)
             return {"files": blobs, "head": await self._io(self.repo.head)}

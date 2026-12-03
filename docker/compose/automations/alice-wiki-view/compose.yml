@@ -1,0 +1,49 @@
+# ---------------------------------------------------------------------------
+# alice-wiki-view — read-only interface of the WebApp to the LLM wiki (PROJ-131).
+#
+# Reads the files below wiki/ of the source-of-truth repo through alice-source-registry (read-only,
+# no commit, no hand-change scan), source heads from the register tables and source details
+# (summary, text, attachments) from alice-search-tools (PROJ-128). Only active users with the role
+# admin or haushalt (JWT + role from the DB). No NAS mount, no repo, no Redis, no Weaviate, no LLM.
+#
+# Reached by nginx under /api/wiki/ (port 8025); the internal interfaces of the register and of
+# alice-search-tools keep having no nginx route.
+# ---------------------------------------------------------------------------
+services:
+  alice-wiki-view:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: alice-wiki-view
+    labels:
+      - "com.centurylinklabs.watchtower.enable=false"
+    env_file:
+      - .env
+    volumes:
+      - /srv/warm/alice/keys/jwt_public.pem:/run/secrets/jwt_public.pem:ro
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          'python -c "import urllib.request; print(urllib.request.urlopen(''http://localhost:8025/health'', timeout=3).read().decode())" || exit 1',
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    restart: unless-stopped
+    networks:
+      # postgres, alice-source-registry, alice-search-tools
+      backend:
+        aliases: [alice-wiki-view]
+      # nginx
+      frontend:
+        aliases: [alice-wiki-view]
+
+networks:
+  backend:
+    external: true
+    name: backend
+  frontend:
+    external: true
+    name: frontend

@@ -101,6 +101,15 @@ async def test_stage_ids_lists_due_sources(reg):
     assert (await reg.stage_ids("wiki", ["email"], None, 100))["ids"] == []
 
 
+async def test_tree_without_scan_changes_nothing_in_the_repo(reg, repo_dir):  # PROJ-131 AK-4
+    await reg.wiki_commit({"wiki/topics/t-1.md": "T\n"}, "wiki: init")
+    (repo_dir / "wiki/topics/t-1.md").write_text("T von Hand\n")
+    head = git(repo_dir, "rev-parse", "HEAD")
+    tree = await reg.wiki_tree(scan=False)
+    assert "wiki/topics/t-1.md" in tree["files"] and git(repo_dir, "rev-parse", "HEAD") == head
+    assert git(repo_dir, "status", "--porcelain").strip() == "M wiki/topics/t-1.md"
+
+
 async def test_skipped_wiki_stage_is_reset_by_a_field_change(reg):  # AK-31
     sid = (await register(reg, kind="email", path=None, h="sha256:" + "c" * 16, **{})) if False else None
     sid = (await register(reg))["id"]

@@ -38,6 +38,26 @@ async def test_long_document_is_cut_at_a_boundary_and_reports_pages(app, data, r
     assert "gekürzt" in r["note"]
 
 
+async def test_continue_reading_with_offset(app, data, registry, user):
+    """PROJ-131: a truncated text is read on with `offset`; the parts add up to the whole text."""
+    await data.doc("doc000000001")
+    put(registry, "doc000000001", "document", {"title": "Dick"}, pages(40, 120))
+    first = await app.call("get_source_details", user, {"source_id": "doc000000001"})
+    assert first["next_offset"] > 0 and first["text_total"] > first["next_offset"] and "text_offset" not in first
+    text, r = first["text"], first
+    for _ in range(20):
+        if not r.get("text_truncated"):
+            break
+        r = await app.call("get_source_details", user, {"source_id": "doc000000001", "offset": r["next_offset"]})
+        assert r["text_offset"] >= 0 and len(r["text"]) <= 8000
+        text += "\n\n" + r["text"]
+    assert not r.get("text_truncated") and "## Seite 40" in text and text.count("## Seite 1\n") == 1
+    bad = await app.call("get_source_details", user, {"source_id": "doc000000001", "offset": "-3"})
+    assert bad["error"] == "invalid_parameter"
+    bad = await app.call("get_source_details", user, {"source_id": "doc000000001", "offset": "99999999"})
+    assert bad["error"] == "invalid_parameter"
+
+
 async def test_page_range(app, data, registry, user):
     """AK-26, EC-5, EC-4"""
     await data.doc("doc000000001")
