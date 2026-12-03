@@ -49,7 +49,7 @@ Ein vollständiger Neuaufbau aller Daten aus den Originalen ist ausdrücklich ak
 | P1 | Wiki-Ingest — LLM-Pflege je neuer Quell-Markdown (PROJ-129) | 4.3 | Planned |
 | P1 | Wiki-Lint nächtlich (PROJ-130) | 4.3 | Planned |
 | P1 | Wiki-Ansicht in der WebApp (PROJ-131) | 4.3 | Planned |
-| P1 | Wiki-Tool für den Agenten (PROJ-132) | 4.3 | Roadmap |
+| P1 | Wiki-Tool für den Agenten (PROJ-132) | 4.3 | Planned |
 | P1 | Spike Agent-Framework — DeepSeek Harness und Alternativen, Go/No-Go, DMS-Testkatalog (PROJ-133) | 4.4 | Roadmap |
 | P1 | Agent-Kern auf neuem Framework — ersetzt die Tool-Schleife in `alice-chat-stream` (PROJ-134) | 4.4 | Roadmap |
 | P1 | Agent-Schritte im Chat sichtbar (PROJ-135) | 4.4 | Roadmap |
