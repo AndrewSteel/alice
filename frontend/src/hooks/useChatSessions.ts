@@ -14,6 +14,7 @@ import {
 } from "@/services/api";
 import { Message } from "@/components/Chat/types";
 import i18n from "@/i18n/config";
+import { addWikiPages } from "@/lib/wikiLinks";
 
 // ---------- Types ----------
 
@@ -763,6 +764,7 @@ export function useChatSessions(options: UseChatSessionsOptions = {}) {
           onToolStart: handleToolStart,
           onToolEnd: handleToolEnd,
           onVisionResults: options.onVisionResults,
+          onWikiPages: (ids) => addWikiPages(sessionId, ids),
           onTimerCreated: (created) => {
             // PROJ-85 — let the WebApp timer alarm pick up the new timer(s)
             // immediately instead of waiting for its next poll.

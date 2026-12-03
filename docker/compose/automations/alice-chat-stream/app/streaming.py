@@ -98,6 +98,50 @@ TOOL_SUMMARY_MAX_LEN = 80
 TOOL_ERROR_DETAIL_MAX_LEN = 60
 
 
+class LinkStripper:
+    """Reduces Markdown links `[text](url)` to `text` in a stream of text chunks (spoken answers contain no URLs,
+    PROJ-132). An unfinished link at the end of a chunk is held back until it is complete or clearly no link."""
+    _LINK = re.compile(r"\[([^\]\n]*)\]\([^)\s]*\)")
+    _OPEN = re.compile(r"\[[^\]\n]*(\](\([^)\s]*)?)?$")
+    MAX_HOLD = 300
+
+    def __init__(self) -> None:
+        self.buf = ""
+
+    def feed(self, chunk: str) -> str:
+        self.buf += chunk
+        text = self._LINK.sub(lambda m: m.group(1), self.buf)
+        m = self._OPEN.search(text)
+        if m and len(text) - m.start() <= self.MAX_HOLD:
+            self.buf = text[m.start():]
+            return text[:m.start()]
+        self.buf = ""
+        return text
+
+    def flush(self) -> str:
+        out, self.buf = self.buf, ""
+        return out
+
+
+def wiki_page_ids(result: dict[str, Any]) -> list[str]:
+    """Page ids a wiki tool delivered (search hits, the page read and the pages it links): the WebApp links
+    `/wiki/<id>` in an answer only for these."""
+    ids: list[str] = []
+    for item in result.get("results") or []:
+        if isinstance(item, dict) and item.get("id"):
+            ids.append(str(item["id"]))
+    if result.get("kind") == "wiki_page":
+        for key in ("id", "merged_from"):
+            if result.get(key):
+                ids.append(str(result[key]))
+        for link in (result.get("page_links") or []) + (result.get("linked_from") or []):
+            if isinstance(link, dict):
+                for k in ("target_id", "resolved_from", "id"):
+                    if link.get(k) and not link.get("broken"):
+                        ids.append(str(link[k]))
+    return list(dict.fromkeys(ids))
+
+
 def _sse(event: dict) -> bytes:
     return f"data: {json.dumps(event, ensure_ascii=False)}\n\n".encode("utf-8")
 
@@ -141,6 +185,13 @@ def _build_tool_status(tool_name: str, args: dict[str, Any]) -> str:
 
     if tool_name in ARCHIVE_QUERY_TOOLS:
         return "Werte Daten aus…" if args.get("mode") == "summary" else "Frage Daten ab…"
+
+    if tool_name == "wiki_search":
+        query = str(args.get("query") or "").strip()
+        return _truncate(f"Suche im Wiki nach '{query}'…", TOOL_STATUS_MAX_LEN) if query else "Suche im Wiki…"
+
+    if tool_name == "wiki_read_page":
+        return "Lese Wiki-Seite…"
 
     if tool_name == "home_assistant":
         command = str(args.get("command") or "").strip()
@@ -238,6 +289,13 @@ def _build_tool_summary(tool_name: str, ok: bool, result: dict[str, Any]) -> str
     if tool_name == "get_source_details":
         return "Geladen"
 
+    if tool_name == "wiki_search":
+        n = _result_count(result)
+        return f"{n} Wiki-Seite{'n' if n != 1 else ''} gefunden" if n else "Keine Wiki-Seiten gefunden"
+
+    if tool_name == "wiki_read_page":
+        return "Geladen"
+
     if tool_name in ARCHIVE_QUERY_TOOLS:
         if result.get("mode") == "summary":
             return "Ausgewertet"
@@ -289,6 +347,7 @@ async def stream_chat(
     calendar: calendar_tools.CalendarTurn | None = None,
     lists: lists_tools.ListsTurn | None = None,
     archive_access: bool = False,
+    strip_links: bool = False,
 ) -> AsyncIterator[tuple[bytes, dict]]:
     """
     Yields (sse_bytes, side_effect_dict). side_effect_dict carries data the
@@ -301,6 +360,7 @@ async def stream_chat(
     `lists` (PROJ-106): the same for the lists tools / alice-lists.
     `archive_access` (PROJ-121): document / image / mail tools are offered
     and executed only when True (admin, haushalt).
+    `strip_links` (PROJ-132): spoken answers (Voice PE) carry no URLs, a Markdown link is reduced to its text.
     """
     # PROJ-121: archive tools only for admin / haushalt.
     base_tools = tools.tool_schema(archive_access)
@@ -317,6 +377,7 @@ async def stream_chat(
     # PROJ-87/106: set when a calendar/lists result was answered from a
     # template and no question is pending (the voice session may end).
     template_terminal = False
+    stripper = LinkStripper() if strip_links else None
 
     async with httpx.AsyncClient(timeout=OLLAMA_TIMEOUT_SECONDS) as client:
         while rounds <= MAX_TOOL_ROUNDS:
@@ -415,6 +476,8 @@ async def stream_chat(
                             yield (_sse({"type": "thinking", "content": thinking}), {})
 
                         content = "" if suppress_text else (delta.get("content") or "")
+                        if content and stripper is not None:
+                            content = stripper.feed(content)
                         if content:
                             assistant_chunk_text += content
                             accumulated_text += content
@@ -442,6 +505,14 @@ async def stream_chat(
                 logger.error("LLM HTTP error: %s", exc)
                 yield (_sse({"type": "error", "message": "Verbindungsfehler zum LLM."}), {})
                 return
+
+            if stripper is not None:
+                tail = "" if suppress_text else stripper.flush()
+                if tail:
+                    assistant_chunk_text += tail
+                    accumulated_text += tail
+                    yield (_sse({"type": "token", "content": tail}), {})
+                stripper.buf = ""
 
             # Forced round without a tool call (should not happen with
             # tool_choice=required): its text was dropped — let an unforced
@@ -554,6 +625,12 @@ async def stream_chat(
                 if summary:
                     end_evt["summary"] = summary
                 yield (_sse(end_evt), {})
+
+                # PROJ-132: the pages a wiki tool delivered may be linked in the answer (WebApp only)
+                if tool_name in tools.WIKI_TOOLS and not strip_links:
+                    page_ids = wiki_page_ids(result)
+                    if page_ids:
+                        yield (_sse({"type": "wiki_pages", "ids": page_ids}), {})
 
                 # PROJ-54/128: emit vision_results for hits of the document, mail and image search.
                 vision_items = _extract_vision_results(result)

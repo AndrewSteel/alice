@@ -94,8 +94,19 @@ class FakePool:
             S_DEL: dict(kind="document", title="Alt", deleted=True, path="deleted/d1.md", date="2025-01-01"),
         }
 
+    backlog = 0
+    fail_backlog = False
+    fail_users = False
+
+    async def fetchval(self, sql, *args):
+        if self.fail_backlog:
+            raise OSError("db down")
+        return self.backlog
+
     async def fetchrow(self, sql, *args):
         if "alice.users" in sql:
+            if self.fail_users:
+                raise OSError("db down")
             role = self.roles.get(args[0])
             return None if role is None else {"id": args[0], "username": "u", "role": role, "is_active": self.active}
         if "alice.sources" in sql:

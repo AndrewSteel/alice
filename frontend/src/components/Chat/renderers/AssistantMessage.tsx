@@ -5,6 +5,8 @@ import remarkGfm from "remark-gfm";
 import rehypeHighlight from "rehype-highlight";
 import { cn } from "@/lib/utils";
 import { Message } from "../types";
+import { useChatSessionsContext } from "../ChatSessionsProvider";
+import { isWikiPageDelivered, wikiPageIdOf } from "@/lib/wikiLinks";
 
 interface AssistantMessageProps {
   message: Message;
@@ -43,8 +45,27 @@ const markdownComponents: Components = {
   ),
 };
 
+// PROJ-132: a /wiki/<id> link is only a link when a wiki tool delivered that page in this conversation.
+function componentsFor(sessionId: string | null): Components {
+  return {
+    ...markdownComponents,
+    a: ({ children, href, ...props }) => {
+      const pageId = wikiPageIdOf(href);
+      if (pageId !== null && !isWikiPageDelivered(sessionId, pageId)) {
+        return <>{children}</>;
+      }
+      return (
+        <a href={href} target="_blank" rel="noopener noreferrer" {...props}>
+          {children}
+        </a>
+      );
+    },
+  };
+}
+
 export function AssistantMessage({ message }: AssistantMessageProps) {
   const { content, streaming } = message;
+  const { activeSessionId } = useChatSessionsContext();
 
   return (
     <div className="px-4 py-3 min-w-0">
@@ -78,7 +99,7 @@ export function AssistantMessage({ message }: AssistantMessageProps) {
         <ReactMarkdown
           remarkPlugins={[remarkGfm]}
           rehypePlugins={[[rehypeHighlight, { detect: true, ignoreMissing: true }]]}
-          components={markdownComponents}
+          components={componentsFor(activeSessionId)}
         >
           {content || ""}
         </ReactMarkdown>

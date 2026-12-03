@@ -10,6 +10,7 @@ admin or haushalt (JWT + role from alice.users): 401 without/invalid token, 403 
   GET /wiki/lint                 the report LINT.md as a page view
   GET /wiki/search?q=            title, alias, identifier and full text
   GET /wiki/sources/{id}?offset= source panel: head from the register, details from alice-search-tools
+  POST /internal/tools/{wiki_search|wiki_read_page}   agent tools (PROJ-132), Docker network only, no nginx route
 Nothing here writes to the wiki, the repo or a source.
 """
 from __future__ import annotations
@@ -26,6 +27,7 @@ from fastapi.responses import JSONResponse
 from . import wiki as W
 from .auth import Auth, Forbidden, Unauthorized
 from .config import Settings
+from .tools import WikiTools
 from .upstream import Registry, SearchTools
 from .wiki import Unavailable
 
@@ -47,6 +49,7 @@ class Service:
         self.search = search_tools
         self.auth = Auth(settings.jwt_public_key_path)
         self.cache = W.WikiCache(registry, settings.max_age_seconds)
+        self.tools = WikiTools(self.cache, pool, settings.tool_max_chars)
 
     async def source_meta(self, ids: list[str]) -> dict | None:
         """{id: {kind, title, date, deleted}} for known sources; None if the database cannot be reached."""
@@ -223,3 +226,15 @@ async def source(source_id: str, request: Request, offset: int = Query(0, ge=0),
               [p.get("source_id") for p in details.get("parent_mails") or []]
     rel_meta = await svc.source_meta([r for r in related if r and W.SOURCE_ID.match(r)]) or {}
     return {"head": head, "deleted": bool(head and head["deleted"]), "details": details, "related": rel_meta}
+
+
+@app.post("/internal/tools/{tool}")
+async def run_tool(tool: str, request: Request):
+    """Agent tools (PROJ-132), called by alice-chat-stream: {"user_id": ..., "arguments": {...}}. No nginx route;
+    the role is read fresh from the database on every call."""
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse(status_code=400, content={"error": "invalid_parameter", "message": "JSON erwartet"})
+    body = body if isinstance(body, dict) else {}
+    return await _svc(request).tools.call(tool, str(body.get("user_id") or ""), body.get("arguments") or {})
