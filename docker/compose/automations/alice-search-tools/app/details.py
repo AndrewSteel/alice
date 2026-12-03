@@ -196,6 +196,20 @@ class Details:
                 "image": ["title", "text", "taken", "city", "district", "country"]}[kind]
 
     # ---------------------------------------------------------------- text
+    @staticmethod
+    def _offset(args: dict, total: int) -> int:
+        """Optional `offset` (characters into the text) to read on after a truncated part; not offered to the LLM."""
+        raw = args.get("offset")
+        if P.blank(raw):
+            return 0
+        try:
+            value = int(str(raw).strip())
+        except ValueError:
+            raise InvalidParameter("offset", raw, "ganze Zahl erwartet") from None
+        if value < 0 or value > total:
+            raise InvalidParameter("offset", raw, f"zwischen 0 und {total} erwartet")
+        return value
+
     def _text(self, out: dict, kind: str, content: str, args: dict) -> None:
         if kind == "email" and "\n## Anhänge" in "\n" + content:
             content = ("\n" + content).split("\n## Anhänge", 1)[0].lstrip("\n")
@@ -207,17 +221,25 @@ class Details:
         wanted = parse_pages(args, pages)
         limit = self.s.detail_max_chars
         if wanted is None:
-            text = content.strip("\n")
+            full = content.strip("\n")
+            offset = self._offset(args, len(full))
+            text = full[offset:].lstrip("\n") if offset else full
+            lead = len(full) - len(text)
             n = cut(text, limit)
             out["text"] = text[:n].rstrip()
+            if offset:  # continuation read (PROJ-131): `text_offset` of this part, `next_offset` of the next
+                out["text_offset"] = lead
             if n < len(text):
+                out["next_offset"] = lead + n
+                out["text_total"] = len(full)
                 out["text_truncated"] = True
                 out["max_chars"] = limit
-                not_delivered = [p["label"] for p in pages if p["start"] - (len(content) - len(text)) >= n]
+                base = len(content) - len(full) + lead
+                not_delivered = [p["label"] for p in pages if p["start"] - base >= n]
                 if pages:
                     out["pages_not_delivered"] = not_delivered
-                    cutpage = [p["label"] for p in pages if p["start"] - (len(content) - len(text)) < n
-                               and p["end"] - (len(content) - len(text)) > n]
+                    cutpage = [p["label"] for p in pages if p["start"] - base < n
+                               and p["end"] - base > n]
                     if cutpage:
                         out["partially_delivered_page"] = cutpage[0]
                 out["note"] = ("Der Text wurde gekürzt." + (f" Nicht geliefert: {', '.join(not_delivered)}. "

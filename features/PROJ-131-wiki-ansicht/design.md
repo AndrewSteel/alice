@@ -1,0 +1,43 @@
+# Architektur: PROJ-131 Wiki-Ansicht in der WebApp (#49)
+
+**Spec:** [spec.md](spec.md) · **Stand:** 2026-12-03
+
+## A) Betroffene Bausteine
+```
+alice-wiki-view (NEU, Port 8025, nur lesen)
++-- GET /wiki/tree             Baum aus den Seiten (7 Typ-Ordner mit Anzahl), Startseite, Datum des Prüfberichts
++-- GET /wiki/pages/{id}       Seitenansicht: Abschnitte, Aussagen mit Zustand, Linktabelle, Quellen, „Verlinkt von“;
+|                              Seiten-ID aus merged_ids → verbleibende Seite; idx-start/idx-<typ> auch ohne Datei
++-- GET /wiki/lint             wiki/LINT.md als Seitenansicht (+ Datum, „älter als 36 h“)
++-- GET /wiki/search?q=        Titel, Aliase, Kennungen (IBAN/Konto/Depot gehasht umgerechnet, ISIN/WKN), Volltext
++-- GET /wiki/sources/{id}     Quellenpanel: Kopf aus dem Register (PostgreSQL), Details von alice-search-tools (PROJ-128)
+Liest:  alice-source-registry  GET /wiki/tree?scan=false + POST /wiki/read (nur lesen, nichts wird committet)
+        PostgreSQL             alice.users (Rolle bei jedem Aufruf), alice.sources + alice.doc_documents (Chips)
+        alice-search-tools     /internal/tools/get_source_details (Zusammenfassung, Text, Anhänge, parents)
+Schreibt: nichts.  Auth: JWT (RS256) + Rolle admin/haushalt aus der DB, sonst 401/403.
+alice-source-registry: GET /wiki/tree bekommt `scan=false` (reiner Lesezugriff, kein Hand-Commit)
+alice-search-tools:    get_source_details bekommt optional `offset` (Weiterlesen eines gekürzten Texts; nicht im Tool-Schema für das LLM)
+nginx: /api/wiki/ → alice-wiki-view:8025; /wiki/<id> → wiki.html (statischer Export hat eine Seite für alle Wiki-URLs)
+Frontend: Route /wiki (+ /wiki/<id>, /wiki/lint), Eintrag „Wiki“ in der UserCard (haushalt/admin), i18n de/en
+```
+
+## B) Entscheidungen
+- **Eigener Dienst statt Erweiterung** von alice-wiki-ingest: der Ingest ist eine reine Hintergrundstufe ohne nginx-Route und mit Schreibzugriff; die Ansicht braucht eine JWT-geschützte Leseschnittstelle. So bleibt „nur lesen“ (AK-4) strukturell garantiert: der Client hat keine Schreibmethode.
+- **Zwischenspeicher:** Der Dienst hält die geparsten Seiten im Speicher, liest alle 20 s im Hintergrund nach (nur Dateien mit geänderter Blob-ID) und liest vor dem Antworten nach, wenn die Daten älter als 55 s sind → neue Commits sind nach spätestens 1 Minute sichtbar (AK-40). Ist das Repo nicht erreichbar und die Daten zu alt, antwortet der Dienst 503 (Fehlermeldung + „Erneut versuchen“, AK-38).
+- **Baum aus den Seiten** (Frontmatter), nicht aus den `index.md`. Fehlt eine Index-Seite oder die Startseite, baut der Dienst sie aus dem Baum (leeres Wiki zeigt leere Typ-Ordner und den Hinweis „wird aufgebaut“).
+- **Seitenaufruf nur über die ID:** Die URL wird nie zu einem Pfad. Es werden nur Dateien gelesen, die das Register unter `wiki/` aufgelistet hat (AK-42). `SCHEMA.md`/`README.md` erscheinen nie, `LINT.md` nur über `/wiki/lint`.
+- **Zustände serverseitig:** Der Dienst entfernt den maschinenlesbaren Kommentar und liefert je Aussage `state/date/by/id`. Fehlt der Kommentar oder ist er unlesbar, ist die Aussage ein Fakt (AK-18). Das Frontend rendert Markdown **ohne HTML**, lässt nur `src:`, `page:`, `http(s):` als Links zu und lässt Bilder weg (AK-24).
+- **Linktabelle:** Pro Seite liefert der Dienst für jedes `page:`-Ziel `exists/target/title` (inkl. Auflösung über `merged_ids`); kaputte Links zeigt das Frontend als Klartext (AK-21).
+- **Quellen-Chips:** ein SQL für alle Quellen der Seite (auch 300). Gelöscht → durchgestrichen, unbekannt → „unbekannte Quelle“ ohne Klick, Datenbank nicht erreichbar → Chip nur mit Quell-ID, Seite funktioniert weiter (AK-39). Datum = Dokumentdatum, sonst Änderungsdatum der Quelle.
+- **Quellenpanel:** Alles aus PROJ-128 (Zusammenfassung, Text, Mail-Absender/-Empfänger, Anhänge, `parents`); Vorschaubild über die bestehende Route `/api/search/thumbnail/<id>`. Kein Original-Download. Gelöschte Quelle: PROJ-128 liefert dafür keinen Inhalt, das Panel zeigt Kopf + Hinweis. Weiterlesen über den neuen `offset`.
+- **Statischer Export:** Die URLs `/wiki/<id>` hängen am Client-State (`history.pushState`/`popstate`), nicht am Next-Router; nginx liefert `wiki.html` für alle `/wiki/…`-Pfade.
+- **Inhaltsverzeichnis:** ab 4 Abschnitten mit Überschrift (Schwelle von der Factory festgelegt). Datum der letzten Änderung entfällt (nicht einfach ermittelbar).
+- **Hinweis zusammengeführte Seite:** Der Titel der aufgelösten Seite ist nirgends gespeichert; der Hinweis nennt den Titel der verbleibenden Seite („Die aufgerufene Seite wurde mit ‚X‘ zusammengeführt“).
+- **Mobil:** Baum und Quellenpanel als Sheets (Radix), Panel als Vollbild.
+
+## C) Deploy-Schritte
+1. `.env` aus `.env.example` anlegen (`POSTGRES_DSN`, `JWT_PUBLIC_KEY_PATH`, `REGISTRY_URL`, `SEARCH_TOOLS_URL`), Compose-Sync, Container `alice-wiki-view` bauen und starten.
+2. Container `alice-source-registry` und `alice-search-tools` neu bauen (`scan=false`, `offset`).
+3. nginx-Konfiguration neu laden (`/api/wiki/`, `/wiki/`).
+4. Frontend deployen (`./scripts/deploy-frontend.sh`).
+Keine Datenbank-Migration, kein n8n.

@@ -1,6 +1,6 @@
 "use client";
 
-import { Activity, LayoutDashboard, LogOut, MessageSquare, Settings } from "lucide-react";
+import { Activity, BookOpen, LayoutDashboard, LogOut, MessageSquare, Settings } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
 import { useTranslation } from "react-i18next";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -82,6 +82,16 @@ export function UserCard({ variant = "sidebar" }: UserCardProps) {
           >
             <viewToggle.icon className="h-4 w-4" aria-hidden />
             {viewToggle.label}
+          </DropdownMenuItem>
+        )}
+        {(isAdmin || user.role === "haushalt") && !pathname.startsWith("/wiki") && (
+          // PROJ-131: wiki view for haushalt and admin
+          <DropdownMenuItem
+            onClick={() => router.push("/wiki")}
+            className="gap-2 text-foreground focus:text-foreground focus:bg-accent cursor-pointer"
+          >
+            <BookOpen className="h-4 w-4" aria-hidden />
+            {t("sidebar.userCard.wiki")}
           </DropdownMenuItem>
         )}
         {isAdmin && pathname !== "/etl" && (

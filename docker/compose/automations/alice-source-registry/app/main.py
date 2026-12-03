@@ -516,9 +516,10 @@ class WikiReadIn(BaseModel):
 
 
 @app.get("/wiki/tree")
-async def wiki_tree(request: Request):
-    """Every file below wiki/ with its blob id; hand changes are committed first (AK-46, AK-54)."""
-    return await _reg(request).wiki_tree()
+async def wiki_tree(request: Request, scan: bool = True):
+    """Every file below wiki/ with its blob id; hand changes are committed first (AK-46, AK-54), unless
+    `scan=false` (read-only view, PROJ-131: looking at the wiki changes nothing in the repo)."""
+    return await _reg(request).wiki_tree(scan)
 
 
 @app.post("/wiki/read")
