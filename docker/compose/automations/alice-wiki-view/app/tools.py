@@ -170,18 +170,26 @@ class WikiTools:
 
         if query:
             q = W.norm(query)
-            hits = [(e, where, W.snippet(e.plain, q)["text"]) for e, where in snap.ranked(query, page_type)]
+            found, partial = snap.ranked(query, page_type)
+            hits = [(e, where, W.snippet(e.plain, W.hit_term(e, q, missing))["text"], missing)
+                    for e, where, missing in found]
         else:
             pages = sorted((e for e in snap.entries.values() if e.type == page_type), key=lambda e: (e.ntitle, e.id))
-            hits = [(e, "type", e.plain[:140] + ("…" if len(e.plain) > 140 else "")) for e in pages]
+            hits = [(e, "type", e.plain[:140] + ("…" if len(e.plain) > 140 else ""), []) for e in pages]
+            partial = False
         results = []
-        for e, where, text in hits[:limit]:
+        for e, where, text, missing in hits[:limit]:
             item = {"id": e.id, "type": e.type, "title": e.title, "aliases": e.aliases[:MAX_ALIASES],
                     "source_count": len(e.sources), "match": where, "snippet": text, "url": _url(e.id)}
+            if partial:
+                item["missing_words"] = missing
             if e.broken:
                 item["warning"] = "Seite fehlerhaft, wird im Prüfbericht gemeldet"
             results.append(item)
         out = {"kind": "wiki", "results": results, "total": len(hits), "more_available": len(hits) > limit}
+        if partial:
+            out["partial_matches"] = ("Keine Seite enthält alle Suchwörter. Die Treffer sind Teiltreffer "
+                                      "(missing_words = fehlende Wörter); prüfe sie mit wiki_read_page, bevor du sie nutzt.")
         out.update(await self._status(snap))
         return out
 

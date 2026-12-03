@@ -149,3 +149,10 @@ def test_spoken_answer_has_no_url(monkeypatch):
     ev = _run(monkeypatch, rounds(), {"wiki_search": SEARCH})
     text = "".join(json.loads(e[6:])["content"] for e, _ in ev if '"type": "token"' in e)
     assert "[Stadtwerke](/wiki/p-aaaaaaaaaa)" in text
+
+
+def test_wiki_search_description_rules():
+    """AK-43: search rules in the tool description"""
+    d = next(t["function"]["description"] for t in real_tools.tool_schema(True) if t["function"]["name"] == "wiki_search")
+    for part in ("NICHT übersetzen", "ist deutsch", "kurze, markante", "bei 0 Treffern", "Teiltreffer", "wiki_read_page"):
+        assert part in d

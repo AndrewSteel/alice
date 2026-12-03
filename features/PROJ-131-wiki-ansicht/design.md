@@ -50,3 +50,13 @@ Keine Datenbank-Migration, kein n8n.
 - Mit dem Sync liegen auch die Lint-Dateien von `alice-wiki-ingest` (PROJ-130) auf dem Server; der Container bleibt gestoppt und wurde nicht neu gebaut.
 - **AK-45 (Live-Test):** bestanden – echter Wiki-Bestand (Stichprobe aus PROJ-129) am Desktop und am Handy geprüft.
 - **AK-46 (Live-Test):** in der WebApp nicht prüfbar, da es dort keine Gast-Konten gibt und geben wird. Gäste (nur per Sprache) haben keinen Zugriff auf das Wiki. Serverseitig abgedeckt durch `test_access_roles` (403 für `guest` auf allen Routen).
+
+## Erweiterung: Mehrwort-Suche mit Teiltreffern (Issue #53, AK-47..50)
+
+- Eine Implementierung in `alice-wiki-view/app/wiki.py` (`Snapshot.ranked`), genutzt von der Ansicht und von `wiki_search` (PROJ-132).
+- Suchbegriff wird an Leerzeichen in Wörter zerlegt (normalisiert, ohne Duplikate). Wort = Teilstring, beliebige Reihenfolge, verteilt über Titel, Aliase, Kennungen (ISIN/WKN, gehashte Kennungen nur als ganzes Wort) und Volltext.
+- Rangfolge: exakte Wortfolge in Titel/Kennung/Alias (wie bisher) → alle Wörter in Titel/Alias/Kennung → Wörter im Volltext (exakte Folge vor verteilten Wörtern); danach Titel, ID.
+- Teiltreffer nur, wenn keine Seite alle Wörter enthält: mindestens aufgerundete Hälfte der Wörter, sortiert nach Anzahl gefundener Wörter. Einzelwort: nie Teiltreffer.
+- Passt der gesamte Begriff (z. B. IBAN in Vierergruppen) auf eine Kennung, wird er nicht zerlegt.
+- API: `GET /wiki/search` liefert zusätzlich `partial` (bool) und je Treffer `missing` (fehlende Wörter). Frontend zeigt bei `partial` die Überschrift „Keine exakten Treffer, ähnliche Seiten:“ und je Treffer „Fehlt: …“ (i18n de/en). Hervorhebung: ganzer Begriff, sonst erstes im Text gefundene Wort.
+- Annahme: Schwelle = aufgerundete Hälfte der Wörter.

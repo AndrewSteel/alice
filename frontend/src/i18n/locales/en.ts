@@ -1083,7 +1083,7 @@ const en = {
     backChat: "Chat",
     openTree: "Open wiki navigation",
     treeTitle: "Wiki navigation",
-    search: { placeholder: "Search the wiki", clear: "Clear search", none: "No wiki page found", loading: "Searching …", error: "Search is currently unavailable." },
+    search: { placeholder: "Search the wiki", clear: "Clear search", none: "No wiki page found", loading: "Searching …", partial: "No exact matches, similar pages:", missing: "Missing: {{words}}", error: "Search is currently unavailable." },
     home: "Home",
     lint: "Wiki lint report",
     lintDate: "As of {{date}}",

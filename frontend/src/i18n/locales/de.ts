@@ -1090,7 +1090,7 @@ const de = {
     backChat: "Chat",
     openTree: "Wiki-Navigation öffnen",
     treeTitle: "Wiki-Navigation",
-    search: { placeholder: "Wiki durchsuchen", clear: "Suche leeren", none: "Keine Wiki-Seite gefunden", loading: "Suche läuft …", error: "Die Suche ist gerade nicht verfügbar." },
+    search: { placeholder: "Wiki durchsuchen", clear: "Suche leeren", none: "Keine Wiki-Seite gefunden", loading: "Suche läuft …", partial: "Keine exakten Treffer, ähnliche Seiten:", missing: "Fehlt: {{words}}", error: "Die Suche ist gerade nicht verfügbar." },
     home: "Startseite",
     lint: "Wiki-Prüfbericht",
     lintDate: "Stand {{date}}",

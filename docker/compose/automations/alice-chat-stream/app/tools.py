@@ -269,12 +269,17 @@ def _wiki_schema() -> list[dict]:
             "Sucht im Wiki des Haushalts (zusammengefasstes Wissen über Personen, Organisationen, Verträge, "
             "Konten und Depots, Wertpapiere, Orte und Themen). Nutze das Wiki ZUERST bei Fragen nach diesen "
             "Dingen, bevor du das Archiv durchsuchst. Findet Titel, Aliase (auch in Originalschrift), Kennungen "
-            "(ISIN, WKN, IBAN, Konto-/Depot-/Vertragsnummer) und Volltext; keine Tippfehler-Toleranz. Ohne "
-            "Suchbegriff mit type werden alle Seiten dieses Typs aufgelistet. Vom Nutzer genannte Suchbegriffe "
-            "unverändert übernehmen. Liefert Seiten-ID, Typ, Titel, Ausschnitt und url; den Inhalt liest du mit "
+            "(ISIN, WKN, IBAN, Konto-/Depot-/Vertragsnummer) und Volltext; keine Tippfehler-Toleranz. Mehrere "
+            "Wörter müssen alle vorkommen (beliebige Reihenfolge). Ohne "
+            "Suchbegriff mit type werden alle Seiten dieses Typs aufgelistet. Suchregeln: Suchbegriffe NICHT "
+            "übersetzen, das Wiki ist deutsch (nie \"heat pump\", sondern \"Wärmepumpe\"); nimm kurze, markante "
+            "Begriffe (Name, Organisation, Kennung) statt ganzer Sätze; bei 0 Treffern suche genau einmal erneut mit "
+            "einem kürzeren bzw. anderen Begriff; enthält das Ergebnis partial_matches, sind es Teiltreffer (nicht "
+            "alle Wörter gefunden, siehe missing_words): prüfe sie erst mit wiki_read_page, bevor du sie als Antwort "
+            "nutzt. Liefert Seiten-ID, Typ, Titel, Ausschnitt und url; den Inhalt liest du mit "
             "wiki_read_page. Enthält das Ergebnis more_available=true, erwähne weitere, nicht gezeigte Treffer."
             + _WIKI_STATE_RULES + _WIKI_COMMON_RULES,
-            {"query": {"type": "string", "description": "Suchbegriff, mindestens 2 Zeichen, unverändert vom Nutzer "
+            {"query": {"type": "string", "description": "Suchbegriff, mindestens 2 Zeichen, deutsch und unübersetzt, kurz "
                                                           "(optional, wenn type gesetzt ist)"},
              "type": {"type": "string", "enum": ["person", "organization", "contract", "account", "security",
                                                  "place", "topic"],

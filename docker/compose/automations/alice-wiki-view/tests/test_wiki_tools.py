@@ -5,7 +5,7 @@ import pytest
 
 from app import wiki as W
 from app.tools import WikiTools
-from tests.conftest import ACCOUNT, CONTRACT, ORG, OLD, S_DOC, S_MAIL, SEC, USERS, page
+from tests.conftest import ACCOUNT, CONTRACT, IBAN, ORG, OLD, S_DOC, S_MAIL, SEC, USERS, page
 
 HAUSHALT = USERS["haushalt"][0]
 GUEST = USERS["guest"][0]
@@ -224,3 +224,69 @@ async def test_speed_5000_pages(env):
         t0 = time.monotonic()
         r = await call(env, tool, a)
         assert "error" not in r and time.monotonic() - t0 < 1.0
+
+
+# ---------------------------------------------------------------- multi-word search, partial hits (PROJ-131 AK-47..50, PROJ-132 AK-41..43)
+async def add_pages(env, pages):
+    await env.svc.cache.get()
+    for pid, (typ, title, body, aliases) in pages.items():
+        env.registry.files[f"wiki/topics/{pid}.md"] = page(typ, pid, title, body, aliases=aliases)
+    await reload(env)
+
+
+async def both(env, q):
+    t = await call(env, "wiki_search", {"query": q, "limit": 50})
+    v = (await env.get("/wiki/search", params={"q": q})).json()
+    assert [x["id"] for x in t["results"]] == [x["id"] for x in v["results"]]  # AK-9
+    return t, v
+
+
+async def test_multiword_any_order_and_partial_word(env):
+    await add_pages(env, {
+        "p-w000000001": ("contract", "Kaufvertrag Wärmepumpe enercity", "\n## A\n", ()),
+        "p-w000000002": ("account", "Direkt-Depot ING-DiBa", "\n## A\n", ()),
+    })
+    for q, pid in (("enercity Wärmepumpe", "p-w000000001"), ("ING Depot", "p-w000000002")):
+        t, v = await both(env, q)
+        assert [x["id"] for x in t["results"]] == [pid] and "partial_matches" not in t and v["partial"] is False
+        assert "missing_words" not in t["results"][0]
+
+
+async def test_multiword_ranking(env):
+    await add_pages(env, {
+        "p-w000000003": ("topic", "Zeug Wärmepumpe enercity", "\n## A\n", ()),                      # A: phrase in title
+        "p-w000000004": ("topic", "enercity Vertrag", "\n## A\n", ("Heizung Wärmepumpe",)),         # B: words in title/alias
+        "p-w000000005": ("topic", "enercity Strom", "\n## A\nEine Wärmepumpe steht im Keller.", ()),  # C: one only in text
+    })
+    t, _ = await both(env, "Wärmepumpe enercity")
+    assert [x["id"] for x in t["results"]][:3] == ["p-w000000003", "p-w000000004", "p-w000000005"]
+
+
+async def test_partial_hits(env):
+    await add_pages(env, {
+        "p-w000000006": ("security", "Vanguard FTSE N.America U.ETF", "\n## A\n", ()),
+        "p-w000000007": ("topic", "Vanguard Sonstiges", "\n## A\n", ()),  # 1 of 3 words: below half
+    })
+    t, v = await both(env, "Vanguard FTSE North America")
+    assert [x["id"] for x in t["results"]] == ["p-w000000006"]
+    assert t["partial_matches"]
+    assert t["results"][0]["missing_words"] == ["north"]
+    assert v["partial"] is True and v["results"][0]["missing"] == t["results"][0]["missing_words"]
+    # a single word never yields partial hits
+    t, v = await both(env, "zzzzqqq")
+    assert t["results"] == [] and v["partial"] is False
+
+
+async def test_partial_only_without_full_hit(env):
+    await add_pages(env, {
+        "p-w000000008": ("topic", "Alpha Beta Gamma", "\n## A\n", ()),
+        "p-w000000009": ("topic", "Alpha Beta", "\n## A\n", ()),
+    })
+    t, _ = await both(env, "Alpha Beta Gamma")
+    assert [x["id"] for x in t["results"]] == ["p-w000000008"] and "partial_matches" not in t
+
+
+async def test_iban_with_spaces_not_split(env):
+    t, v = await both(env, IBAN)
+    assert [x["id"] for x in t["results"]] == [ACCOUNT] and v["partial"] is False
+

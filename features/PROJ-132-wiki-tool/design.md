@@ -41,3 +41,10 @@ frontend
 2. Compose-Sync, Container `alice-wiki-view` und `alice-chat-stream` neu bauen und starten.
 3. Frontend bauen und deployen (`./scripts/deploy-frontend.sh`).
 4. Live-Tests AK-38 bis AK-40.
+
+## Erweiterung: Mehrwort-Suche, Teiltreffer, Suchregeln (Issue #53, AK-41..43)
+
+- `wiki_search` nutzt dieselbe Suche wie die Ansicht (siehe PROJ-131/design.md, Erweiterung); gleiche Treffer und Reihenfolge (AK-9).
+- Teiltreffer: Ergebnis enthält `partial_matches` (Hinweistext) und je Treffer `missing_words`; `match` ist `partial`.
+- Tool-Beschreibung (`alice-chat-stream/app/tools.py`): Suchbegriffe nicht übersetzen (Wiki ist deutsch), kurze markante Begriffe, bei 0 Treffern einmal erneut suchen, Teiltreffer erst mit `wiki_read_page` prüfen.
+- Deploy: `alice-wiki-view` und `alice-chat-stream` neu bauen, Frontend deployen. Kein n8n, keine Migration.

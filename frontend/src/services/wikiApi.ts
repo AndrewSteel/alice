@@ -120,7 +120,8 @@ export interface SearchResult {
   id: string;
   type: string;
   title: string;
-  match: "title" | "ident" | "alias" | "text";
+  match: "title" | "ident" | "alias" | "text" | "partial";
+  missing?: string[];
   broken: boolean;
   snippet: { text: string; start: number | null; end: number | null };
 }
@@ -150,7 +151,7 @@ export const wikiApi = {
   tree: () => request<WikiTree>("/tree"),
   page: (id: string) => request<WikiPageView>(`/pages/${encodeURIComponent(id)}`),
   lint: () => request<WikiLintView>("/lint"),
-  search: (q: string) => request<{ results: SearchResult[] }>("/search", { q }),
+  search: (q: string) => request<{ results: SearchResult[]; partial?: boolean }>("/search", { q }),
   source: (id: string, offset = 0) =>
     request<SourceView>(`/sources/${encodeURIComponent(id)}`, offset ? { offset } : undefined),
 };
