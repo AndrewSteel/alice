@@ -12,6 +12,8 @@ Internal HTTP interface, only reachable inside the Docker network: there is deli
   GET  /status            sources in work, counters, backlog settings
   POST /ingest/{id}       ingest one source now (sample, error search), also while the backlog is locked
   POST /rebuild/reset     discard the wiki (except SCHEMA.md and README.md) for a rebuild from `wiki`
+  POST /lint              start the wiki lint now (?mechanical_only=true: without the LLM part), PROJ-130
+  GET  /lint/status       last run of the lint (time, status, counts), next planned start
 """
 from __future__ import annotations
 
@@ -26,6 +28,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from .config import Settings
+from .lint import AlreadyRunning, LintScheduler, LintState, Linter
 from .llm import LlmClient
 from .registry import RegistryClient, RegistryError, RegistryUnavailable
 from .store import StageState, WikiStore
@@ -49,14 +52,23 @@ async def lifespan(app: FastAPI):
     store = WikiStore(registry, s.language)
     state = StageState(s.postgres_dsn)
     worker = Worker(s, registry, store, llm, state)
-    app.state.worker = worker
+    lint_llm = LlmClient(s.gateway_url, s.lint_gateway_key or s.gateway_key, s.model, s.lint_llm_timeout_seconds,
+                         s.max_tokens)
+    linter = Linter(s, store, registry, lint_llm, LintState(state))
+    app.state.worker, app.state.linter = worker, linter
     logger.info("Wiki stage started (language %s, concurrency %d, backlog %s, window %s, register %s)", s.language,
                 s.concurrency, "released" if s.backlog_released else "locked", s.backlog_window, s.registry_url)
     loop = asyncio.create_task(worker.run())
+    schedule = asyncio.create_task(LintScheduler(linter, s).loop()) if s.lint_enabled else None
     try:
         yield
     finally:
         loop.cancel()
+        if schedule:
+            schedule.cancel()
+        if linter.task:
+            linter.task.cancel()
+        await lint_llm.close()
         await worker.stop()
         await registry.close()
         await llm.close()
@@ -74,6 +86,8 @@ def _worker(request: Request) -> Worker:
 async def health(request: Request):
     worker = _worker(request)
     errors, warnings = worker.health()
+    lint_errors, lint_warnings = request.app.state.linter.health()
+    errors, warnings = errors + lint_errors, warnings + lint_warnings
     status = "unhealthy" if errors else ("warning" if warnings else "healthy")
     return JSONResponse(status_code=503 if errors else 200,
                         content={"status": status, "active": len(worker.active), "errors": errors,
@@ -115,3 +129,18 @@ async def rebuild_reset(request: Request):
         return await _worker(request).reset()
     except (RegistryUnavailable, RegistryError) as exc:
         raise HTTPException(status_code=503, detail=f"Wiki nicht änderbar: {exc}") from None
+
+
+@app.post("/lint")
+async def lint_now(request: Request, mechanical_only: bool = False):
+    """Single trigger (AK-3); a second run does not start while one is going (AK-2)."""
+    try:
+        request.app.state.linter.start(mechanical_only)
+    except AlreadyRunning as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+    return JSONResponse(status_code=202, content={"started": True, "mechanical_only": mechanical_only})
+
+
+@app.get("/lint/status")
+async def lint_status(request: Request):
+    return await request.app.state.linter.status()

@@ -493,6 +493,8 @@ class Ingest:
                 known = set(store.pages) | set(plan["created"])
                 for entry in plan["log"]:
                     pid = entry["page"]
+                    if pid not in store.pages and pid not in fresh and pid not in plan["created"]:
+                        pid = store.merged_target(pid) or pid  # merged by the lint meanwhile (PROJ-130)
                     if pid not in fresh:
                         if pid not in store.pages:
                             logger.warning("Page %s vanished before the commit of %s; its changes are skipped", pid, src.id)
