@@ -216,6 +216,11 @@ def build_system_prompt(
         "- query_bookings, query_statements, query_invoices, query_contracts, query_securities, query_documents: "
         "exakte Abfragen (Liste oder Auswertung mit Summe, Anzahl, Durchschnitt) auf den strukturierten Daten.",
     ]
+    wiki_tool_lines = [
+        "- wiki_search, wiki_read_page: Das Wiki des Haushalts (zusammengefasstes Wissen zu Personen, "
+        "Organisationen, Verträgen, Konten/Depots, Wertpapieren, Orten, Themen). Bei solchen Fragen zuerst das "
+        "Wiki nutzen; Aussagen mit Zustand (Hypothese, offene Frage, Widerspruch, veraltet) nie als Fakt nennen.",
+    ]
     common_tool_lines = [
         "- home_assistant: Steuert Home-Assistant-Geräte direkt (Licht, Heizung, Schalter, ...).",
         "- remember: Speichert dauerhafte Fakten oder Präferenzen über den Nutzer.",
@@ -254,7 +259,7 @@ def build_system_prompt(
         "Du hast Zugriff auf folgende Tools:",
     ]
     if archive_access:
-        lines += archive_tool_lines + common_tool_lines + [""] + archive_rule_lines
+        lines += archive_tool_lines + wiki_tool_lines + common_tool_lines + [""] + archive_rule_lines
     else:
         lines += common_tool_lines + [""] + no_archive_lines
     lines += ["", _current_datetime_line()]

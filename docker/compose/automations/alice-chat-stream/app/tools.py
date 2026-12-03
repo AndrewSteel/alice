@@ -6,6 +6,8 @@ Tools advertised to the LLM:
     query_bookings, query_statements, query_invoices, query_contracts,
     query_securities, query_documents
                          → POST ARCHIVE_TOOLS_URL/internal/tools/<name>  (alice-search-tools, PROJ-128; no n8n)
+  - wiki_search, wiki_read_page
+                         → POST WIKI_TOOLS_URL/internal/tools/<name>     (alice-wiki-view, PROJ-132; no n8n)
   - home_assistant       → POST N8N_TOOL_HA_URL      (only if URL is set)
   - remember             → direct write to alice.user_profiles
   - recall               → direct read from Weaviate AliceMemory
@@ -28,6 +30,8 @@ logger = logging.getLogger("alice-chat-stream.tools")
 
 # alice-search-tools (PROJ-128): search, details and structured queries of the archive
 ARCHIVE_TOOLS_URL = os.environ.get("ARCHIVE_TOOLS_URL", "").strip().rstrip("/")
+# alice-wiki-view (PROJ-132): LLM wiki search and page reading
+WIKI_TOOLS_URL = os.environ.get("WIKI_TOOLS_URL", "").strip().rstrip("/")
 N8N_TOOL_HA_URL = os.environ.get("N8N_TOOL_HA_URL", "").strip()
 TOOL_TIMEOUT_SECONDS = float(os.environ.get("TOOL_TIMEOUT_SECONDS", "40"))
 
@@ -39,10 +43,15 @@ ARCHIVE_TOOLS = frozenset({
     "query_bookings", "query_statements", "query_invoices", "query_contracts",
     "query_securities", "query_documents",
 })
+WIKI_TOOLS = frozenset({"wiki_search", "wiki_read_page"})
 ACCESS_DENIED = {
     "error": "access_denied",
     "message": "Keine Berechtigung für Dokumente, Bilder und E-Mails. "
                "Lehne die Anfrage freundlich ab, ohne Inhalte zu nennen.",
+}
+WIKI_ACCESS_DENIED = {
+    "error": "access_denied",
+    "message": "Keine Berechtigung für das Wiki. Lehne die Anfrage freundlich ab, ohne Inhalte zu nennen.",
 }
 
 
@@ -72,7 +81,7 @@ def tool_schema(archive_access: bool = False) -> list[dict]:
     schema = _full_schema()
     if archive_access:
         return schema
-    return [t for t in schema if t["function"]["name"] not in ARCHIVE_TOOLS]
+    return [t for t in schema if t["function"]["name"] not in ARCHIVE_TOOLS | WIKI_TOOLS]
 
 
 def _fn(name: str, description: str, properties: dict, required: list[str] | None = None) -> dict:
@@ -234,8 +243,59 @@ def _archive_schema() -> list[dict]:
     ]
 
 
+_WIKI_STATE_RULES = (
+    " Jede Aussage hat einen Zustand: fact (gesichert), synthesis (Ableitung aus mehreren Quellen), "
+    "interpretation, hypothesis (Vermutung), open_question (unklar), contradiction (Widerspruch), outdated "
+    "(veraltet). Gib hypothesis, interpretation und open_question NIE als Fakt aus, sondern als Vermutung bzw. "
+    "'unklar'. Kennzeichne synthesis als Ableitung, wenn es für die Antwort wichtig ist. Bei contradiction nenne "
+    "beide Angaben. Bei outdated nenne den aktuellen Wert; den früheren nur bei Fragen nach der Entwicklung "
+    "('früher', 'wie hat sich ... entwickelt') oder auf Nachfrage."
+)
+_WIKI_COMMON_RULES = (
+    " Das Wiki ist eine LLM-Zusammenfassung: Für exakte Beträge, Summen und Anzahlen sind die query_*-Werkzeuge "
+    "maßgeblich; wichtige Details prüfst du in der Quelle mit get_source_details (source_id = Quell-ID der "
+    "Aussage). Liefert das Werkzeug den Fehler wiki_unavailable, sage dem Nutzer, dass das Wiki gerade nicht "
+    "verfügbar ist — behaupte nie, es gäbe nichts. Enthält das Ergebnis wiki_backlog (Wiki unvollständig), "
+    "wiki_empty (Wiki wird noch aufgebaut) oder backlog_unknown, erwähne das bei leerem oder dünnem Ergebnis und "
+    "weiche auf die Archivsuche (search_documents, search_emails, query_*) aus. In der WebApp nennst du die "
+    "genutzten Wiki-Seiten als Link [Titel](/wiki/<seiten-id>) — nur Seiten, die ein Wiki-Werkzeug in diesem "
+    "Gespräch geliefert hat, nie erfundene IDs."
+)
+
+
+def _wiki_schema() -> list[dict]:
+    return [
+        _fn("wiki_search",
+            "Sucht im Wiki des Haushalts (zusammengefasstes Wissen über Personen, Organisationen, Verträge, "
+            "Konten und Depots, Wertpapiere, Orte und Themen). Nutze das Wiki ZUERST bei Fragen nach diesen "
+            "Dingen, bevor du das Archiv durchsuchst. Findet Titel, Aliase (auch in Originalschrift), Kennungen "
+            "(ISIN, WKN, IBAN, Konto-/Depot-/Vertragsnummer) und Volltext; keine Tippfehler-Toleranz. Ohne "
+            "Suchbegriff mit type werden alle Seiten dieses Typs aufgelistet. Vom Nutzer genannte Suchbegriffe "
+            "unverändert übernehmen. Liefert Seiten-ID, Typ, Titel, Ausschnitt und url; den Inhalt liest du mit "
+            "wiki_read_page. Enthält das Ergebnis more_available=true, erwähne weitere, nicht gezeigte Treffer."
+            + _WIKI_STATE_RULES + _WIKI_COMMON_RULES,
+            {"query": {"type": "string", "description": "Suchbegriff, mindestens 2 Zeichen, unverändert vom Nutzer "
+                                                          "(optional, wenn type gesetzt ist)"},
+             "type": {"type": "string", "enum": ["person", "organization", "contract", "account", "security",
+                                                 "place", "topic"],
+                      "description": "Seitentyp: Personen, Organisationen, Verträge, Konten/Depots, Wertpapiere, "
+                                     "Orte, Themen (optional)"},
+             "limit": {"type": "integer", "description": "1-50, Standard 10"}}),
+        _fn("wiki_read_page",
+            "Liest eine Wiki-Seite anhand ihrer Seiten-ID (aus wiki_search oder aus einem Seitenlink): Kopf, "
+            "Abschnitte, Aussagen mit Zustand und Quell-IDs, Seitenlinks und 'linked_from'. Seitenlinks folgst du "
+            "mit einem weiteren wiki_read_page-Aufruf mit der target_id; Quell-IDs einer Aussage mit "
+            "get_source_details. Ist die Seite gekürzt (truncated=true), lade den passenden Abschnitt gezielt mit "
+            "dem Parameter section nach (Namen stehen in sections)."
+            + _WIKI_STATE_RULES + _WIKI_COMMON_RULES,
+            {"page_id": {"type": "string", "description": "Seiten-ID, z.B. p-ab12cd34ef"},
+             "section": {"type": "string", "description": "Abschnittsüberschrift aus der Abschnittsliste (optional)"}},
+            ["page_id"]),
+    ]
+
+
 def _full_schema() -> list[dict]:
-    schema: list[dict] = _archive_schema() + [
+    schema: list[dict] = _archive_schema() + _wiki_schema() + [
         {
             "type": "function",
             "function": {
@@ -306,11 +366,13 @@ async def execute_tool(
     Run a single tool call. Always returns a dict — never raises.
     Archive tools without archive access return ACCESS_DENIED (PROJ-121).
     """
-    if name in ARCHIVE_TOOLS and not archive_access:
-        return dict(ACCESS_DENIED)
+    if name in ARCHIVE_TOOLS | WIKI_TOOLS and not archive_access:
+        return dict(WIKI_ACCESS_DENIED if name in WIKI_TOOLS else ACCESS_DENIED)
     try:
         if name in ARCHIVE_TOOLS:
             return await _call_archive_tool(name, args, user_id, client)
+        if name in WIKI_TOOLS:
+            return await _call_wiki_tool(name, args, user_id, client)
 
         if name == "home_assistant":
             if not N8N_TOOL_HA_URL:
@@ -362,6 +424,28 @@ async def _call_archive_tool(name: str, args: dict, user_id: str, client: httpx.
         data = None
     if resp.status_code >= 400 or not isinstance(data, dict):
         return {"error": "search_unavailable", "message": "Die Suche ist gerade nicht verfügbar."}
+    return data
+
+
+async def _call_wiki_tool(name: str, args: dict, user_id: str, client: httpx.AsyncClient) -> dict:
+    """alice-wiki-view (PROJ-132). The service reads the role fresh from the database; an unreachable service is
+    an explicit wiki_unavailable, never an empty result."""
+    unavailable = {"error": "wiki_unavailable",
+                   "message": "Das Wiki ist gerade nicht verfügbar. Sage dem Nutzer, dass das Wiki gerade nicht "
+                              "verfügbar ist; behaupte nicht, es gäbe nichts."}
+    if not WIKI_TOOLS_URL:
+        return dict(unavailable)
+    try:
+        resp = await client.post(f"{WIKI_TOOLS_URL}/internal/tools/{name}",
+                                 json={"user_id": user_id, "arguments": args}, timeout=TOOL_TIMEOUT_SECONDS)
+    except httpx.HTTPError:
+        return dict(unavailable)
+    try:
+        data = resp.json()
+    except Exception:
+        data = None
+    if resp.status_code >= 400 or not isinstance(data, dict):
+        return dict(unavailable)
     return data
 
 

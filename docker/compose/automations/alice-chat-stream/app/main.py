@@ -609,6 +609,8 @@ async def stream_chat_endpoint(
                 calendar=calendar_turn,
                 lists=lists_turn,
                 archive_access=archive_ok,
+                # PROJ-132: no URLs in spoken answers (Voice PE)
+                strip_links=bool(source and (source == "esphome" or source.startswith("esphome:"))),
             ):
                 # Detect client disconnect — stop iterating gracefully.
                 if await request.is_disconnected():

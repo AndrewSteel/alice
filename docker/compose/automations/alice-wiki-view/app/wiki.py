@@ -352,14 +352,16 @@ class Snapshot:
         return out
 
     # ---- search
-    def search(self, query: str, limit: int) -> list[dict]:
+    def ranked(self, query: str, page_type: str | None = None) -> list[tuple[Entry, str]]:
+        """All hits in display order (title, identifier, alias, full text; then title, id) as (entry, where).
+        Shared by the view (PROJ-131) and the agent tool wiki_search (PROJ-132): one implementation."""
         q = norm(query)
         if len(q) < 2:
             return []
         cands = ident_candidates(query)
         hits: list[tuple[tuple, Entry, str]] = []
         for e in self.entries.values():
-            if e.type == "index":
+            if e.type == "index" or (page_type and e.type != page_type):
                 continue
             rank = None
             where = "text"
@@ -378,11 +380,12 @@ class Snapshot:
             if rank is not None:
                 hits.append(((rank, e.ntitle, e.id), e, where))
         hits.sort(key=lambda h: h[0])
-        out = []
-        for _, e, where in hits[:limit]:
-            out.append({"id": e.id, "type": e.type, "title": e.title, "match": where, "broken": bool(e.broken),
-                        "snippet": snippet(e.plain, q)})
-        return out
+        return [(e, where) for _, e, where in hits]
+
+    def search(self, query: str, limit: int) -> list[dict]:
+        q = norm(query)
+        return [{"id": e.id, "type": e.type, "title": e.title, "match": where, "broken": bool(e.broken),
+                 "snippet": snippet(e.plain, q)} for e, where in self.ranked(query)[:limit]]
 
 
 def snippet(plain: str, q: str, width: int = 70) -> dict:
