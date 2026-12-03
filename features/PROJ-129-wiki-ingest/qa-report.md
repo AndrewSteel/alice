@@ -42,3 +42,7 @@ Geprüft mit Wegwerf-Postgres/Redis, echtem Register (in-process), temporärem G
 - Kandidatenauswahl über Namen/Aliase: Entitäten, die im Quelltext anders geschrieben sind als in Titel/Alias, findet erst PROJ-130 (Dubletten).
 - Ändert ein Mensch eine Seite zwischen Phase 1 und 2 eines Ingests, verweisen Operationen auf verschwundene Aussagen ins Leere und werden übersprungen (kein Fehler).
 - Neue Eltern-Mail setzt `wiki` eines Anhangs nicht zurück (PROJ-124-Verhalten bleibt).
+
+## Nachtrag #45: Massen-Neuverarbeitung als Bestand
+- `alice-source-registry`: 147 Tests grün, neu `test_reset_by_rebuild_write_keeps_rebuild_flag` (gekennzeichnetes `classify` → `database`/`rag`/`wiki` pending mit Kennzeichnung, nicht als „neu“ abholbar; normaler Inhaltswechsel → ohne Kennzeichnung, als neu abholbar).
+- Nicht live geprüft: Neuklassifizierung mit echten Daten (Deploy durch den Menschen).

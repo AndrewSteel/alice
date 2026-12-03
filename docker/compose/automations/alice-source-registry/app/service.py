@@ -231,7 +231,10 @@ class Registry(WikiMixin):
         PROJ-129: a `wiki` stage that a worker finished as `skipped` (mail not `important`, image) is reset as
         well, so a category change to `important` brings the mail into the wiki.
         `reset_kinds` (PROJ-126): resets_on_fields of a stage only apply to these source kinds (empty = all),
-        e.g. thumbnail: title/content of mails only."""
+        e.g. thumbnail: title/content of mails only.
+        PROJ-129: stages reset by the write of a stage that is itself rebuild work (`exclude` carries the
+        rebuild flag) inherit that flag, so a mass re-run (re-classification, rebuild) stays backlog work
+        downstream (database/rag/wiki); a write outside such work (new content, hand edit) clears it."""
         changed = sorted({str(c) for c in changed})
         meta = sorted({str(c) for c in meta})
         if not changed and not meta:
@@ -240,7 +243,9 @@ class Registry(WikiMixin):
             """
             UPDATE alice.source_stages ss
                SET state = 'pending', attempts = 0, last_error = NULL, next_retry_at = NULL,
-                   claim_token = NULL, started_at = NULL, rebuild_run = NULL
+                   claim_token = NULL, started_at = NULL,
+                   rebuild_run = (SELECT w.rebuild_run FROM alice.source_stages w
+                                   WHERE w.source_id = $1 AND w.stage = $2)
               FROM alice.pipeline_stages ps, alice.sources s
              WHERE ps.name = ss.stage AND s.id = ss.source_id
                AND ((ps.resets_on_content_change AND cardinality($3::text[]) > 0)

@@ -101,3 +101,8 @@ Nicht ohne Produktivsysteme testbar: echtes LLM (Qualität der Seitenwahl, Chine
 - Compose-Sync, Rebuild und Health von `alice-wiki-ingest`: ok. Beim Start entstand der Commit `wiki: init structure`; die 32 vorhandenen Seiten blieben unverändert.
 - Danach als Fehler festgestellt: Die Neuklassifizierung aus PROJ-118 setzt `wiki` als neue Arbeit auf `pending`. Ein Dokument (`o62j7679acs0`, aus der Stichprobe) wurde trotz gesperrtem Bestand eingespielt. Der Dienst ist gestoppt (Folge-Issue #45).
 - **Offen:** Wiki-Reset und zweiter Lauf der 40er-Stichprobe (AK-50), nach Abschluss der Neuklassifizierung und dem Deploy von #45.
+
+## Nachtrag (#45): Massen-Neuverarbeitung ist Bestand
+**Fehler:** Das Register löschte `rebuild_run` beim Zurücksetzen der Folgestufen (`database`/`rag`/`wiki`) nach einer Neuklassifizierung. Der Wiki-Ingest hielt sie dadurch für neue Arbeit (`changed_since`) und spielte sie rund um die Uhr ein.
+**Behebung:** `_reset_dependents` im Register übernimmt die Kennzeichnung der schreibenden Stufe (`rebuild_run` von `classify`, wenn dessen Ergebnis geschrieben wird). Schreibt keine Neuaufbau-Arbeit (neuer Inhalt, Hand-Korrektur, Löschung, Einzel-Anstoß), bleibt das Feld leer, die Quelle gilt weiter als neue Arbeit. Der Wiki-Ingest bleibt unverändert: `changed_since` schließt gekennzeichnete Stufen schon aus, sie laufen nur als Bestand (gesperrt = nie, freigegeben = Zeitfenster, chronologisch). Neuaufbau nach PROJ-120 kennzeichnet `wiki` über `release_rebuild` bereits.
+**Test:** `test_reset_by_rebuild_write_keeps_rebuild_flag` (Register).
