@@ -67,8 +67,11 @@ Getestet wird mit einem temporären Git-Repo mit Test-Wiki und Test-Quell-Markdo
 - Ein Suchfeld oben im Baum; Suche während des Tippens ab 2 Zeichen. Leeren des Felds zeigt wieder den Baum.
 - Findet Seiten über **Titel, Aliase, Kennungen** (ISIN, WKN, Vertrags-, Kunden-, Konto-/Depotnummer, IBAN) und den **Volltext** der Seite. Groß-/Kleinschreibung egal; Aliase in Originalschrift werden mitgesucht (z. B. „华为“).
 - Kennungen liegen in `idents` teils nur als gekürzter Hash (IBAN, Konto-/Depotnummer, PROJ-129). Die Suche nach einer vollständig eingegebenen IBAN bzw. Konto-/Depotnummer muss trotzdem die Seite finden (Eingabe wird wie in PROJ-129 normalisiert und umgerechnet); Leerzeichen in IBANs spielen keine Rolle.
-- Ergebnisse als Liste anstelle des Baums: Seitentyp, Titel, kurzer Textausschnitt mit hervorgehobenem Suchbegriff. Treffer in Titel, Alias oder Kennung stehen vor Volltext-Treffern.
-- Keine Treffer → „Keine Wiki-Seite gefunden“.
+- **Mehrere Wörter:** Der Suchbegriff wird an Leerzeichen in Wörter zerlegt. Eine Seite trifft, wenn jedes Wort vorkommt — in beliebiger Reihenfolge, verteilt über Titel, Aliase, Kennungen und Volltext. Jedes Wort darf Teil eines längeren Worts sein („ING Depot“ findet „Direkt-Depot ING-DiBa“, „enercity Wärmepumpe“ findet „Kaufvertrag Wärmepumpe enercity“). Eine Kennung mit Leerzeichen (z. B. eine IBAN in Vierergruppen) gilt als ein Begriff und wird wie bisher normalisiert, nicht zerlegt.
+- **Rangfolge:** (1) exakte Wortfolge in Titel, Alias oder Kennung, (2) alle Wörter in Titel, Alias oder Kennung, (3) Wörter (auch) im Volltext.
+- **Teiltreffer:** Trifft bei mehreren Wörtern keine Seite alle Wörter, erscheinen Seiten, die mindestens die Hälfte der Wörter enthalten, sortiert nach Anzahl gefundener Wörter, unter der Überschrift „Keine exakten Treffer, ähnliche Seiten:“; je Teiltreffer ist erkennbar, welche Wörter fehlen. Bei einem einzelnen Wort gibt es keine Teiltreffer.
+- Ergebnisse als Liste anstelle des Baums: Seitentyp, Titel, kurzer Textausschnitt mit hervorgehobenem Suchbegriff bzw. hervorgehobenen Wörtern.
+- Keine Treffer (auch keine Teiltreffer) → „Keine Wiki-Seite gefunden“.
 
 ### Seitenanzeige (Mitte)
 - **Seitenkopf:** Titel, Seitentyp, Aliase (gekürzt, aufklappbar), Anzahl der Quellen; Datum der letzten Änderung, falls einfach ermittelbar (sonst entfällt es).
@@ -155,6 +158,10 @@ Getestet wird mit einem temporären Git-Repo mit Test-Wiki und Test-Quell-Markdo
 - [ ] AK-13: Angenommen eine Wertpapierseite mit ISIN in `idents` und eine Kontoseite, deren IBAN in `idents` nur als Hash steht, wenn die ISIN bzw. die vollständige IBAN (mit oder ohne Leerzeichen) gesucht wird, dann wird jeweils die richtige Seite gefunden.
 - [ ] AK-14: Angenommen ein Suchbegriff, der in Seite A im Titel und in Seite B nur im Fließtext steht, wenn gesucht wird, dann steht A vor B, und bei B ist der Begriff im Ausschnitt hervorgehoben.
 - [ ] AK-15: Angenommen ein Suchbegriff ohne Treffer, wenn gesucht wird, dann erscheint „Keine Wiki-Seite gefunden“; nach Leeren des Felds ist der Baum wieder sichtbar.
+- [ ] AK-47: Angenommen Seiten „Kaufvertrag Wärmepumpe enercity“ und „Direkt-Depot ING-DiBa“, wenn „enercity Wärmepumpe“ bzw. „ING Depot“ gesucht wird, dann wird jeweils die Seite gefunden (Reihenfolge der Wörter egal, Wort als Teil eines längeren Worts).
+- [ ] AK-48: Angenommen Seite A enthält „Wärmepumpe enercity“ im Titel, Seite B beide Wörter getrennt im Titel bzw. Alias und Seite C ein Wort im Titel und das andere nur im Volltext, wenn „Wärmepumpe enercity“ gesucht wird, dann ist die Reihenfolge A, B, C.
+- [ ] AK-49: Angenommen eine Seite „Vanguard FTSE N.America U.ETF“ und keine Seite mit allen Wörtern von „Vanguard FTSE North America“, wenn danach gesucht wird, dann erscheint die Seite unter „Keine exakten Treffer, ähnliche Seiten:“ mit Kennzeichnung der fehlenden Wörter; eine Seite mit weniger als der Hälfte der Wörter erscheint nicht; ein einzelnes Wort ohne Treffer liefert keine Teiltreffer.
+- [ ] AK-50: Angenommen eine Kontoseite, deren IBAN in `idents` nur als Hash steht, wenn die vollständige IBAN in Vierergruppen mit Leerzeichen gesucht wird, dann wird die Seite weiterhin gefunden (die IBAN wird nicht in Wörter zerlegt).
 
 ### Seitenanzeige
 - [ ] AK-16: Angenommen eine Seite mit Frontmatter (Typ, Titel, Aliase, 12 Quellen), wenn sie angezeigt wird, dann zeigt der Kopf Titel, Typ, Aliase und „12 Quellen“, und kein Frontmatter-Text ist im Inhalt sichtbar.
@@ -232,3 +239,4 @@ Getestet wird mit einem temporären Git-Repo mit Test-Wiki und Test-Quell-Markdo
 - **Badges nur für Nicht-Fakten, Widerspruch hervorgehoben, Veraltet abgeschwächt aber sichtbar:** Fakten lesen sich ruhig, Unsicherheit fällt auf, die zeitliche Entwicklung bleibt erkennbar (2026-12-03)
 - **Dabei: „Verlinkt von“, „Quellen dieser Seite“, Inhaltsverzeichnis; nicht dabei: Historie, Graph, Export, Bearbeiten, Zustandsfilter:** Navigation und Nachvollziehbarkeit zuerst, alles Weitere bei Bedarf (2026-12-03)
 - **Kein Live-Update, Zwischenspeicher ≤ 1 min:** das Wiki ändert sich im Hintergrund langsam; Neuladen reicht (2026-12-03)
+- **Mehrwort-Suche: alle Wörter in beliebiger Reihenfolge, Rangfolge exakte Folge → alle Wörter in Titel/Alias/Kennung → Volltext; Teiltreffer (≥ Hälfte der Wörter) nur, wenn nichts alle Wörter enthält:** Der Live-Test von PROJ-132 zeigte, dass die Suche nur die zusammenhängende Wortfolge fand („ING Depot“, „enercity Wärmepumpe“, „Vanguard FTSE North America“ ohne Treffer, obwohl die Seiten existieren). Gilt gleichermaßen für das Wiki-Tool (PROJ-132), das dieselbe Suche nutzt (2026-12-03)

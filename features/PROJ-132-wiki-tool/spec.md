@@ -46,7 +46,8 @@ Getestet wird mit einem temporären Git-Repo mit Test-Wiki, Wegwerf-Postgres/Red
 
 ### `wiki_search`
 - **Eingabe:** Suchbegriff (optional), Seitentyp (optional: Personen, Organisationen, Verträge, Konten/Depots, Wertpapiere, Orte, Themen), `limit` (1–50, Standard 10).
-- **Mit Suchbegriff:** dieselbe Suche wie die Wiki-Ansicht (PROJ-131): Titel, Aliase (auch in Originalschrift), Kennungen (ISIN, WKN, Vertrags-, Kunden-, Konto-/Depotnummer, IBAN — eine vollständig eingegebene IBAN bzw. Konto-/Depotnummer findet die Seite auch, wenn sie in `idents` nur als Hash steht; Leerzeichen spielen keine Rolle) und Volltext. Groß-/Kleinschreibung egal. Treffer in Titel, Alias oder Kennung stehen vor Volltext-Treffern. Mindestlänge des Suchbegriffs 2 Zeichen.
+- **Mit Suchbegriff:** dieselbe Suche wie die Wiki-Ansicht (PROJ-131): Titel, Aliase (auch in Originalschrift), Kennungen (ISIN, WKN, Vertrags-, Kunden-, Konto-/Depotnummer, IBAN — eine vollständig eingegebene IBAN bzw. Konto-/Depotnummer findet die Seite auch, wenn sie in `idents` nur als Hash steht; Leerzeichen spielen keine Rolle) und Volltext. Groß-/Kleinschreibung egal. Mindestlänge des Suchbegriffs 2 Zeichen.
+- **Mehrere Wörter, Rangfolge, Teiltreffer:** wie PROJ-131 (Abschnitt „Suche“): jedes Wort muss vorkommen, Reihenfolge egal, verteilt über Titel, Aliase, Kennungen und Volltext; Rangfolge exakte Wortfolge in Titel/Alias/Kennung → alle Wörter in Titel/Alias/Kennung → Volltext. Enthält keine Seite alle Wörter, liefert das Tool Teiltreffer (mindestens die Hälfte der Wörter, sortiert nach Anzahl gefundener Wörter) mit einem Merker im Ergebnis, dass es Teiltreffer sind, und je Treffer den gefundenen und fehlenden Wörtern. Bei einem einzelnen Wort keine Teiltreffer.
 - **Ohne Suchbegriff, mit Seitentyp:** alle Seiten des Typs alphabetisch nach Titel, mit der exakten Gesamtzahl.
 - **Ohne Suchbegriff und ohne Seitentyp:** verständlicher Fehler (mindestens eins von beiden ist nötig).
 - **Treffer:** Seiten-ID, Seitentyp, Titel, Aliase (gekürzt), Anzahl der Quellen, kurzer Textausschnitt (bei Volltext-Treffern mit der Fundstelle), URL `/wiki/<seiten-id>`.
@@ -77,6 +78,10 @@ Getestet wird mit einem temporären Git-Repo mit Test-Wiki, Wegwerf-Postgres/Red
 ### Tool-Beschreibungen (Anweisungen an das LLM)
 Die Beschreibungen der Tools enthalten mindestens diese Regeln:
 - Wiki zuerst für Fragen nach Personen, Organisationen, Verträgen, Konten/Depots, Wertpapieren, Orten und Themen; Suchbegriffe des Nutzers unverändert übernehmen.
+- Das Wiki ist auf Deutsch: Suchbegriffe nie übersetzen; deutsche Begriffe und Namen so verwenden, wie der Nutzer sie nennt (fragt der Nutzer auf Englisch, den Begriff ins Deutsche übertragen). Die Spracheinstellung des Nutzers gilt für die Antwort, nicht für den Suchbegriff.
+- Kurze, markante Suchbegriffe (Name, Firma, Kennung), keine ganzen Sätze.
+- Bei 0 Treffern einmal mit einem kürzeren oder anderen Begriff (z. B. nur dem Firmennamen) erneut suchen, bevor auf die Archivsuche ausgewichen wird.
+- Teiltreffer erst mit `wiki_read_page` prüfen, bevor sie als Antwort genutzt werden.
 - Hypothesen, Interpretationen und offene Fragen nicht als Fakt ausgeben, sondern als Vermutung bzw. „unklar“ benennen; Synthesen als Ableitung kennzeichnen, wenn es für die Antwort wichtig ist.
 - Bei Widersprüchen beide Angaben nennen.
 - Bei veralteten Aussagen den aktuellen Wert nennen; den früheren nur bei Fragen nach der Entwicklung oder auf Nachfrage.
@@ -130,6 +135,10 @@ Die Beschreibungen der Tools enthalten mindestens diese Regeln:
 - [ ] AK-10: Angenommen ein Test-Wiki mit 12 Vertragsseiten, wenn `wiki_search` ohne Suchbegriff mit Seitentyp „Verträge“ und `limit` 10 aufgerufen wird, dann kommen 10 Seiten alphabetisch nach Titel, die Gesamtzahl 12 und `more_available`.
 - [ ] AK-11: Angenommen ein Aufruf ohne Suchbegriff und ohne Seitentyp, mit Suchbegriff von 1 Zeichen, mit unbekanntem Seitentyp bzw. mit `limit` 0 oder 51, wenn er verarbeitet wird, dann kommt jeweils ein verständlicher Fehler, der Parameter und Wert nennt; `limit` wird nicht still verändert.
 - [ ] AK-12: Angenommen ein Suchbegriff ohne Treffer, wenn gesucht wird, dann ist das Ergebnis eine leere Trefferliste ohne Fehler.
+- [ ] AK-41: Angenommen Seiten „Kaufvertrag Wärmepumpe enercity“ und „Direkt-Depot ING-DiBa“, wenn `wiki_search` mit „enercity Wärmepumpe“ bzw. „ING Depot“ aufgerufen wird, dann enthält das Ergebnis jeweils die Seite als normalen Treffer (ohne Teiltreffer-Merker).
+- [ ] AK-42: Angenommen eine Seite „Vanguard FTSE N.America U.ETF“ und keine Seite mit allen Wörtern von „Vanguard FTSE North America“, wenn `wiki_search` damit aufgerufen wird, dann enthält das Ergebnis die Seite mit dem Teiltreffer-Merker und den fehlenden Wörtern („North“, „America“); eine Seite mit weniger als der Hälfte der Wörter fehlt; AK-9 (gleiche Treffer wie die Wiki-Ansicht) gilt auch für Mehrwort-Suchen und Teiltreffer.
+- [ ] AK-43: Angenommen die an das LLM übergebene Beschreibung von `wiki_search`, wenn man sie prüft, dann enthält sie die Regeln „Suchbegriffe nicht übersetzen, Wiki ist deutsch“, „kurze, markante Begriffe“, „bei 0 Treffern einmal mit kürzerem bzw. anderem Begriff erneut suchen“ und „Teiltreffer erst prüfen“.
+- [ ] AK-44 (Live-Test nach Deploy): Der Mensch fragt „Wie hat sich der Preis der Wärmepumpe von enercity entwickelt?“, „Was liegt im Depot bei der ING?“ und „Wie viele Anteile vom Vanguard FTSE North America haben wir?“; Alice findet jeweils die Wiki-Seite (Tool-Aufrufe in der Gesprächshistorie: deutscher Suchbegriff, Treffer bzw. Teiltreffer).
 
 ### `wiki_read_page`
 - [ ] AK-13: Angenommen eine Seite mit Frontmatter (Typ, Titel, Aliase, 12 Quellen) und drei Abschnitten, wenn `wiki_read_page` sie liest, dann enthält der Kopf Seiten-ID, Typ, Titel, Aliase, Anzahl 12, URL und die drei Abschnitte mit Anzahl der Aussagen, und die Aussagen stehen in der Reihenfolge der Seite.
@@ -200,4 +209,5 @@ Die Beschreibungen der Tools enthalten mindestens diese Regeln:
 - **Wiki als Zusammenfassung, exakte Zahlen aus PROJ-128:** das Wiki rechnet nicht (PROJ-129); Beträge und Summen kommen aus PostgreSQL (2026-12-03)
 - **Wiki-Links in der WebApp-Antwort, nur auf gelieferte Seiten; keine Links bei Sprache; keine Karten:** Nachprüfbarkeit mit wenig Aufwand; erfundene Links werden entschärft; Darstellung von Tool-Schritten gehört zu PROJ-135 (2026-12-03)
 - **Obergrenze 8.000 Zeichen mit Abschnittsliste und gezieltem Nachladen:** große Seiten sprengen sonst Kontext und Sprachlatenz; gleiches Muster wie das Detail-Tool aus PROJ-128 (2026-12-03)
+- **Mehrwort-Suche mit Teiltreffern (gemeinsam mit PROJ-131) und schärfere Suchregeln in der Tool-Beschreibung:** Im Live-Test fand `wiki_search` „ING Depot“ und „Vanguard FTSE North America“ nicht, obwohl die Seiten existieren (Suche nur nach zusammenhängender Wortfolge); bei der Wärmepumpen-Frage suchte das Modell vermutlich mit dem englischen „heat pump“, weil es auf Englisch denkt. Teiltreffer statt nur „erneut suchen“, weil jeder weitere LLM-Schritt unter GPU-Last 30–60 s kostet (2026-12-03)
 - **Rechte, Rückstands-Hinweis und Fehlerverhalten wie PROJ-128:** einheitliches Verhalten aller Archiv-Tools; der Bestand läuft wochenlang nachts, deshalb ist der Rückstands-Hinweis wichtig (2026-12-03)
