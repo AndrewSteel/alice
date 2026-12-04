@@ -58,7 +58,7 @@ Ergänzende Regeln je Typ:
   - **Reisen:** Titel `Reise {Ziel} {Monat Jahr}` (z. B. „Reise USA Februar 2025“). Flug, Hotel, Mietwagen,
     Visum, Versicherung und Buchungsbestätigungen derselben Reise verlinken dasselbe Thema; Zuordnung über
     Reiseziel und überlappenden Zeitraum. Gibt es schon ein passendes Reise-Thema, wird es erweitert.
-  - **Vereine und Aktivitäten:** Titel nach der Aktivität (z. B. „Chor Vokal Ensemble Isernhagen“), verlinkt mit der
+  - **Vereine und Aktivitäten:** Titel nach der Aktivität (z. B. „Chor Musterstadt“), verlinkt mit der
     Organisationsseite des Vereins; Ausgaben, Auftritte, Mitgliedsbeiträge und Aufträge für den Verein stehen in
     der Chronik.
   - **Größere Vorhaben:** z. B. Hausbau, Renovierung, Autokauf, Steuerjahr.
