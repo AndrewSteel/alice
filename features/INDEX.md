@@ -1,6 +1,6 @@
 # Features
 
-Nächste freie ID: PROJ-145
+Nächste freie ID: PROJ-146
 
 Ablage wie im Starter Kit der Software Factory: pro Feature ein Ordner `features/PROJ-X-<name>/` mit `spec.md` (WAS, vom Menschen), `design.md` (WIE, Factory) und `qa-report.md` (Testbericht, Factory).
 
@@ -35,7 +35,7 @@ Status: `Roadmap` → `Planned` (Spec fertig) → `Architected` → `In Progress
 | PROJ-124 | 4.2 | Mail-Anhänge als Quelldokumente — separat gespeicherte Anhänge laufen ohne Umweg über `/mnt/nas/ai` durch die Pipeline, mit Verweis auf die Mail | Deployed | features/PROJ-124-mail-anhaenge-quelldokumente/ |
 | PROJ-125 | 4.2 | Bilder in der Quelle der Wahrheit — Bild-Markdown mit EXIF, Ort (Übernahme aus altem Weaviate, sonst Geoapify), Neubeschreibung aller Bilder mit dem aktuellen Vision-Modell (Titel, Text im Bild, `description_model`); Bestand erst nach Stichprobe; ersetzt PROJ-114 | Deployed | features/PROJ-125-bilder-quelle-der-wahrheit/ |
 | PROJ-126 | 4.2 | Vorschaubilder aus dem neuen ETL — Thumbnails für Dokumente, Mails und Bilder, begrenzte Parallelität; ersetzt `alice-dms-thumbnailer`-Workflow und -Backfill | Deployed | features/PROJ-126-vorschaubilder-etl/ |
-| PROJ-127 | 4.3 | RAG-Index aus der Quell-Markdown — neue Weaviate-Collections aus den Markdown-Dateien statt Plaintext, Sync bei Änderung/Löschung, Bildsuche bleibt erhalten | Approved | features/PROJ-127-rag-index-quell-markdown/ |
+| PROJ-127 | 4.3 | RAG-Index aus der Quell-Markdown — neue Weaviate-Collections aus den Markdown-Dateien statt Plaintext, Sync bei Änderung/Löschung, Bildsuche bleibt erhalten | Deployed | features/PROJ-127-rag-index-quell-markdown/ |
 | PROJ-128 | 4.3 | Such-Tools als Service — Dokument-, Mail- und Bildsuche plus Details für den Agenten; ersetzt `alice-tool-search` und `alice-mail-tools` | Deployed | features/PROJ-128-such-tools-service/ |
 | PROJ-129 | 4.3 | Wiki-Ingest — lokales LLM pflegt je neuer Quell-Markdown die betroffenen Wiki-Seiten (Personen, Organisationen, Verträge, Konten/Depots, Orte, Themen, Index) im Hintergrund, Quellenlink je Aussage, Git-Commit | Approved | features/PROJ-129-wiki-ingest/ |
 | PROJ-130 | 4.3 | Wiki-Lint nächtlich — Widersprüche, verwaiste Seiten, fehlende/kaputte Links finden und beheben | In Review | features/PROJ-130-wiki-lint/ |
@@ -51,13 +51,15 @@ Status: `Roadmap` → `Planned` (Spec fertig) → `Architected` → `In Progress
 | PROJ-140 | 4.5 | Postfach-API als Service — ersetzt `alice-mail-api` | Roadmap | |
 | PROJ-141 | 4.5 | Modell-Warmup im LLM-Gateway — ersetzt `alice-llm-model-warmup` | Roadmap | |
 | PROJ-142 | 4.5 | n8n-Abschaltung + Altbestand aufräumen — alte Workflows, Weaviate-Collections und Redis-Keys entfernen, n8n-Container und Stack-Pack `n8n` raus, Doku angleichen | Roadmap | |
-| PROJ-143 | 4.2 | Proaktive Mail-Benachrichtigungen — Chat-Benachrichtigung an `haushalt`/`admin` bei neuen als „Wichtig“ eingestuften Mails (früher in `alice-mail-sync`, entfällt mit PROJ-123); Abhängigkeit von PROJ-123; ausgegliedert beim PROJ-123-Spec-Interview 2026-11-26 | Roadmap | |
+| PROJ-143 | 4.6 | Proaktive Mail-Benachrichtigungen — Chat-Benachrichtigung an `haushalt`/`admin` bei neuen als „Wichtig“ eingestuften Mails (früher in `alice-mail-sync`, entfällt mit PROJ-123); Abhängigkeit von PROJ-123; ausgegliedert beim PROJ-123-Spec-Interview 2026-11-26 | Roadmap | |
 | PROJ-144 | 4.5 | Sprachausgabe auf Phonon 40m Multilingual — Piper TTS (`wyoming-piper`, nur Deutsch) im Speech-Gateway durch Phonon 40m Multilingual ersetzen (WebApp-Voice und Voice PE) | Deployed | features/PROJ-144-sprachausgabe-phonon/ |
+| PROJ-145 | 4.6 | Mail-Übersicht in der WebApp — Mails mit ihrer Kategorie (Wichtig/Werbung/Social/Spam) im Überblick, filtern nach Kategorie und Postfach, in Anlehnung an die ETL-Status-Ansicht (PROJ-122); Abhängigkeit von PROJ-123; aufgenommen 2026-12-04 | Roadmap | |
 
 ## Bau-Reihenfolge Phase 4
 
 - **P0:** PROJ-121 → PROJ-115 → PROJ-116 → PROJ-117 → PROJ-118 → PROJ-119 → PROJ-120
 - **P1:** PROJ-122 (braucht PROJ-120) · PROJ-123 → PROJ-124 (braucht PROJ-117) · PROJ-125, PROJ-126 (brauchen PROJ-116) · PROJ-127 → PROJ-128 (brauchen PROJ-119) · PROJ-129 → PROJ-130, PROJ-131, PROJ-132 · PROJ-133 (braucht PROJ-128, PROJ-132) → PROJ-134 (braucht PROJ-133, PROJ-128) → PROJ-135, PROJ-136
-- **P2:** PROJ-137 (braucht PROJ-136) · PROJ-138, PROJ-139, PROJ-140, PROJ-141 · PROJ-143 (braucht PROJ-123) · PROJ-144 · PROJ-142 (braucht alle übrigen Phase-4-Features)
+- **P2:** PROJ-137 (braucht PROJ-136) · PROJ-138, PROJ-139, PROJ-140, PROJ-141 · PROJ-144 · PROJ-142 (braucht alle übrigen Phase-4-Features)
+- **Phase 4.6 (Mail-Überblick):** PROJ-145, PROJ-143 (beide brauchen PROJ-123)
 
 Phase-3-Einträge oben (PROJ-81 bis PROJ-114) sind für Phase 4 zurückgestellt; PROJ-114 ist in PROJ-125 aufgegangen (`docs/PRD.md`, Non-Goals).

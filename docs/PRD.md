@@ -48,8 +48,8 @@ Ein vollständiger Neuaufbau aller Daten aus den Originalen ist ausdrücklich ak
 | P1 | Such-Tools als Service — Dokumente, Mails, Bilder (PROJ-128) | 4.3 | Deployed |
 | P1 | Wiki-Ingest — LLM-Pflege je neuer Quell-Markdown (PROJ-129) | 4.3 | Planned |
 | P1 | Wiki-Lint nächtlich (PROJ-130) | 4.3 | Planned |
-| P1 | Wiki-Ansicht in der WebApp (PROJ-131) | 4.3 | Planned |
-| P1 | Wiki-Tool für den Agenten (PROJ-132) | 4.3 | Planned |
+| P1 | Wiki-Ansicht in der WebApp (PROJ-131) | 4.3 | Deployed |
+| P1 | Wiki-Tool für den Agenten (PROJ-132) | 4.3 | Deployed |
 | P1 | Spike Agent-Framework — DeepSeek Harness und Alternativen, Go/No-Go, DMS-Testkatalog (PROJ-133) | 4.4 | Roadmap |
 | P1 | Agent-Kern auf neuem Framework — ersetzt die Tool-Schleife in `alice-chat-stream` (PROJ-134) | 4.4 | Roadmap |
 | P1 | Agent-Schritte im Chat sichtbar (PROJ-135) | 4.4 | Roadmap |
@@ -60,8 +60,10 @@ Ein vollständiger Neuaufbau aller Daten aus den Originalen ist ausdrücklich ak
 | P2 | Postfach-API als Service (PROJ-140) | 4.5 | Roadmap |
 | P2 | Modell-Warmup im LLM-Gateway (PROJ-141) | 4.5 | Roadmap |
 | P2 | n8n-Abschaltung + Altbestand aufräumen (PROJ-142) | 4.5 | Roadmap |
+| P2 | Mail-Übersicht in der WebApp — Kategorie je Mail im Überblick (PROJ-145) | 4.6 | Roadmap |
+| P2 | Proaktive Mail-Benachrichtigungen bei „Wichtig“ (PROJ-143) | 4.6 | Roadmap |
 
-Unterphasen: **4.1** ETL-Kern · **4.2** Mail und Bilder · **4.3** RAG und Wiki · **4.4** Agent-Framework · **4.5** n8n-Ablösung. Bau-Reihenfolge und Abhängigkeiten: `features/INDEX.md`.
+Unterphasen: **4.1** ETL-Kern · **4.2** Mail und Bilder · **4.3** RAG und Wiki · **4.4** Agent-Framework · **4.5** n8n-Ablösung · **4.6** Mail-Überblick. Bau-Reihenfolge und Abhängigkeiten: `features/INDEX.md`.
 
 ### Produktentscheidungen
 

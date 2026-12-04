@@ -36,3 +36,9 @@ Erlaubt sind nur `mark` (Zustand Widerspruch/Veraltet; Gegenseite und Quellen-/S
 
 ## E) Deploy-Schritte
 `sql/migrations/2026-12-02_PROJ-130_wiki_lint.sql` einspielen; Eintrag `wiki-lint` (Stufe background) in der Clients-Datei des LLM-Gateways und `WIKI_LINT_GATEWAY_KEY` in der `.env` des Dienstes; Container `alice-wiki-ingest` neu bauen. `wiki/README.md` aktualisiert der Dienst beim Start selbst (`merged_ids`).
+
+## Deployment (2026-12-04)
+
+- Vom Menschen erledigt (vor dem 2026-12-04): Migration `2026-12-02_PROJ-130_wiki_lint.sql` (Tabellen `wiki_lint_pages`, `wiki_lint_state`), Eintrag `wiki-lint` im LLM-Gateway, `.env` von `alice-wiki-ingest`, Compose-Sync.
+- 2026-12-04 09:00 UTC: `alice-wiki-ingest` neu gebaut und gestartet (zusammen mit dem Wiki-Reset und dem zweiten Stichprobenlauf von PROJ-129), Health `healthy`. `/lint/status`: `enabled`, nächster Lauf 2026-12-05 00:30 (Europe/Berlin).
+- **Offen:** AK-45 bis AK-47 nach dem ersten nächtlichen Lauf. Das Wiki enthält dann nur die Stichprobe aus PROJ-129 AK-50 und die neue Arbeit seit dem Reset; aussagekräftig wird der Lint erst mit dem freigegebenen Bestand.
