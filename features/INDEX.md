@@ -59,7 +59,7 @@ Status: `Roadmap` → `Planned` (Spec fertig) → `Architected` → `In Progress
 
 - **P0:** PROJ-121 → PROJ-115 → PROJ-116 → PROJ-117 → PROJ-118 → PROJ-119 → PROJ-120
 - **P1:** PROJ-122 (braucht PROJ-120) · PROJ-123 → PROJ-124 (braucht PROJ-117) · PROJ-125, PROJ-126 (brauchen PROJ-116) · PROJ-127 → PROJ-128 (brauchen PROJ-119) · PROJ-129 → PROJ-130, PROJ-131, PROJ-132 · PROJ-133 (braucht PROJ-128, PROJ-132) → PROJ-134 (braucht PROJ-133, PROJ-128) → PROJ-135, PROJ-136
-- **P2:** PROJ-137 (braucht PROJ-136) · PROJ-138, PROJ-139, PROJ-140, PROJ-141 · PROJ-144 · PROJ-142 (braucht alle übrigen Phase-4-Features)
+- **P2:** PROJ-137 (braucht PROJ-136) · PROJ-138, PROJ-139, PROJ-140, PROJ-141 · PROJ-144 · PROJ-142 (braucht alle übrigen Features der Phasen 4.1–4.5)
 - **Phase 4.6 (Mail-Überblick):** PROJ-145, PROJ-143 (beide brauchen PROJ-123)
 
 Phase-3-Einträge oben (PROJ-81 bis PROJ-114) sind für Phase 4 zurückgestellt; PROJ-114 ist in PROJ-125 aufgegangen (`docs/PRD.md`, Non-Goals).
