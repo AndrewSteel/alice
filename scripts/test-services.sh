@@ -26,6 +26,8 @@ if [ ${#SERVICES[@]} -eq 0 ]; then
   for d in docker/compose/automations/*/tests; do
     svc=$(basename "$(dirname "$d")")
     [[ " ${SKIP:-} " == *" $svc "* ]] && { echo "• skipped: $svc"; continue; }
+    dir="docker/compose/automations/$svc"
+    [ -f "$dir/requirements.txt" ] || [ -f "$dir/requirements-dev.txt" ] || { echo "• not a Python service: $svc"; continue; }
     SERVICES+=("$svc")
   done
 fi
