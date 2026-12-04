@@ -190,3 +190,10 @@ Deploy-Schritte für den Menschen:
 - AK-44 live: `9acspjld9p6v` über `POST /sources/9acspjld9p6v/stages/extract/retry` neu extrahiert (für eine einzelne Quelle statt Neuaufbau). Ergebnis: `empty: false`, `method: text`; Inhaltsteil mit Titel (chinesisch und deutsch), Komponist, Stimmen (Bariton, Klavier) und Liedtext in Pinyin; 0 Zeichen aus dem Privatbereich, 0 Steuerzeichen. Danach automatisch neu klassifiziert.
 - Bestand: keine Quell-Markdown unter `documents/` enthält Steuerzeichen (Binärdaten), keine `language: bn`. Die 28 Office-Quellen aus #34 bleiben sauber.
 - Beobachtung (kein Fehler dieses Fixes): Die Noten-PDF bekommt `language: vi`, weil der Liedtext als Pinyin mit Tonzeichen vorliegt.
+
+### Abschluss (2026-12-04)
+
+- Neuklassifizierung (PROJ-118) abgeschlossen: Die Quellen aus #34 tragen jetzt sinnvolle Titel, auch `go83fsbuwyhy` („Schnittplan Tischplatte und Gestell …“) und `9acspjld9p6v` („Notenblatt ‚In einem fernen Land‘ …“).
+- Die Spec ist für OCR eingebetteter Bilder, Binärschutz und Unicode-Privatbereich überarbeitet (`48c2ad2`).
+- Nicht live geprüft bleibt nur AK-24 (eine einzelne Freigabe fehlt bei erreichbarer Quelle der Wahrheit), abgedeckt im Factory-Test.
+- Beobachtung ohne Bezug zu den Fehlerbehebungen: zwei Altdokumente von 2015 heißen nach der Klassifizierung „Unlesbares Dokument“ bzw. „Unlesbarer Text“ (`41ugji5pm9s8`, `o4j1g8x4h7m5`); vermutlich wirklich unlesbare Originale, bei Bedarf von Hand prüfen.
