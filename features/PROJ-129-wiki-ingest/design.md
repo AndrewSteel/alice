@@ -113,3 +113,12 @@ Nicht ohne Produktivsysteme testbar: echtes LLM (Qualität der Seitenwahl, Chine
 - Live geprüft während der laufenden Neuklassifizierung (PROJ-118): Ein Stichproben-Dokument, das schon im Wiki war (`e7aq9cu0z0hv`), stand nach der Neuklassifizierung mit `rebuild_run = 0` auf `wiki` = `pending`, also als Bestand. Eine neu importierte Mail kam ohne Kennzeichnung als neue Arbeit an.
 - Schon vor dem Fix ohne Kennzeichnung eingereiht (bleiben neue Arbeit): 18 Quellen aus der 40er-Stichprobe und 7 neue Mails.
 - `alice-wiki-ingest` bleibt gestoppt bis zum Wiki-Reset und dem zweiten Lauf der Stichprobe (AK-50) nach Abschluss der Neuklassifizierung.
+
+## Zweiter Lauf der Stichprobe (AK-50, 2026-12-04)
+
+- Neuklassifizierung (PROJ-118) und Neukategorisierung der Mails (PROJ-123) abgeschlossen. Wiki über `POST /wiki/reset` am Register zurückgesetzt (40 Dateien, ein Commit), danach `alice-wiki-ingest` mit dem Stand von PROJ-130 neu gebaut und gestartet; Bestand gesperrt (`WIKI_BACKLOG_RELEASED=false`).
+- Die 35 Quellen der Stichprobe vom 2026-12-02 erneut eingespielt (Einzel-Anstoß bzw. als neue Arbeit direkt nach dem Start), je 8–140 s, 0 `failed`.
+  - Seiten erzeugt oder ergänzt: 20 Quellen. Ergebnis 26 Seiten: 3 Personen/Konten, 5 Verträge, 5 Organisationen, 12 Wertpapiere (u. a. ING-DiBa Depot …8232 mit verlinkten ETFs, Extra-Konto …9146, enercity AG mit Strom-, PULS- und Wärmepumpenvertrag, Telekom/MagentaZuhause L, Anthropic, Enterprise).
+  - „Keine wiki-relevanten Aussagen“: 12 Quellen, darunter die China-Quellen (Ctrip-Flugticket, „Dokumente - China Reise“, Marketing-Pitch 小小包麻麻), Telekom-Rechnung 2017, Reolink-Rechnung, Hotelrechnung, die weitergeleitete Beratungs-Mail und die Lyxor-/Vanguard-Kaufabrechnung `kwsqr5g7q4ay`.
+  - Übersprungen (Mail nach der Neukategorisierung nicht mehr `important`): 3 Quellen (`z7g1bi7u4lri`, `1haj56f2uw2v`, `13dcqhzajubp`).
+- **Offen:** AK-50, Prüfung durch den Menschen (Seitenwahl, Richtigkeit, Quellenlinks, Formulierung, Namen/Aliase; besonders: ob die leeren China-Quellen und die Kaufabrechnung wirklich keine Fakten liefern sollen), danach `WIKI_BACKLOG_RELEASED=true`, Sync, Rebuild. AK-51 (Chat-Latenz während des Bestands) und AK-52 (neues Dokument / neue `important`-Mail binnen 24 h) nach der Freigabe.
