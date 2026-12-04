@@ -48,3 +48,10 @@ frontend
 - Teiltreffer: Ergebnis enthält `partial_matches` (Hinweistext) und je Treffer `missing_words`; `match` ist `partial`.
 - Tool-Beschreibung (`alice-chat-stream/app/tools.py`): Suchbegriffe nicht übersetzen (Wiki ist deutsch), kurze markante Begriffe, bei 0 Treffern einmal erneut suchen, Teiltreffer erst mit `wiki_read_page` prüfen.
 - Deploy: `alice-wiki-view` und `alice-chat-stream` neu bauen, Frontend deployen. Kein n8n, keine Migration.
+
+## Deployment
+
+- **Datum:** 2026-12-04 (PR #52, Erweiterung Issue #53 / PR #54 gemeinsam mit PROJ-131)
+- **Schritte:** Quellen gepulled, Container (`alice-wiki-view`, `alice-chat-stream`) neu gestartet, Frontend neu gebaut und deployed. Keine Migration, kein n8n.
+- **Live-Checks (vom Menschen geprüft):** Chat-Historie (inkl. Sitzungstitel) wird korrekt erzeugt; Anfragen an das Wiki-Tool werden richtig beantwortet. Das Projekt wurde daraufhin vom Menschen als abgeschlossen erklärt.
+- **Nicht einzeln protokolliert:** AK-38 bis AK-40 (Hypothese/Widerspruch, Voice als Gast, Latenz) wurden nicht einzeln dokumentiert; es gibt keine Messwerte zu GPU-Last oder Chat-Latenz.
