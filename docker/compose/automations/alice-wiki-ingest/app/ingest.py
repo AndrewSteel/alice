@@ -103,7 +103,7 @@ Rules the service enforces (an answer that breaks one is rejected completely):
   add a statement that names both sources, mark both).
 - Accounts, depots and securities: always list their identifiers (IBAN, account number, depot number, ISIN, WKN)
   in "identifiers"; the same identifier is always the same page, even if the name differs. Write IBAN, account
-  and depot numbers in texts, titles and aliases only shortened to the last 4 digits (…1234); the service
+  and depot numbers in texts, titles and aliases only shortened to "…" followed by the ACTUAL last 4 digits of that number; the service
   shortens them anyway. A depot page links the securities in it and a security page links its depot(s)
   (the service adds these links when the source names both).
 - The page title is in Latin script; a title without Latin letters is rejected. "by" of a "mark" points to the

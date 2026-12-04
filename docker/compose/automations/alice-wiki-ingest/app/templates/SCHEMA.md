@@ -31,7 +31,8 @@ Index-Seiten (je Typ eine Übersicht plus Startseite) legt der Dienst selbst an.
 Ergänzende Regeln je Typ:
 
 - **Personen:** Jedes Haushaltsmitglied bekommt eine Seite, sobald es in einer Quelle als Partei vorkommt (Kunde,
-  Empfänger, Absender, Reisender, Vertragsunterzeichner). Eine Person, die unter mehreren Namen vorkommt (z. B.
+  Empfänger, Absender, Reisender, Vertragsunterzeichner) — insbesondere jede Kundin bzw. jeder Kunde und jede
+  Inhaberin bzw. jeder Inhaber eines Vertrags oder Kontos; Vertrags- und Kontoseite verlinken die Person. Eine Person, die unter mehreren Namen vorkommt (z. B.
   Geburts- und Ehename), hat genau eine Seite; die weiteren Namen stehen als Aliase, der Namenswechsel als Aussage
   mit Datum. Die Chronik einer Person enthält nur Ereignisse, die ihre Rolle im Haushalt betreffen (Namensänderung,
   Umzug, Vertragsabschlüsse mit Link auf den Vertrag) — keine Einzelkäufe, Hotelaufenthalte oder Abo-Kündigungen;
@@ -45,7 +46,10 @@ Ergänzende Regeln je Typ:
   Vertragsverhältnis sind **nie** Verträge — auch wenn das Dokument selbst „Vertrag“ heißt (z. B.
   Mietwagenvertrag, Kaufvertrag über einen Alltagsgegenstand). Sie stehen als ein Ereignis in der Chronik der
   Organisation (Datum, Gegenstand in wenigen Worten, Betrag, Kundin/Kunde) und, falls vorhanden, des Themas.
-  Ausnahme bleibt der Kauf- oder Werkvertrag über eine größere Anschaffung (siehe Tabelle). Wiederkehrende
+  Ausnahme bleibt der Kauf- oder Werkvertrag über eine größere Anschaffung (siehe Tabelle). Umgekehrt ist jedes
+  laufende Vertragsverhältnis **immer** eine eigene Vertragsseite, verlinkt mit der Organisation: Strom, Gas,
+  Wasser, Internet, Festnetz, Mobilfunk, Versicherung, Miete, Abo, Wartung, Zusatzdienste zu einem Vertrag (z. B.
+  ein Energiemanager zum Stromvertrag) — auch wenn die Quelle nur eine Rechnung oder Bestätigung ist. Wiederkehrende
   Rechnungen eines Vertrags stehen in dessen Chronik (Datum, Zeitraum, Betrag), nicht in den Stammdaten; gibt es
   die Vertragsseite noch nicht, wird sie aus der Rechnung angelegt (Vertragspartner, Kunden-/Vertragsnummer,
   Tarif, soweit die Rechnung sie nennt).
