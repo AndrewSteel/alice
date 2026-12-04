@@ -135,4 +135,5 @@ Befund des Menschen nach Lauf 1: Rechnungen mal übernommen, mal verworfen (Hote
   - Themen-Dubletten: zwei Reise-Themen für dieselbe Reise mit leicht abweichendem Titel (die Kandidatensuche über Titel/Aliase findet das erste nicht). → `/refine PROJ-129` (Kandidatensuche), `/refine PROJ-130` (Zusammenführung).
   - Reihenfolge-Abhängigkeit: Hotel nicht mit dem Reise-Thema verknüpft, Vereinsaktivität nur in der Chronik der Druckerei. → PROJ-146 (Nachlauf mit Bestand).
   - Schwankung zwischen Läufen (einzelne Organisationen in Lauf 2 angelegt, in Lauf 3 „keine wiki-relevanten Aussagen“).
-- **AK-50:** offen bis zur Entscheidung des Menschen über die Freigabe des Bestands; die Fehler oben sind für Phase 4.6 eingeplant.
+- **AK-50:** vom Menschen abgenommen (2026-12-04); die Fehler oben sind für Phase 4.6 eingeplant.
+- **Freigabe des Bestands (2026-12-04 16:14 UTC):** `WIKI_BACKLOG_RELEASED=true`, Sync, Rebuild; `/status`: `backlog_released: true`, Fenster 01:00–06:00. Erster Bestandslauf in der Nacht zum 2026-12-05. Offen: AK-51 (Chat-Latenz während des Bestandsfensters), AK-52 (neues Dokument / neue `important`-Mail binnen 24 h).
