@@ -36,10 +36,28 @@ Ergänzende Regeln je Typ:
   mit Datum. Die Chronik einer Person enthält nur Ereignisse, die ihre Rolle im Haushalt betreffen (Namensänderung,
   Umzug, Vertragsabschlüsse mit Link auf den Vertrag) — keine Einzelkäufe, Hotelaufenthalte oder Abo-Kündigungen;
   diese gehören auf die Seite der Organisation bzw. des Vertrags.
+- **Organisationen:** Jede Firma, Behörde, Praxis oder jeder Verein, die bzw. der dem Haushalt eine Rechnung,
+  Quittung, Buchungs- oder Auftragsbestätigung ausstellt oder mit ihm einen Vertrag schließt, bekommt eine Seite —
+  auch beim ersten und einzigen Kauf. Ein Verein, in dem ein Haushaltsmitglied aktiv ist (z. B. Chor, Sportverein),
+  bekommt eine Seite, sobald er in einer Quelle mit Bezug zum Haushalt vorkommt (auch als Rechnungsempfänger,
+  Auftraggeber oder Lieferadresse).
 - **Verträge:** Einmalige Käufe, Tickets, Hotelbuchungen, Mietwagen und einzelne Rechnungen ohne laufendes
-  Vertragsverhältnis sind keine Verträge. Sie erscheinen, wenn überhaupt, in der Chronik der Organisation.
-  Wiederkehrende Rechnungen eines Vertrags stehen in dessen Chronik (Datum, Zeitraum, Betrag), nicht in den
-  Stammdaten.
+  Vertragsverhältnis sind **nie** Verträge — auch wenn das Dokument selbst „Vertrag“ heißt (z. B.
+  Mietwagenvertrag, Kaufvertrag über einen Alltagsgegenstand). Sie stehen als ein Ereignis in der Chronik der
+  Organisation (Datum, Gegenstand in wenigen Worten, Betrag, Kundin/Kunde) und, falls vorhanden, des Themas.
+  Ausnahme bleibt der Kauf- oder Werkvertrag über eine größere Anschaffung (siehe Tabelle). Wiederkehrende
+  Rechnungen eines Vertrags stehen in dessen Chronik (Datum, Zeitraum, Betrag), nicht in den Stammdaten; gibt es
+  die Vertragsseite noch nicht, wird sie aus der Rechnung angelegt (Vertragspartner, Kunden-/Vertragsnummer,
+  Tarif, soweit die Rechnung sie nennt).
+- **Themen:** Ein Thema darf schon mit der ersten Quelle angelegt werden, wenn erkennbar ist, dass weitere Quellen
+  dazu gehören werden. Das gilt immer für:
+  - **Reisen:** Titel `Reise {Ziel} {Monat Jahr}` (z. B. „Reise USA Februar 2025“). Flug, Hotel, Mietwagen,
+    Visum, Versicherung und Buchungsbestätigungen derselben Reise verlinken dasselbe Thema; Zuordnung über
+    Reiseziel und überlappenden Zeitraum. Gibt es schon ein passendes Reise-Thema, wird es erweitert.
+  - **Vereine und Aktivitäten:** Titel nach der Aktivität (z. B. „Chor Vokal Ensemble Isernhagen“), verlinkt mit der
+    Organisationsseite des Vereins; Ausgaben, Auftritte, Mitgliedsbeiträge und Aufträge für den Verein stehen in
+    der Chronik.
+  - **Größere Vorhaben:** z. B. Hausbau, Renovierung, Autokauf, Steuerjahr.
 - **Konten und Depots:** Eine Seite je Konto bzw. Depot. Depotauszüge und Kostenaufstellungen ergänzen die
   Depotseite (datierter Bestand, verlinkte Wertpapiere). Jedes Wertpapier, das laut Quelle im Depot liegt, wird von
   der Depotseite verlinkt, und die Wertpapierseite verlinkt das Depot.
@@ -59,7 +77,7 @@ Alias, die Umbenennung zur datierten Aussage.
 
 Vor dem Anlegen prüfen, ob die Entität schon eine Seite hat — auch unter einem Alias oder einer anderen
 Schreibweise. Bestehende Seiten bevorzugt erweitern. Nur bei eigenständigem Informationswert eine neue Seite
-anlegen. Zwei Organisationen mit fast gleichem Namen anhand weiterer Merkmale (Adresse, Kundennummer) unterscheiden.
+anlegen; die Regeln für Organisationen und Themen in Abschnitt 2 gelten immer als eigenständiger Informationswert. Zwei Organisationen mit fast gleichem Namen anhand weiterer Merkmale (Adresse, Kundennummer) unterscheiden.
 
 ## 4. Belege und Quellenlinks
 
@@ -130,7 +148,10 @@ mit Übersetzung daneben.
   oder Saldo, wird er mit Datum übernommen.
 - Keine einzelnen Kontobuchungen oder Rechnungspositionen; bei Kontoauszügen nur Stammdaten und datierten Saldo.
 - Unsicherheit sichtbar machen (Zustand Interpretation, Hypothese oder Offene Frage), nicht raten.
-- Eine Quelle ohne wiki-relevante Aussagen ist kein Fehler: dann nichts schreiben.
+- Eine Quelle ohne wiki-relevante Aussagen ist kein Fehler: dann nichts schreiben. Eine Rechnung, Quittung,
+  Buchungs- oder Auftragsbestätigung an ein Haushaltsmitglied ist jedoch immer wiki-relevant: mindestens ein
+  Chronik-Eintrag auf der Seite der ausstellenden Organisation (siehe Abschnitt 2, Organisationen). Ausgenommen
+  sind nur Werbung und reine Versandbenachrichtigungen ohne Betrag.
 
 ## 11. Lint
 
