@@ -53,5 +53,9 @@ frontend
 
 - **Datum:** 2026-12-04 (PR #52, Erweiterung Issue #53 / PR #54 gemeinsam mit PROJ-131)
 - **Schritte:** Quellen gepulled, Container (`alice-wiki-view`, `alice-chat-stream`) neu gestartet, Frontend neu gebaut und deployed. Keine Migration, kein n8n.
-- **Live-Checks (vom Menschen geprüft):** Chat-Historie (inkl. Sitzungstitel) wird korrekt erzeugt; Anfragen an das Wiki-Tool werden richtig beantwortet. Das Projekt wurde daraufhin vom Menschen als abgeschlossen erklärt.
-- **Nicht einzeln protokolliert:** AK-38 bis AK-40 (Hypothese/Widerspruch, Voice als Gast, Latenz) wurden nicht einzeln dokumentiert; es gibt keine Messwerte zu GPU-Last oder Chat-Latenz.
+- **Live-Checks:**
+  - Chat-Historie (inkl. Sitzungstitel) wird korrekt erzeugt.
+  - **AK-38:** bestanden – der Mensch hat im Chat (WebApp) Fragen zu Organisation, Vertrag, Depot, Wertpapier und Entwicklung („früher“) gestellt; alle wurden richtig beantwortet.
+  - **AK-39:** teilweise – Voice-Anfragen von Gästen zu internen Themen werden abgelehnt (keine Wiki-Inhalte). Ein vollständiger Voice-Test ist derzeit nicht möglich, weil die Sprechererkennung nicht zuverlässig funktioniert (kein PROJ-132-Fehler).
+  - **AK-40:** bestanden – A/B-Messung im Container `alice-chat-stream` am 2026-12-04: gleiche Fragen ohne Wiki-Bezug, produktive Tool-Liste mit und ohne `wiki_search`/`wiki_read_page`, abwechselnd je 8 Läufe, ohne Thinking, 64 Ausgabe-Tokens. Die Wiki-Tools verlängern den Prompt um ca. 1.280 Tokens (5.520 → 6.800); Median 8,0 s ohne bzw. 8,5 s mit Wiki-Tools (+0,5 s je LLM-Runde, Streuung 6,5–10,2 s in beiden Gruppen, GPU stark ausgelastet). Echte Chat-Anfragen dauern unter der aktuellen Last 40–115 s (Thinking, Tool-Runden); der Zuschlag ist nicht spürbar. Gäste bekommen die Wiki-Tools nicht und sind nicht betroffen.
+  - **AK-44:** bestanden – Gesprächshistorie: „ING Depot“ (normaler Treffer), „Vanguard FTSE North America“ (Teiltreffer, `match: partial`), „Wärmepumpe“/„enercity“ (normale Treffer, danach `wiki_read_page`); Suchbegriffe jeweils deutsch bzw. unverändert.

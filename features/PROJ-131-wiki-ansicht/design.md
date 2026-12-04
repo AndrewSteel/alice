@@ -60,3 +60,8 @@ Keine Datenbank-Migration, kein n8n.
 - Passt der gesamte Begriff (z. B. IBAN in Vierergruppen) auf eine Kennung, wird er nicht zerlegt.
 - API: `GET /wiki/search` liefert zusätzlich `partial` (bool) und je Treffer `missing` (fehlende Wörter). Frontend zeigt bei `partial` die Überschrift „Keine exakten Treffer, ähnliche Seiten:“ und je Treffer „Fehlt: …“ (i18n de/en). Hervorhebung: ganzer Begriff, sonst erstes im Text gefundene Wort.
 - Annahme: Schwelle = aufgerundete Hälfte der Wörter.
+
+## Deployment Erweiterung (2026-12-04)
+
+- PR #54 (Issue #53, gemeinsam mit PROJ-132): `alice-wiki-view` und `alice-chat-stream` neu gestartet, Frontend gebaut und deployed. Keine Migration, kein n8n, keine nginx-Änderung.
+- Live: Die gemeinsame Suche (`Snapshot.ranked`) findet Mehrwort-Begriffe in beliebiger Reihenfolge und liefert Teiltreffer – im Chat über `wiki_search` geprüft („ING Depot“ normaler Treffer, „Vanguard FTSE North America“ Teiltreffer), siehe PROJ-132/design.md, AK-44.
