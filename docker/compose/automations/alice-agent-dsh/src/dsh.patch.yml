@@ -1,0 +1,53 @@
+# Profile patch for `dsh --profile headless` (PROJ-133 prototype): Alice instead of a coding agent.
+# Values come from the environment of the harness process, which the wrapper sets per request.
+
+# LLM: the pi-ai adapter ships with the base profile; one OpenAI-compatible route (alice-llm-gateway).
+# qwen-chat-template + no reasoning effort = chat_template_kwargs.enable_thinking=false (thinking mode off).
+- id: llm-pi-ai
+  config:
+    providers:
+      alice:
+        api: openai-completions
+        baseURL: !!js process.env.LLM_BASE_URL
+        apiKeyEnv: LLM_API_KEY
+        compat:
+          thinkingFormat: qwen-chat-template
+        models:
+          - id: !!js process.env.LLM_MODEL
+            contextWindow: 32768
+            reasoningEfforts:
+              off:
+              high: high
+- id: agent-default-model
+  config:
+    provider: alice
+    model: !!js process.env.LLM_MODEL
+
+# Household assistant, not a coding agent: persona in the user's language, no coding tools.
+- id: system-prompt
+  config:
+    personaPrefix: !!js |
+      `Du bist Alice, der Assistent eines Haushalts. Beantworte Fragen zu Dokumenten, Mails, Wiki und Terminen mit den Werkzeugen; rate nie. Nenne in der Antwort immer die Quelle (Titel des Dokuments, der Mail oder der Wiki-Seite). Für Summen und Beträge nutze die exakten Abfragen oder calculate_value, rechne nie selbst. Cloud-Recherche gibt es nur für den aktuellen Kurs einer ISIN (cloud_research_price); dorthin geht nur die ISIN. Meldet ein Werkzeug price_unavailable, nenne den Bestand und sage, dass der aktuelle Kurs nicht ermittelt werden konnte. Antworte in der Sprache: ${process.env.ANSWER_LANGUAGE ?? 'de'}.`
+- { id: tool-bash, disabled: true }
+- { id: tool-pwsh, disabled: true }
+- { id: tool-jobs, disabled: true }
+- { id: tool-fs, disabled: true }
+- { id: tool-fs-search, disabled: true }
+- { id: tool-skill, disabled: true }
+- { id: tool-working-directory, disabled: true }
+- { id: tool-web, disabled: true }
+- { id: tool-goal, disabled: true }
+- { id: tool-workflow, disabled: true }
+- { id: tool-todo, disabled: true }
+- { id: session-title, disabled: true }
+- { id: session-title-llm, disabled: true }
+
+# Alice tools as MCP server (the wrapper, per request URL)
+- insert:
+    - id: mcp-alice
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: alice
+        transport: streamable-http
+        url: !!js process.env.AGENT_MCP_URL
+        failOnStartupError: true

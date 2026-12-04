@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "_comment": "Synthetic example questions. The real catalog (~30 questions) lives outside the repo, same format.",
+  "questions": [
+    {"id": "dok-1", "category": "dokument", "question": "Wie hoch war die Stromrechnung 2024?",
+     "core": ["123,45"], "sources": ["Stromrechnung Stadtwerke Musterstadt 2024", "doc000000001"]},
+    {"id": "dok-2", "category": "dokument", "question": "Welche Kuendigungsfrist hat der Mietvertrag Musterweg?",
+     "core": [["3 Monate", "drei Monate"]], "sources": ["Mietvertrag Musterweg 5", "doc000000002"]},
+    {"id": "meh-1", "category": "mehrschrittig", "question": "Wie viel habe ich insgesamt bei der Testbank in Wertpapiere investiert?",
+     "core": ["2.050,00"], "sources": ["Wertpapierabrechnung Testbank Kauf Januar", "doc000000003"]},
+    {"id": "meh-2", "category": "mehrschrittig", "question": "Wie hoch sind Kaltmiete und Stromrechnung zusammen?",
+     "core": ["973,45"], "sources": ["Mietvertrag Musterweg 5", "doc000000002"]},
+    {"id": "mail-1", "category": "mail", "question": "Wann ist mein Inspektionstermin in der Werkstatt?",
+     "core": ["14.03"], "sources": ["Autohaus Beispiel", "mail00000001"]},
+    {"id": "mail-2", "category": "mail", "question": "Auf welchen Tag wurde die Zahnarztkontrolle verschoben?",
+     "core": ["Montag"], "sources": ["Zahnarztpraxis Muster", "mail00000002"]},
+    {"id": "wiki-1", "category": "wiki", "question": "Wer ist die Vermieterin der Wohnung am Musterweg?",
+     "core": ["Beispiel"], "sources": ["Mietwohnung Musterweg", "wiki-mietwohnung"]},
+    {"id": "wiki-2", "category": "wiki", "question": "Wie hoch ist die Mietkaution?",
+     "core": ["2.550,00"], "sources": ["Mietwohnung Musterweg", "wiki-mietwohnung"]}
+  ]
+}
