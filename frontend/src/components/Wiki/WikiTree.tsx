@@ -58,6 +58,7 @@ export function WikiTree({ tree, currentId, onNavigate, onForbidden }: Props) {
   const [searchState, setSearchState] = useState<"idle" | "loading" | "error">("idle");
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const seq = useRef(0);
+  const [partial, setPartial] = useState(false);
 
   // search while typing from 2 characters on (AK-11)
   useEffect(() => {
@@ -65,6 +66,7 @@ export function WikiTree({ tree, currentId, onNavigate, onForbidden }: Props) {
     if (q.length < 2) {
       seq.current++;
       setResults(null);
+      setPartial(false);
       setSearchState("idle");
       return;
     }
@@ -75,6 +77,7 @@ export function WikiTree({ tree, currentId, onNavigate, onForbidden }: Props) {
         const r = await wikiApi.search(q);
         if (mine !== seq.current) return;
         setResults(r.results);
+        setPartial(!!r.partial);
         setSearchState("idle");
       } catch (e) {
         if (mine !== seq.current) return;
@@ -123,6 +126,9 @@ export function WikiTree({ tree, currentId, onNavigate, onForbidden }: Props) {
             {results !== null && results.length === 0 && searchState !== "error" && (
               <p className="px-2 py-1 text-sm text-muted-foreground">{t("wiki.search.none")}</p>
             )}
+            {partial && results !== null && results.length > 0 && (
+              <p className="px-2 py-1 text-sm font-medium" data-testid="wiki-search-partial">{t("wiki.search.partial")}</p>
+            )}
             <ul className="space-y-1">
               {(results ?? []).map((r) => (
                 <li key={r.id}>
@@ -133,6 +139,9 @@ export function WikiTree({ tree, currentId, onNavigate, onForbidden }: Props) {
                       {r.title}
                     </span>
                     <span className="line-clamp-2 text-xs text-muted-foreground"><Highlight s={r.snippet} /></span>
+                    {r.missing && r.missing.length > 0 && (
+                      <span className="text-xs text-amber-600">{t("wiki.search.missing", { words: r.missing.join(", ") })}</span>
+                    )}
                   </Row>
                 </li>
               ))}

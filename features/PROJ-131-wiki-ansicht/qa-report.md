@@ -34,3 +34,14 @@ Getestet mit Pytest gegen die Schnittstelle (`alice-wiki-view/tests`, 18 Tests; 
 - Gelöschte Quelle: der Such-Dienst liefert keinen Inhalt, das Panel zeigt nur Kopf und Hinweis.
 - Das Datum der letzten Änderung einer Seite entfällt (nicht einfach ermittelbar).
 - Nicht live geprüft: echtes Wiki, echtes Register/NAS, echte Vorschaubilder (Attrappen).
+
+## Nachtest: Mehrwort-Suche mit Teiltreffern (Issue #53)
+
+| AK | Ergebnis | Nachweis |
+|----|----------|----------|
+| AK-47 | ✅ | `test_multiword_any_order_and_partial_word` |
+| AK-48 | ✅ | `test_multiword_ranking` |
+| AK-49 | ✅ | `test_partial_hits`, `test_partial_only_without_full_hit` |
+| AK-50 | ✅ | `test_iban_with_spaces_not_split` |
+
+Service-Tests `alice-wiki-view` (54) und `alice-chat-stream` grün, `tsc --noEmit` grün. Bestehende AKs unverändert grün. Keine kritischen oder hohen Fehler.

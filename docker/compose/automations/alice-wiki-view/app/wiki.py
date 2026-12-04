@@ -352,17 +352,27 @@ class Snapshot:
         return out
 
     # ---- search
-    def ranked(self, query: str, page_type: str | None = None) -> list[tuple[Entry, str]]:
-        """All hits in display order (title, identifier, alias, full text; then title, id) as (entry, where).
-        Shared by the view (PROJ-131) and the agent tool wiki_search (PROJ-132): one implementation."""
+    def ranked(self, query: str, page_type: str | None = None) -> tuple[list[tuple[Entry, str, list[str]]], bool]:
+        """All hits in display order as ([(entry, where, missing words)], partial).
+        Shared by the view (PROJ-131) and the agent tool wiki_search (PROJ-132): one implementation.
+
+        Several words: a page hits when every word occurs (any order, spread over title, alias, identifier and full
+        text). Order: exact phrase in title/identifier/alias, all words in title/alias/identifier, full text.
+        Only if no page has all words, partial hits (at least half of the words) follow, most words first
+        (partial=True, `missing` lists the absent words). An identifier typed with spaces (IBAN) is never split."""
         q = norm(query)
         if len(q) < 2:
-            return []
+            return [], False
         cands = ident_candidates(query)
+        entries = [e for e in self.entries.values() if e.type != "index" and not (page_type and e.type != page_type)]
+        words = list(dict.fromkeys(q.split(" ")))
+        if len(words) > 1 and cands and any(cands & e.nidents for e in entries):
+            words = [q]
+        multi = len(words) > 1
+        word_cands = {w: ident_candidates(w) for w in words} if multi else {}
         hits: list[tuple[tuple, Entry, str]] = []
-        for e in self.entries.values():
-            if e.type == "index" or (page_type and e.type != page_type):
-                continue
+        partial: list[tuple[int, str, str, Entry, list[str]]] = []
+        for e in entries:
             rank = None
             where = "text"
             if e.ntitle == q:
@@ -373,19 +383,47 @@ class Snapshot:
                 rank, where = (1, 0), "ident"
             elif any(q in a for a in e.naliases):
                 rank, where = (2, 0 if q in e.naliases else 1), "alias"
-            else:
-                pos = e.nplain.find(q)
-                if pos >= 0:
+            if rank is None and multi:
+                in_head, in_any = [], []
+                for w in words:
+                    head = (w in e.ntitle or any(w in a for a in e.naliases) or word_cands[w] & e.nidents
+                            or (len(w) >= 4 and any(w in i for i in e.plain_idents)))
+                    if head:
+                        in_head.append(w)
+                    if head or w in e.nplain:
+                        in_any.append(w)
+                if len(in_any) == len(words):
+                    rank, where = ((2, 2), "title") if len(in_head) == len(words) else ((3, 0 if q in e.nplain else 1), "text")
+                elif 2 * len(in_any) >= len(words) and in_any:
+                    partial.append((-len(in_any), e.ntitle, e.id, e, [w for w in words if w not in in_any]))
+            elif rank is None:
+                if q in e.nplain:
                     rank, where = (3, 0), "text"
             if rank is not None:
                 hits.append(((rank, e.ntitle, e.id), e, where))
-        hits.sort(key=lambda h: h[0])
-        return [(e, where) for _, e, where in hits]
+        if hits:
+            hits.sort(key=lambda h: h[0])
+            return [(e, where, []) for _, e, where in hits], False
+        partial.sort(key=lambda p: p[:3])
+        return [(e, "partial", missing) for _, _, _, e, missing in partial], bool(partial)
 
-    def search(self, query: str, limit: int) -> list[dict]:
+    def search(self, query: str, limit: int) -> dict:
         q = norm(query)
-        return [{"id": e.id, "type": e.type, "title": e.title, "match": where, "broken": bool(e.broken),
-                 "snippet": snippet(e.plain, q)} for e, where in self.ranked(query)[:limit]]
+        found, partial = self.ranked(query)
+        return {"partial": partial,
+                "results": [{"id": e.id, "type": e.type, "title": e.title, "match": where, "broken": bool(e.broken),
+                             "missing": missing, "snippet": snippet(e.plain, hit_term(e, q, missing))}
+                            for e, where, missing in found[:limit]]}
+
+
+def hit_term(e: Entry, q: str, missing: list[str]) -> str:
+    """The text to highlight: the whole query if it occurs in the text, else its first word that does."""
+    if q in e.nplain:
+        return q
+    for w in q.split(" "):
+        if w not in missing and w in e.nplain:
+            return w
+    return q
 
 
 def snippet(plain: str, q: str, width: int = 70) -> dict:

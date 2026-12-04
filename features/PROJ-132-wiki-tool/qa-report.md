@@ -14,3 +14,14 @@
 
 ## Hinweise
 - Gelieferte Seiten-IDs liegen in `sessionStorage`: auf einem anderen Gerät erscheinen ältere Wiki-Links im Verlauf als Klartext.
+
+## Nachtest: Mehrwort-Suche, Teiltreffer, Suchregeln (Issue #53)
+
+| AK | Ergebnis | Nachweis |
+|----|----------|----------|
+| AK-41 | ✅ | `test_multiword_any_order_and_partial_word` (alice-wiki-view) |
+| AK-42 | ✅ | `test_partial_hits` inkl. Vergleich mit der Ansicht (AK-9) |
+| AK-43 | ✅ | `test_wiki_search_description_rules` (alice-chat-stream) |
+| AK-44 | offen | Live-Test nach Deploy (Mensch) |
+
+Bestehende AKs unverändert grün.

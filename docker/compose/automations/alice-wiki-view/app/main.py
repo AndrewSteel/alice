@@ -198,7 +198,7 @@ async def lint(request: Request, _user: dict = Depends(reader)):
 async def search(request: Request, q: str = Query("", max_length=200), _user: dict = Depends(reader)):
     svc = _svc(request)
     snap = await svc.cache.get()
-    return {"query": q, "results": snap.search(q, svc.s.search_limit)}
+    return {"query": q, **snap.search(q, svc.s.search_limit)}
 
 
 @app.get("/wiki/sources/{source_id}")
