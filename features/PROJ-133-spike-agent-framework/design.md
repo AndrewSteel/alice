@@ -193,6 +193,7 @@ Regeln aus der Spec: **Go** für einen Kandidaten, wenn beide Szenarien live fun
 - **`.env` je Prototyp:** lokal im Repo angelegt (gitignoriert) und mit `sync-compose` auf den Server gebracht — nicht auf dem Server, weil `sync-compose` (`rsync --delete`) serverseitige `.env`-Dateien löscht. Abweichung von Abschnitt 6, Schritt 2.
 - **Sync:** `./scripts/sync-compose.sh` (Probelauf ohne Löschungen); bringt auch `alice-agent-eval` auf den Server.
 - **Images gebaut** mit `docker compose --profile agent-spike build` (kein `make rebuild`: ohne Profil startet `up` die Prototypen nicht). Beide Container mit Profil gestartet: `healthy`, keine veröffentlichten Ports, `claude` 2.1.336 im Image vorhanden.
+- **Korrekturen an den `.env.example` beim Deploy:** Die Vorlagen der Factory hatten vier falsche Werte, im Deploy gefunden und korrigiert: `LLM_BASE_URL` Port 8011 statt 8000 (Gateway), `LLM_MODEL=qwen3.8-27b` (Name ohne Doppelpunkt, wie im Chat), `CALENDAR_URL` Port 8009 statt 8010, `WIKI_TOOLS_URL` Port 8025 statt 8024. Danach liefern beide Prototypen Antworten mit Dokument-, Wiki- und Kalender-Tool.
 - **Claude-Login** (`/srv/warm/alice/claude`) für das Hybrid-Szenario: noch offen, Anmeldung im Container nach dem Build (siehe unten). Ohne Login läuft der Katalog, nur AK-18 (Depotwert) nicht.
 - **Offen:** AK-16 bis AK-19 (Messläufe, Szenarien, Go/No-Go) durch den Menschen; Ergebnisse in Abschnitt 6 eintragen. Prototyp-Container laufen bis zu den Messläufen.
 
