@@ -1,0 +1,40 @@
+# ---------------------------------------------------------------------------
+# alice-agent-pai — spike prototype of the agent framework Pydantic AI (PROJ-133).
+#
+# Runs ONLY for measurement runs: `docker compose --profile agent-spike up -d --build`.
+# Without the profile nothing starts. No nginx route, no WebApp access, internal
+# endpoint POST /ask in the Docker network only. PROJ-134 removes the prototype.
+# ---------------------------------------------------------------------------
+services:
+  alice-agent-pai:
+    profiles: ["agent-spike"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: alice-agent-pai
+    labels:
+      - "com.centurylinklabs.watchtower.enable=false"
+    env_file:
+      - .env
+    volumes:
+      # Claude Code login of the admin for the cloud sub-agent (`claude -p`), optional
+      - /srv/warm/alice/claude:/root/.claude
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          'python -c "import urllib.request; urllib.request.urlopen(''http://localhost:8071/health'', timeout=4)" || exit 1',
+        ]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    restart: "no"
+    networks:
+      backend:
+        aliases: [alice-agent-pai]
+
+networks:
+  backend:
+    external: true
+    name: backend

@@ -1,0 +1,29 @@
+{
+  "_comment": "Synthetic example corpus (PROJ-133). All names, numbers and ISINs are invented. Used by the tests as the content of the tool mocks.",
+  "documents": [
+    {"source_id": "doc000000001", "title": "Stromrechnung Stadtwerke Musterstadt 2024", "doc_type": "Invoice",
+     "text": "Stadtwerke Musterstadt, Stromrechnung 2024, Kundennummer 4711. Rechnungsbetrag 123,45 EUR, faellig am 15.03.2024."},
+    {"source_id": "doc000000002", "title": "Mietvertrag Musterweg 5", "doc_type": "Contract",
+     "text": "Mietvertrag Musterweg 5. Kaltmiete 850,00 EUR monatlich. Kuendigungsfrist 3 Monate zum Monatsende."},
+    {"source_id": "doc000000003", "title": "Wertpapierabrechnung Testbank Kauf Januar", "doc_type": "SecuritySettlement",
+     "isin": "DE000TEST001", "quantity": 10, "amount": 1250.00, "security_name": "Beispiel Industrie AG",
+     "text": "Testbank, Wertpapierabrechnung Kauf. Beispiel Industrie AG, ISIN DE000TEST001, 10 Stueck, Betrag 1.250,00 EUR."},
+    {"source_id": "doc000000004", "title": "Wertpapierabrechnung Testbank Kauf Maerz", "doc_type": "SecuritySettlement",
+     "isin": "DE000TEST002", "quantity": 5, "amount": 800.00, "security_name": "Muster Energie SE",
+     "text": "Testbank, Wertpapierabrechnung Kauf. Muster Energie SE, ISIN DE000TEST002, 5 Stueck, Betrag 800,00 EUR."}
+  ],
+  "emails": [
+    {"source_id": "mail00000001", "title": "Autohaus Beispiel: Inspektionstermin",
+     "text": "Ihr Inspektionstermin ist am 14.03. um 9 Uhr in der Werkstatt Beispiel."},
+    {"source_id": "mail00000002", "title": "Zahnarztpraxis Muster: Kontrolle verschoben",
+     "text": "Die Kontrolle wurde auf Montag verschoben, Beginn 16 Uhr."}
+  ],
+  "wiki": [
+    {"id": "wiki-mietwohnung", "title": "Mietwohnung Musterweg", "type": "contract",
+     "text": "Vermieter der Wohnung am Musterweg 5 ist Frau Beispiel. Die Kaution betraegt 2.550,00 EUR."}
+  ],
+  "calendar": [
+    {"title": "Elternabend", "start": "2024-03-12T19:00:00+01:00"}
+  ],
+  "fake_prices": {"DE000TEST001": 150.0, "DE000TEST002": 200.0}
+}

@@ -1,0 +1,16 @@
+{
+  "name": "alice-agent-dsh",
+  "version": "0.1.0",
+  "private": true,
+  "description": "PROJ-133 spike prototype: DeepSeek Harness (dsh) as agent core, Alice tools via MCP",
+  "type": "module",
+  "engines": { "node": ">=22.18" },
+  "scripts": {
+    "start": "node src/server.ts",
+    "test": "node --test --test-timeout=120000 tests/*.test.ts"
+  },
+  "dependencies": {
+    "@deepseek-ai/dsh": "0.2.2-rc.5",
+    "@modelcontextprotocol/sdk": "^1.12.0"
+  }
+}
