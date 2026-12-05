@@ -184,3 +184,20 @@ Regeln aus der Spec: **Go** für einen Kandidaten, wenn beide Szenarien live fun
 - Der DeepSeek Harness ist **kein Framework im Sinn einer Bibliothek**, sondern ein Produkt mit Plugin-System. Einbettung heißt: Prozess je Anfrage plus MCP. Für PROJ-134 (SSE, Sessions, Gedächtnis im bestehenden Python-Dienst) wäre das ein Architekturbruch (zweite Laufzeit, Prozess-Management, eigener Sitzungsspeicher). Das gehört in die Abwägung, auch wenn die Quote gut ist.
 - Die Papier-Wertung für Reife und Stack-Passung ist bei beiden Prototypen durch die Messläufe **nicht** überprüfbar; sie bleibt eine Einschätzung der Factory.
 - Offene Punkte für die Messläufe: Der JWT für `alice-calendar` (`CALENDAR_TOKEN`) läuft ab; für lange Läufe ein ausreichend langes Token verwenden. Die Tool-Schemas der Prototypen sind gekürzte Kopien; weichen sie später von `alice-chat-stream` ab, ist der Vergleich nicht mehr fair.
+
+## 8. Deployment
+
+**Deployed am 2026-12-05** (von `dev`, nach Merge von PR #56). Keine Datenbank-Migration, kein Frontend, keine nginx-Änderung, keine n8n-Workflows.
+
+- **Gateway-Clients:** `agent-pai` und `agent-dsh` (beide `interactive`) in der Clients-Datei von `alice-llm-gateway` eingetragen; Gateway neu gestartet, beide Namen stehen in der Zeile „gateway ready“.
+- **`.env` je Prototyp:** lokal im Repo angelegt (gitignoriert) und mit `sync-compose` auf den Server gebracht — nicht auf dem Server, weil `sync-compose` (`rsync --delete`) serverseitige `.env`-Dateien löscht. Abweichung von Abschnitt 6, Schritt 2.
+- **Sync:** `./scripts/sync-compose.sh` (Probelauf ohne Löschungen); bringt auch `alice-agent-eval` auf den Server.
+- **Images gebaut** mit `docker compose --profile agent-spike build` (kein `make rebuild`: ohne Profil startet `up` die Prototypen nicht). Beide Container mit Profil gestartet: `healthy`, keine veröffentlichten Ports, `claude` 2.1.336 im Image vorhanden.
+- **Claude-Login** (`/srv/warm/alice/claude`) für das Hybrid-Szenario: noch offen, Anmeldung im Container nach dem Build (siehe unten). Ohne Login läuft der Katalog, nur AK-18 (Depotwert) nicht.
+- **Offen:** AK-16 bis AK-19 (Messläufe, Szenarien, Go/No-Go) durch den Menschen; Ergebnisse in Abschnitt 6 eintragen. Prototyp-Container laufen bis zu den Messläufen.
+
+**Claude-Login im Container:**
+```bash
+ssh -t ki.lan 'docker run --rm -it --entrypoint claude -v /srv/warm/alice/claude:/root/.claude alice-agent-pai-alice-agent-pai'
+```
+`/login` eingeben, im Browser bestätigen, mit `/exit` beenden.
