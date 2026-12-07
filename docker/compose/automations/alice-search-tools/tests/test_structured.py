@@ -122,15 +122,22 @@ async def test_contract_monthly_costs_of_running_contracts(app, data, user):
 
 async def test_securities(app, data, user):
     """AK-39"""
-    await data.security("sec000000001", date(2024, 1, 5), "Welt ETF", "IE00B4L5Y983", "Kauf", 10, Decimal("80.10"), Decimal("801.00"))
-    await data.security("sec000000002", date(2024, 3, 5), "Welt ETF", "IE00B4L5Y983", "Verkauf", 5, Decimal("90"), Decimal("450"))
-    await data.security("sec000000003", date(2024, 3, 6), "Andere AG", "DE0001", "Kauf", 1, Decimal("5"), Decimal("5"))
+    await data.security("sec000000001", date(2024, 1, 5), "Welt ETF", "IE00B4L5Y983", "buy", 10, Decimal("80.10"), Decimal("801.00"))
+    await data.security("sec000000002", date(2024, 3, 5), "Welt ETF", "IE00B4L5Y983", "sell", 5, Decimal("90"), Decimal("450"))
+    await data.security("sec000000003", date(2024, 3, 6), "Andere AG", "DE0001", "buy", 1, Decimal("5"), Decimal("5"))
+    await data.security("sec000000004", date(2023, 5, 2), "Andere AG", "DE0001", "dividend", 1, Decimal("1"), Decimal("1"))
+    await data.security("sec000000005", date(2023, 6, 2), "Andere AG", "DE0001", "distribution", 1, Decimal("2"), Decimal("2"))
     r = await app.call("query_securities", user, {"security": "ie00b4l5y983", "transaction_type": "Kauf",
                                                   "date_from": "2024-01-01", "date_to": "2024-12-31"})
     assert [(s["source_id"], s["quantity"], s["price"], s["settlement_amount"]) for s in r["results"]] == \
         [("sec000000001", "10", "80.10", "801.00")]
     r = await app.call("query_securities", user, {"mode": "summary", "group_by": "security", "transaction_type": "kauf"})
     assert {g["group"]: g["sum"] for g in r["groups"]} == {"IE00B4L5Y983": "801.00", "DE0001": "5"}
+    # stored values are the English ones of the classification; German and English wording must both hit them
+    for wording, expected in (("buy", 2), ("Kauf", 2), ("purchase", 2), ("sell", 1), ("Verkauf", 1), ("sale", 1),
+                              ("Dividende", 1), ("Ausschüttung", 1)):
+        r = await app.call("query_securities", user, {"transaction_type": wording})
+        assert r["count"] == expected, wording
 
 
 async def test_document_counts(app, data, user):

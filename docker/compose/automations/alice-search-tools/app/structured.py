@@ -13,7 +13,8 @@ from .errors import InvalidParameter
 from .search import backlog_note, _esc
 
 MODES = ("list", "summary")
-TYPE_ALIASES = {"buy": "Kauf", "purchase": "Kauf", "sell": "Verkauf", "sale": "Verkauf"}
+TYPE_ALIASES = {"kauf": "buy", "purchase": "buy", "verkauf": "sell", "sale": "sell",
+                "dividende": "dividend", "ausschüttung": "distribution"}
 DIRECTIONS = {"credit": "credit", "eingang": "credit", "gutschrift": "credit", "in": "credit",
               "debit": "debit", "ausgang": "debit", "lastschrift": "debit", "out": "debit"}
 
