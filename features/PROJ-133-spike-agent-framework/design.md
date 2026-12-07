@@ -234,7 +234,14 @@ Befund 1 ist behoben (`fix(PROJ-128)`, 2026-12-07, deployt). Die Messläufe wurd
 
 **Stand 2026-12-07:** (1), (2) und (3) erfüllt (Depot-Szenario nach dem Fix, siehe Abschnitt 8). **Hürde genommen**, der Mensch wählt Weg A oder B.
 
-**Entscheidung:** _offen._ Danach `/refine PROJ-134`.
+**Entscheidung (2026-12-07, Mensch): Weg A — der bestehende Chat (`alice-chat-stream`) wird ausgebaut, kein Umzug auf Pydantic AI.**
+
+Begründung:
+- Pydantic AI antwortet nicht richtiger (Inhaltsquote 92,2 % gegen 93,3 %).
+- Weg A ist der kleinere Eingriff (ca. 1.400 gegen 2.300 Zeilen, Abschnitt 4) mit deutlich geringerem Risiko für Voice, Kalender, Listen und Timer.
+- Für Weg B sprachen die Quellenquote (57,8 % gegen 32,2 %) und die Antwortzeit (Median 11,5 s gegen 14,4 s). Das wiegt den Umzug nicht auf; die Quellenangabe ist vermutlich eine Frage der Prompts und Tool-Ergebnisse (nicht geprüft).
+
+Mitzunehmen nach PROJ-134: verlässliche Quellenangabe als Kriterium; keine Antworten mit Fakten ohne Tool-Aufruf (Befund 2 in Abschnitt 8); die Lücken von Weg A aus Abschnitt 4. Der Prototyp ist gestoppt, sein Code wird mit PROJ-134 entfernt. Danach `/refine PROJ-134`.
 
 ### Deployment der zweiten Runde (2026-12-07)
 

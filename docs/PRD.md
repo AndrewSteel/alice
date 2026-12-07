@@ -50,7 +50,7 @@ Ein vollständiger Neuaufbau aller Daten aus den Originalen ist ausdrücklich ak
 | P1 | Wiki-Lint nächtlich (PROJ-130) | 4.3 | Deployed |
 | P1 | Wiki-Ansicht in der WebApp (PROJ-131) | 4.3 | Deployed |
 | P1 | Wiki-Tool für den Agenten (PROJ-132) | 4.3 | Deployed |
-| P1 | Spike Agent-Framework — Pydantic AI gegen die Chat-Version, Aufwand beider Wege, DMS-Testkatalog (PROJ-133) | 4.4 | Planned |
+| P1 | Spike Agent-Framework — Pydantic AI gegen die Chat-Version, Aufwand beider Wege, DMS-Testkatalog (PROJ-133) | 4.4 | Deployed |
 | P1 | Agent-Kern auf neuem Framework — ersetzt die Tool-Schleife in `alice-chat-stream` (PROJ-134) | 4.4 | Roadmap |
 | P1 | Agent-Schritte im Chat sichtbar (PROJ-135) | 4.4 | Roadmap |
 | P1 | Cloud-Recherche — Recherche-Sub-Agent, austauschbarer Provider, Start mit `claude -p` (PROJ-136) | 4.4 | Roadmap |
@@ -72,7 +72,7 @@ Unterphasen: **4.1** ETL-Kern · **4.2** Mail und Bilder · **4.3** RAG und Wiki
 - **Mails:** gespeichert als `*.eml` ohne Anhänge, stattdessen mit Links auf die separat gespeicherten Anhangsdateien; Mailtext als Markdown; Anhänge sind eigene Quelldokumente mit Verweis auf die Mail.
 - **Bilder:** Bild-Markdown mit Beschreibung, EXIF, Ort und Link aufs Original. Alle Bilder (auch der Bestand) werden mit dem aktuellen Vision-Modell neu beschrieben, das Modell steht im Frontmatter; aus dem Altbestand wird nur der Ort übernommen (PROJ-125, ersetzt PROJ-114; Entscheidung 2026-11-26).
 - **LLM-Wiki:** Seitentypen Personen, Organisationen, Verträge, Konten/Depots, Orte, Themen plus Index-Seiten. Jede neue Quell-Markdown löst einen Ingest im Hintergrund aus; ein nächtlicher Lint prüft Widersprüche, verwaiste Seiten und Links. Jede Aussage verlinkt auf ihre Quelle. Das Wiki ist reines LLM-Erzeugnis, in der WebApp nur lesbar; ein gemeinsames Wiki ohne gefilterte Sichten (Rollenmodell).
-- **Agent-Framework:** Entscheidung per Spike (PROJ-133): bestehende Chat-Version ausbauen oder auf Pydantic AI umziehen, anhand von Messung und Aufwandsschätzung. DeepSeek Harness ist ausgeschieden (2026-12-07). Ausgeschlossen: Lösungen auf Basis von n8n. Kriterien: mehrschrittige Planung, Sub-Agents, Tools über MCP oder Python, SSE-Streaming zur WebApp, Sessions/Gedächtnis, Modellwahl je Aufgabe, lokaler llama.cpp über OpenAI-kompatible API hinter `alice-llm-gateway`, i18n der Ausgaben.
+- **Agent-Framework:** Die bestehende Chat-Version (`alice-chat-stream`) wird ausgebaut, kein neues Framework (Entscheidung aus dem Spike PROJ-133, 2026-12-07). DeepSeek Harness ist ausgeschieden. Ausgeschlossen: Lösungen auf Basis von n8n. Kriterien: mehrschrittige Planung, Sub-Agents, Tools über MCP oder Python, SSE-Streaming zur WebApp, Sessions/Gedächtnis, Modellwahl je Aufgabe, lokaler llama.cpp über OpenAI-kompatible API hinter `alice-llm-gateway`, i18n der Ausgaben.
 - **Multi-Model:** lokales LLM für alle ETL-Schritte und DMS-Analysen; Cloud-Modell nur für tiefergehende, internetgestützte Recherche. Cloud-Zugang austauschbar: Start mit dem unveränderten Claude Code CLI (`claude -p`) und dem Abo des Admins — nur für Anfragen des Admins; für weitere Haushaltsnutzer oder bei erreichten Limits per API mit Budget-Stopp (PROJ-137).
 - **Sprache (Voice):** unverändert; lange Recherchen liefern per Sprache eine Kurzantwort mit Hinweis auf die WebApp.
 - **WebApp:** neue bzw. geänderte Oberflächen — Wiki-Ansicht, ETL-Status (Admin), Agent-Schritte im Chat. Regeln: `docs/planning/frontend-design.md`, Abschnitt 9.
