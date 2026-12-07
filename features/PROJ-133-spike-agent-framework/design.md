@@ -217,7 +217,7 @@ Gemessen am 2026-12-07. Eingestellter Thinking-Modus beider Ziele: **aus**. LLM-
 | Szenario | Ergebnis |
 | -------- | -------- |
 | Kalender: morgen / übermorgen / nächste Woche | Bestanden (16–20 s, jeweils gültiger Zeitraum-Wert). Schönheitsfehler: bei „nächste Woche“ falscher Wochentag in der Überschrift |
-| Depotwert (Mechanismus, ≤ 5 Minuten) | **Nicht bestanden** (138 s): kein Kurs abgefragt, Antwort „unvollständig“ ohne Werte |
+| Depotwert (Mechanismus, ≤ 5 Minuten) | Erster Lauf nicht bestanden (138 s, Befund 1). Nach dem Fix **bestanden** (145 s): je Wertpapier Stückzahl, Kurs, Wert und Summe; Wertpapiere ohne EUR-Kurs ohne Wert genannt; Hinweis auf den berechneten Bestand; je Cloud-Aufruf nur eine ISIN |
 
 ### Befunde der zweiten Runde
 
@@ -226,11 +226,13 @@ Gemessen am 2026-12-07. Eingestellter Thinking-Modus beider Ziele: **aus**. LLM-
 3. **Gekürzte Tool-Ergebnisse:** beim Prototyp in 12 von 90 Antworten ausgewiesen (eine davon zusätzlich am Limit), beim Chat in keiner.
 4. Keine Fehler oder Abbrüche in den 180 Messanfragen.
 
+Befund 1 ist behoben (`fix(PROJ-128)`, 2026-12-07, deployt). Die Messläufe wurden nicht wiederholt; sie liefen vor dem Fix mit demselben Fehler für beide Ziele.
+
 ## 9. Entscheidung (AK-19, vom Menschen)
 
 **Hürde** (Spec): Pydantic AI nimmt sie, wenn (1) die Inhaltsquote im Mittel ≥ 80 % ist, (2) sie höchstens 5 Prozentpunkte unter der des Chats liegt und (3) beide Szenarien bestanden sind. Genommen: der Mensch wählt Weg A oder B anhand von Abschnitt 4 (Quellenquote und Antwortzeit ohne feste Schwelle). Nicht genommen: Weg A. Beide Ziele unter 80 %: Weg A; der Bericht nennt die Fragen, an denen beide scheitern (EC-3).
 
-**Stand 2026-12-07:** (1) und (2) erfüllt, (3) nicht erfüllt (Depot-Szenario, siehe Befund 1 in Abschnitt 8).
+**Stand 2026-12-07:** (1), (2) und (3) erfüllt (Depot-Szenario nach dem Fix, siehe Abschnitt 8). **Hürde genommen**, der Mensch wählt Weg A oder B.
 
 **Entscheidung:** _offen._ Danach `/refine PROJ-134`.
 
