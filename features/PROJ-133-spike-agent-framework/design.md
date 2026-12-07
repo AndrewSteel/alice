@@ -207,23 +207,36 @@ Prüfpunkte Depot: je Wertpapier mit Kurs Stückzahl, Kurs, Wert, dazu die Summe
 
 ## 8. Ergebnisse der zweiten Runde (vom Menschen auszufüllen — AK-16, AK-17, AK-18)
 
-Eingestellter Thinking-Modus beider Ziele: _offen_
+Gemessen am 2026-12-07. Eingestellter Thinking-Modus beider Ziele: **aus**. LLM-Hintergrunddienste waren während der Läufe angehalten.
 
 | Ziel | Lauf | Inhaltsquote | Quellenquote | dokument (Inhalt/Quelle) | mehrschrittig | mail | wiki | Antwortzeit Median / Max |
 | ---- | ---- | ------------ | ------------ | ------------------------ | ------------- | ---- | ---- | ------------------------ |
-| `alice-chat-stream` | 1–3, Mittel | | | | | | | |
-| Pydantic-AI-Prototyp | 1–3, Mittel | | | | | | | |
+| `alice-chat-stream` | 1–3, Mittel | 93,3 % (96,7 / 86,7 / 96,7) | 32,2 % | 100 / 41,7 % | 93,3 / 0 % | 83,3 / 50,0 % | 94,4 / 55,6 % | 14,4 s / 41,4 s |
+| Pydantic-AI-Prototyp | 1–3, Mittel | 92,2 % (90,0 / 93,3 / 93,3) | 57,8 % | 100 / 95,8 % | 90,0 / 13,3 % | 83,3 / 77,8 % | 94,4 / 61,1 % | 11,5 s / 34,9 s |
 
 | Szenario | Ergebnis |
 | -------- | -------- |
-| Kalender: morgen / übermorgen / nächste Woche | |
-| Depotwert (Mechanismus, ≤ 5 Minuten) | |
+| Kalender: morgen / übermorgen / nächste Woche | Bestanden (16–20 s, jeweils gültiger Zeitraum-Wert). Schönheitsfehler: bei „nächste Woche“ falscher Wochentag in der Überschrift |
+| Depotwert (Mechanismus, ≤ 5 Minuten) | **Nicht bestanden** (138 s): kein Kurs abgefragt, Antwort „unvollständig“ ohne Werte |
+
+### Befunde der zweiten Runde
+
+1. **Fehler in `alice-search-tools` (betrifft auch den produktiven Chat):** Der Filter `transaction_type` von `query_securities` liefert nie Treffer. Die Alias-Tabelle übersetzt `buy`/`sell` nach `Kauf`/`Verkauf`, in der Datenbank stehen aber `buy`/`sell`. Das Depot-Szenario scheitert daran: Der Bestand lässt sich ohne Kauf/Verkauf-Filter nicht bilden, die ungefilterten Listen sind zu groß und werden gekürzt.
+2. **Erfundene Antworten ohne Tool-Aufruf:** je 2 von 90 bei beiden Zielen, mit konkreten Beträgen oder Daten. Kriterium für PROJ-134.
+3. **Gekürzte Tool-Ergebnisse:** beim Prototyp in 12 von 90 Antworten ausgewiesen (eine davon zusätzlich am Limit), beim Chat in keiner.
+4. Keine Fehler oder Abbrüche in den 180 Messanfragen.
 
 ## 9. Entscheidung (AK-19, vom Menschen)
 
 **Hürde** (Spec): Pydantic AI nimmt sie, wenn (1) die Inhaltsquote im Mittel ≥ 80 % ist, (2) sie höchstens 5 Prozentpunkte unter der des Chats liegt und (3) beide Szenarien bestanden sind. Genommen: der Mensch wählt Weg A oder B anhand von Abschnitt 4 (Quellenquote und Antwortzeit ohne feste Schwelle). Nicht genommen: Weg A. Beide Ziele unter 80 %: Weg A; der Bericht nennt die Fragen, an denen beide scheitern (EC-3).
 
+**Stand 2026-12-07:** (1) und (2) erfüllt, (3) nicht erfüllt (Depot-Szenario, siehe Befund 1 in Abschnitt 8).
+
 **Entscheidung:** _offen._ Danach `/refine PROJ-134`.
+
+### Deployment der zweiten Runde (2026-12-07)
+
+PR #58 deployt: `sync-compose`, Prototyp mit Profil `agent-spike` neu gebaut, Smoke-Test über Kalender, Wiki und Rechnungssuche ohne Fehler. Container, Image und Verzeichnis von DeepSeek Harness auf dem Server entfernt. Abweichung von Abschnitt 7: Die Ergebnisse liegen außerhalb von `/srv/compose` (`~/alice-agent-results`), weil `sync-compose` sie sonst löscht.
 
 ## 10. Deploy-Schritte (Mensch, nach dem Merge)
 
