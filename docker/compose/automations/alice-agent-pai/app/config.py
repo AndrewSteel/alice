@@ -24,6 +24,9 @@ class Settings:
     max_steps: int
     tool_timeout: float
     language: str
+    timezone: str = "Europe/Berlin"
+    tool_result_max_chars: int = 12000   # larger tool results are cut before they reach the LLM (AK-26)
+    request_timeout: float = 600.0       # time limit of one whole request (EC-8)
 
     @staticmethod
     def from_env() -> "Settings":
@@ -35,5 +38,7 @@ class Settings:
             llm_timeout=float(e.get("LLM_TIMEOUT_SECONDS", "120")), services=services,
             tool_user_id=e.get("TOOL_USER_ID", ""), calendar_token=e.get("CALENDAR_TOKEN", ""),
             claude_bin=e.get("CLAUDE_BIN", "claude"), cloud_timeout=float(e.get("CLOUD_TIMEOUT_SECONDS", "90")),
-            max_steps=int(e.get("MAX_AGENT_STEPS", "8")), tool_timeout=float(e.get("TOOL_TIMEOUT_SECONDS", "30")),
-            language=e.get("ANSWER_LANGUAGE", "de"))
+            max_steps=int(e.get("MAX_AGENT_STEPS", "24")), tool_timeout=float(e.get("TOOL_TIMEOUT_SECONDS", "30")),
+            language=e.get("ANSWER_LANGUAGE", "de"), timezone=e.get("TIMEZONE", "Europe/Berlin"),
+            tool_result_max_chars=int(e.get("TOOL_RESULT_MAX_CHARS", "12000")),
+            request_timeout=float(e.get("REQUEST_TIMEOUT_SECONDS", "600")))

@@ -1,171 +1,257 @@
-# PROJ-133: Spike Agent-Framework — Design und Bericht
+# PROJ-133: Spike Agent-Framework — Design und Bericht (zweite Runde)
 
-**Spec:** [spec.md](spec.md) · **Stand:** 2026-12-04 · **Status der Entscheidung:** offen — Go/No-Go (AK-16 bis AK-19) trifft der Mensch nach den Messläufen
+**Spec:** [spec.md](spec.md) · **Stand:** 2026-12-07 (zweite Runde) · **Status der Entscheidung:** offen — Hürde, Szenarien und Wahl Weg A / Weg B (AK-16 bis AK-19) trifft der Mensch nach den Messläufen
 
-> Dieser Bericht ist die Entscheidungsgrundlage der Factory: Papier-Bewertung, Prototyp-Auswahl, Prototyp-Doku, Mock-Testergebnisse und eine Anleitung für die Messläufe. Die Messwerte gegen das produktive LLM, `alice-chat-stream` und die echten Tools liefert der Mensch (Abschnitt 6, „Ergebnisse“ ist bewusst leer).
+> Dieser Bericht ist die Entscheidungsgrundlage der Factory: Bewertungsmatrix mit der Spalte `alice-chat-stream` (Ist), Aufwandsschätzung beider Wege mit Gegenüberstellung und Empfehlung, Prototyp-Doku, Mock-Testergebnisse und eine Anleitung für die Messläufe. Die Messwerte gegen das produktive LLM, `alice-chat-stream` und die echten Tools liefert der Mensch (Abschnitt 8, Tabelle der zweiten Runde ist bewusst leer). **Die Ergebnisse der ersten Runde bleiben in Abschnitt 9 erhalten, sind aber nicht verwertbar** (andere Tools, ungleiche Quellenbewertung).
 
-## 1. Was gebaut wurde
+## 1. Was die zweite Runde geändert hat (Unterschied zu PR #56)
 
-| Baustein                                    | Ort                                                                        | Zweck                                                                          |
-| ------------------------------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| Mess-Skript, Katalogformat, Beispiel-Korpus | `docker/compose/automations/alice-agent-eval/`                             | misst jedes Ziel (Prototyp oder `alice-chat-stream`) gegen einen Fragenkatalog |
-| Prototyp 1: DeepSeek Harness                | `docker/compose/automations/alice-agent-dsh/` (Node/TypeScript, Port 8072) | Agent-Kern = `dsh --profile headless`, Alice-Tools per MCP                     |
-| Prototyp 2: Pydantic AI                     | `docker/compose/automations/alice-agent-pai/` (Python/FastAPI, Port 8071)  | Agent-Kern = Pydantic-AI-`Agent`, Alice-Tools als Funktions-Tools              |
+| Bereich | Änderung | Ort |
+| --- | --- | --- |
+| DeepSeek Harness | **entfernt**: Container-Verzeichnis, Tests, Makefile-Zeile, README-Zeile (der Stack-Eintrag in `docs/stack.md` nennt es nur noch als ausgeschieden); Begründung in Abschnitt 3. `scripts/test-node-services.sh` und `.factory/setup.json` unverändert, ohne Node-Dienst grün | `alice-agent-dsh/` (gelöscht) |
+| Tools des Prototyps | `app/tools.json` ist jetzt eine **Kopie aller 13 Tools**, die `alice-chat-stream` einem `haushalt`-Nutzer anbietet (10 Archiv-Tools, 2 Wiki-Tools, `calendar_list_events`), mit Beschreibungen und Parametern wortgleich. Ein **Test erzwingt das** (AK-9, EC-9) | `alice-agent-pai/app/tools.json`, `tests/test_tools_parity.py` |
+| Datum | System-Prompt nennt Wochentag, Datum, Uhrzeit und Zeitzone (AK-25); Kalender-Aufrufe mit ungültigem `range`-Wert werden abgelehnt, das Modell bekommt die erlaubten Werte (AK-11) | `app/agent.py`, `app/registry.py` |
+| Zu große Ergebnisse | Tool-Ergebnisse über `TOOL_RESULT_MAX_CHARS` (12 000 Zeichen) werden gekürzt und als `truncated` markiert; lehnt das LLM die Anfrage trotzdem als zu groß ab, endet sie mit einer Antwort, die ihre Unvollständigkeit nennt (AK-26) | `app/agent.py`, `app/registry.py` |
+| Depot-Szenario | Schritt-Limit 8 → 24, Zeitlimit je Frage (`REQUEST_TIMEOUT_SECONDS`), bei Limit eine Teilantwort „ermittelt / fehlt“ statt leer (EC-8); Wertpapiere ohne Kurs werden in `calculate_value` als `without_price` geführt; fester Hinweis „Bestand aus den Abrechnungen berechnet, kann abweichen“ und Nennung der ISINs ohne Kurs, unabhängig vom Wortlaut des Modells (AK-12) | `app/agent.py`, `app/local_tools.py` |
+| Mess-Skript | **Inhaltsquote und Quellenquote getrennt**; die Quelle zählt nur im Antworttext, bei allen Zielen gleich (AK-4, AK-5); Ergebnisdatei mit Antworttext, Tool-Aufrufen und Fehlertext (AK-23); `--summarize` bildet das Mittel mehrerer Läufe (AK-24); Ergebnisordner `results/` per `.gitignore` ausgeschlossen (AK-6) | `alice-agent-eval/app/` |
+| Test der `.env.example` | Dienst-Adressen, Ports und Modell werden gegen Dockerfiles der Nachbardienste und die Chat-Vorlage geprüft (AK-27) | `alice-agent-pai/tests/test_deployment.py` |
 
-Beide Prototypen sind **eigene Container im Compose-Profil `agent-spike`**: ohne Profil starten sie nicht, sie haben keine nginx-Route, keinen veröffentlichten Port und `restart: "no"`. PROJ-134 entfernt sie.
+Unverändert: Katalogformat und Beispiel-Korpus, Compose-Profil `agent-spike` (ohne Profil startet nichts, keine nginx-Route, keine veröffentlichten Ports, `restart: "no"`), SSE-Ziel `alice-chat-stream`, Cloud-Sub-Agent mit nur der ISIN.
 
-## 2. Papier-Bewertung (Stufe 1)
 
-Grundlage: öffentliche Dokumentation und Paketangaben (Stand Dezember 2026), für DeepSeek Harness zusätzlich die Pakete selbst (siehe Abschnitt 3, praktisch gelaufen). Die Zellen für die vier übrigen Kandidaten sind **nicht praktisch geprüft**; wo ich mir nicht sicher bin, steht „laut Doku“. Skala je Kriterium: 2 = gut/erfüllt, 1 = mit Einschränkung, 0 = schwach.
+## 2. Papier-Bewertung
+
+Grundlage: öffentliche Dokumentation und Paketangaben (Stand Dezember 2026); die Zellen der vier Fremd-Kandidaten sind **nicht praktisch geprüft** (wo unsicher: „laut Doku“); Pydantic AI ist praktisch erprobt (Runde 1 und 2). **Neu: die Zeile bzw. Spalte `alice-chat-stream` (Ist)**, jede Zelle mit der belegenden Stelle im Code (`docker/compose/automations/alice-chat-stream/app/…`). Skala je Kriterium: 2 = gut/erfüllt, 1 = mit Einschränkung, 0 = schwach. DeepSeek Harness ist ausgeschieden (Abschnitt 3); seine Zellen bleiben als Historie stehen.
 
 ### K.-o.-Kriterien
 
 | Kandidat             | Tool-Erweiterbarkeit (neues Tool ohne Umbau des Kerns)                                                                                                                                                      | Cloud-LLM als Sub-Agent, Datenweitergabe kontrollierbar                                                                                                                                                       |
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **DeepSeek Harness** | **erfüllt** — beliebige MCP-Server (`dsh-mcp-client`, Streamable HTTP/stdio) erscheinen als `mcp__<server>__<tool>`; Python/TS-Tools nur über MCP oder eigenes Plugin. *Praktisch bestätigt (Abschnitt 3).* | **erfüllt** — der Cloud-Zugang ist ein Tool, das nur die ISIN als Parameter kennt und den `claude -p`-Prompt selbst baut; der Harness reicht nichts anderes durch. *Praktisch bestätigt.*                     |
+| ~~DeepSeek Harness~~ (ausgeschieden) | **erfüllt** — beliebige MCP-Server (`dsh-mcp-client`, Streamable HTTP/stdio) erscheinen als `mcp__<server>__<tool>`; Python/TS-Tools nur über MCP oder eigenes Plugin. *Praktisch bestätigt (Abschnitt 3).* | **erfüllt** — der Cloud-Zugang ist ein Tool, das nur die ISIN als Parameter kennt und den `claude -p`-Prompt selbst baut; der Harness reicht nichts anderes durch. *Praktisch bestätigt.*                     |
 | **Pydantic AI**      | **erfüllt** — Funktions-Tools mit eigenem JSON-Schema (`Tool.from_schema`), dynamisch aus Daten registrierbar; MCP-Client vorhanden. *Praktisch bestätigt.*                                                 | **erfüllt** — wie oben: Tool mit einem einzigen Parameter; zusätzlich Agent-als-Tool-Muster für einen echten LLM-Sub-Agenten. *Praktisch bestätigt.*                                                          |
 | LangGraph            | erfüllt — Tools als LangChain-Tools oder über MCP-Adapter; neue Knoten/Tools ohne Umbau, aber im Graph zu verdrahten.                                                                                       | erfüllt — Sub-Graph oder Tool mit eng gefasster Signatur.                                                                                                                                                     |
 | OpenAI Agents SDK    | erfüllt — Funktions-Tools, MCP, Agents-as-Tools.                                                                                                                                                            | erfüllt, **mit Auflage**: Das eingebaute Tracing sendet standardmäßig an die OpenAI-Plattform und müsste für private Daten abgeschaltet werden (`set_tracing_disabled`), sonst fließen Tool-Ein-/Ausgaben ab. |
 | smolagents           | erfüllt im `ToolCallingAgent`; der `CodeAgent` führt vom Modell erzeugten Code aus (Sandbox nötig)                                                                                                          | erfüllt nur im `ToolCallingAgent`-Modus; im `CodeAgent` ist die Datenweitergabe schwer kontrollierbar.                                                                                                        |
+| `alice-chat-stream` (Ist) | **mit Einschränkung** — ein neues Archiv- oder Wiki-Tool braucht Schema (`_archive_schema`/`_wiki_schema`, `tools.py:125`/`:266`), den Eintrag in `ARCHIVE_TOOLS`/`WIKI_TOOLS` (`tools.py:41`/`:46`) und einen Statustext (`streaming.py:160`); der Kern (`execute_tool`, `tools.py:362`) bleibt. Ein Tool mit anderer Anbindung braucht einen neuen Zweig in `execute_tool`. Keine deklarative Registry. | **nicht erfüllt** — kein Cloud-Zugang im Code (kein `claude`/Anthropic-Bezug in `app/`); es gibt genau einen LLM-Endpunkt (`OLLAMA_URL`, `streaming.py:37`) und keine Sub-Agent-Funktion, damit auch keine Kontrolle der Datenweitergabe. |
 
 Kein Kandidat fällt auf Papier durch die K.-o.-Kriterien.
 
 ### Bewertungsmatrix (übrige Kriterien, je Zelle mit Begründung)
 
-| Kriterium                                                  | DeepSeek Harness                                                                                                                                                                                   | Pydantic AI                                                                                                      | LangGraph                                                                       | OpenAI Agents SDK                                                                              | smolagents                                                                   |
-| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| **Planung, Sub-Agents, Tools (MCP/Python)**                | **2** — To-do/Plan-Modus, Sub-Agents, Workflows, MCP                                                                                                                                               | **2** — Tool-Schleife, Agent-Delegation, `pydantic-graph`, MCP                                                   | **2** — Graph mit Knoten/Sub-Graphs, MCP-Adapter                                | **2** — Handoffs, Agents-as-Tools, MCP                                                         | **2** — eingebaute Planung (`planning_interval`), MCP über `ToolCollection`  |
-| **SSE-Streaming, Sessions/Gedächtnis**                     | **1** — Sessions als JSONL eingebaut, aber Headless nur One-Shot; Web/Streaming läuft über eigenes JSON-RPC/Web-Profil, nicht SSE im Alice-Format                                                  | **1** — Stream-Events vorhanden, Nachrichtenverlauf wird übergeben; Persistenz und SSE-Mapping baut Alice selbst | **2** — Checkpointer (Sessions), mehrere Stream-Modi                            | **2** — Sessions (SQLite o. ä.) und Stream-Events eingebaut                                    | **1** — Streaming und Speicher rudimentär                                    |
-| **Modellwahl je Aufgabe, lokales LLM (OpenAI-kompatibel)** | **2** — `dsh-llm-pi-ai`: eigene Routen mit `baseURL`; Modell je Agent; Thinking per `compat` steuerbar *(praktisch bestätigt)*                                                                     | **2** — `OpenAIChatModel` mit eigener `base_url`, Modell je Agent *(praktisch bestätigt)*                        | **2** — über LangChain-Chat-Modelle (`ChatOpenAI(base_url=…)`)                  | **1** — eigene `base_url` per Chat-Completions-Modell möglich, Responses-API ist der Hauptpfad | **2** — `OpenAIServerModel`/LiteLLM mit eigener URL                          |
-| **i18n der Ausgaben**                                      | **2** — Persona/System-Prompt konfigurierbar (Sprache als Variable) *(bestätigt)*                                                                                                                  | **2** — System-Prompt je Anfrage *(bestätigt)*                                                                   | **2** — Prompt-Sache                                                            | **2** — Prompt-Sache                                                                           | **2** — Prompt-Sache                                                         |
-| **Ausführungs-Logs, Tracing**                              | **2** — dauerhaftes Ereignisprotokoll je Session (Tools mit Ein-/Ausgabe, Token-Zähler)                                                                                                            | **2** — vollständiger Nachrichtenverlauf je Lauf, optional OpenTelemetry/Logfire                                 | **1** — Callbacks lokal; Komfort-Tracing vor allem über LangSmith (kommerziell) | **1** — eingebaut, aber Ziel ist die OpenAI-Plattform; lokale Prozessoren nötig                | **1** — Schritt-Log vorhanden, OTel über Zusatzpaket                         |
-| **Lizenz**                                                 | **2** — MIT                                                                                                                                                                                        | **2** — MIT                                                                                                      | **2** — MIT                                                                     | **2** — MIT                                                                                    | **2** — Apache-2.0                                                           |
-| **Reifegrad, Wartung**                                     | **0** — Version 0.2.2-rc.5 (Developer Preview), viele Pakete 0.0.x-rc, Breaking Changes zu erwarten                                                                                                | **2** — Version 2.x, sehr aktive Pflege                                                                          | **2** — Version 1.x, sehr aktiv, großes Ökosystem                               | **2** — junges, aber vom Hersteller aktiv gepflegtes SDK                                       | **1** — aktiv, aber Schwerpunkt Forschung/Demo                               |
-| **Passung zum Stack (Python/FastAPI)**                     | **0** — Node/TypeScript, ein CLI-Produkt statt Bibliothek: Einbettung durch Prozess je Anfrage (~1,7 s Kaltstart), Coding-Agent-Voreinstellungen (11 Tools abzuschalten), zweite Laufzeit im Stack | **2** — Python, Pydantic/httpx wie die vorhandenen Dienste, läuft direkt im FastAPI-Dienst                       | **1** — Python, aber schwere LangChain-Abhängigkeiten und Graph-Modellierung    | **1** — Python, aber OpenAI-zentriert                                                          | **1** — Python, aber Code-Ausführung passt schlecht zu einem Haushaltsdienst |
-| **Summe (max. 16)**                                        | **11**                                                                                                                                                                                             | **15**                                                                                                           | **14**                                                                          | **13**                                                                                         | **12**                                                                       |
+| Kriterium                                                  | ~~DeepSeek Harness~~ (ausgeschieden)                                                                                                                                                                                   | Pydantic AI                                                                                                      | LangGraph                                                                       | OpenAI Agents SDK                                                                              | smolagents                                                                   | `alice-chat-stream` (Ist) |
+| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| **Planung, Sub-Agents, Tools (MCP/Python)**                | **2** — To-do/Plan-Modus, Sub-Agents, Workflows, MCP                                                                                                                                               | **2** — Tool-Schleife, Agent-Delegation, `pydantic-graph`, MCP                                                   | **2** — Graph mit Knoten/Sub-Graphs, MCP-Adapter                                | **2** — Handoffs, Agents-as-Tools, MCP                                                         | **2** — eingebaute Planung (`planning_interval`), MCP über `ToolCollection`  | **1** — Tool-Schleife mit höchstens `MAX_TOOL_ROUNDS = 4` Runden (`streaming.py:62`, Schleife `:383`), mehrere Tool-Aufrufe je Runde, letzte Runde ohne Tools (`FINAL_ROUND_HINT`); keine Planung, keine Sub-Agents, kein MCP (Tools sind Python-Code) |
+| **SSE-Streaming, Sessions/Gedächtnis**                     | **1** — Sessions als JSONL eingebaut, aber Headless nur One-Shot; Web/Streaming läuft über eigenes JSON-RPC/Web-Profil, nicht SSE im Alice-Format                                                  | **1** — Stream-Events vorhanden, Nachrichtenverlauf wird übergeben; Persistenz und SSE-Mapping baut Alice selbst | **2** — Checkpointer (Sessions), mehrere Stream-Modi                            | **2** — Sessions (SQLite o. ä.) und Stream-Events eingebaut                                    | **1** — Streaming und Speicher rudimentär                                    | **2** — SSE im Format der WebApp (`/stream/chat`, `main.py:401`; Ereignisse token, thinking, tool_start, tool_end, vision_results, wiki_pages, done); Sessions, Arbeitsgedächtnis, Profil und Langzeit-Recall (`memory.py:140`, `:164`, `:293`) |
+| **Modellwahl je Aufgabe, lokales LLM (OpenAI-kompatibel)** | **2** — `dsh-llm-pi-ai`: eigene Routen mit `baseURL`; Modell je Agent; Thinking per `compat` steuerbar *(praktisch bestätigt)*                                                                     | **2** — `OpenAIChatModel` mit eigener `base_url`, Modell je Agent *(praktisch bestätigt)*                        | **2** — über LangChain-Chat-Modelle (`ChatOpenAI(base_url=…)`)                  | **1** — eigene `base_url` per Chat-Completions-Modell möglich, Responses-API ist der Hauptpfad | **2** — `OpenAIServerModel`/LiteLLM mit eigener URL                          | **1** — lokales LLM über die OpenAI-kompatible API (`streaming.py:37`, `:386`), aber ein Modell für alles (`OLLAMA_MODEL`, auch für Sitzungstitel `memory.py:549`); keine Modellwahl je Aufgabe |
+| **i18n der Ausgaben**                                      | **2** — Persona/System-Prompt konfigurierbar (Sprache als Variable) *(bestätigt)*                                                                                                                  | **2** — System-Prompt je Anfrage *(bestätigt)*                                                                   | **2** — Prompt-Sache                                                            | **2** — Prompt-Sache                                                                           | **2** — Prompt-Sache                                                         | **2** — Sprache des Nutzers aus dem Profil (`sprache`) wählt die LLM-Anweisung (`memory.py:74`) und die Sprache der Vorlagen-Antworten (`calendar_replies`, `lists_replies`) |
+| **Ausführungs-Logs, Tracing**                              | **2** — dauerhaftes Ereignisprotokoll je Session (Tools mit Ein-/Ausgabe, Token-Zähler)                                                                                                            | **2** — vollständiger Nachrichtenverlauf je Lauf, optional OpenTelemetry/Logfire                                 | **1** — Callbacks lokal; Komfort-Tracing vor allem über LangSmith (kommerziell) | **1** — eingebaut, aber Ziel ist die OpenAI-Plattform; lokale Prozessoren nötig                | **1** — Schritt-Log vorhanden, OTel über Zusatzpaket                         | **1** — je Antwort Tool-Name, Argumente und eine 300-Zeichen-Vorschau des Ergebnisses in `alice.messages` (`streaming.py:593`, `:726`, `main.py:377`), Prometheus-Zähler (`metrics.py`), Admin-Ansicht der Sessions; kein vollständiger Kontext, keine vollständigen Ergebnisse |
+| **Lizenz**                                                 | **2** — MIT                                                                                                                                                                                        | **2** — MIT                                                                                                      | **2** — MIT                                                                     | **2** — MIT                                                                                    | **2** — Apache-2.0                                                           | **2** — eigener Code, keine Rahmenwerk-Lizenz; Kernabhängigkeiten FastAPI/httpx (BSD/MIT) |
+| **Reifegrad, Wartung**                                     | **0** — Version 0.2.2-rc.5 (Developer Preview), viele Pakete 0.0.x-rc, Breaking Changes zu erwarten                                                                                                | **2** — Version 2.x, sehr aktive Pflege                                                                          | **2** — Version 1.x, sehr aktiv, großes Ökosystem                               | **2** — junges, aber vom Hersteller aktiv gepflegtes SDK                                       | **1** — aktiv, aber Schwerpunkt Forschung/Demo                               | **2** — läuft produktiv (Sprache, HA, Kalender, Listen, Timer), 20 Testdateien in `tests/`; Wartung liegt vollständig bei uns, kein Upstream |
+| **Passung zum Stack (Python/FastAPI)**                     | **0** — Node/TypeScript, ein CLI-Produkt statt Bibliothek: Einbettung durch Prozess je Anfrage (~1,7 s Kaltstart), Coding-Agent-Voreinstellungen (11 Tools abzuschalten), zweite Laufzeit im Stack | **2** — Python, Pydantic/httpx wie die vorhandenen Dienste, läuft direkt im FastAPI-Dienst                       | **1** — Python, aber schwere LangChain-Abhängigkeiten und Graph-Modellierung    | **1** — Python, aber OpenAI-zentriert                                                          | **1** — Python, aber Code-Ausführung passt schlecht zu einem Haushaltsdienst | **2** — Python/FastAPI, derselbe Dienst, in dem der Agent heute läuft |
+| **Summe (max. 16)**                                        | **11**                                                                                                                                                                                             | **15**                                                                                                           | **14**                                                                          | **13**                                                                                         | **12**                                                                       | **13** |
 
 Die Summen zählen alle acht Kriterien gleich; sie sind eine Orientierung, kein Urteil. Ein Kriterium ändert die Rangfolge deutlich: **Reifegrad** (DeepSeek Harness 0). Der Favorit gewinnt auf Papier nur bei Tracing und Sub-Agents, nicht bei Reife und Stack-Passung.
 
-## 3. Auswahl der Prototypen (AK-2)
+**Lesart der Chat-Spalte:** Die Chat-Version erreicht **13 von 16 Punkten**, Pydantic AI 15. Hinter Pydantic AI liegt sie bei den K.-o.-Kriterien (Cloud-Sub-Agent fehlt ganz, Tool-Erweiterung nur mit Einschränkung) und bei Planung/Sub-Agents, Modellwahl je Aufgabe und Tracing. **Vor** Pydantic AI liegt sie bei SSE im Alice-Format, Sessions und Gedächtnis, weil Pydantic AI beides nicht mitbringt, und gleichauf bei i18n, Lizenz, Stack-Passung. Beim Reifegrad ist sie wegen des produktiven Betriebs gleichauf; die Wartung liegt bei uns.
 
-1. **Prototyp 1: DeepSeek Harness.** Es fällt bei keinem K.-o.-Kriterium durch und ist lauffähig (EC-2 trat nicht ein): Ich habe es praktisch geprüft — `dsh --profile headless` läuft mit einer Profil-Patch-Datei, spricht über `dsh-llm-pi-ai` ein OpenAI-kompatibles LLM an, nimmt die Alice-Tools über `dsh-mcp-client` auf und lässt sich auf einen Haushaltsassistenten zuschneiden (Coding-Tools abgeschaltet, eigener System-Prompt, Thinking aus). Alle Tests laufen mit dem echten Harness gegen die Fakes.
-2. **Prototyp 2: Pydantic AI** — bestbewerteter anderer Kandidat (15 Punkte; LangGraph 14, OpenAI Agents SDK 13, smolagents 12). Ausschlaggebend: Python/FastAPI-Passung, Reife und saubere Anbindung eines OpenAI-kompatiblen Gateways bei vollem Zugriff auf Tool-Schemas.
+## 3. Ausscheiden von DeepSeek Harness und Auswahl (AK-2)
 
-LangGraph wäre der **dritte** Kandidat für den No-Go-Weg (a) der Spec.
+**DeepSeek Harness ist aus dem Repo entfernt** (Container-Verzeichnis `alice-agent-dsh/`, seine Tests, die Makefile- und README-Zeilen). Begründung (Spec, Entscheidung 2026-12-07): kein Qualitätsvorsprung in der ersten Runde (auch nach Korrektur der Tool- und Quellenfehler ist nichts belegt, das für den Harness spricht), langsamer (Median 14,5–16,1 s gegen 10,1–13,4 s), das Depot-Szenario endete ohne Antwort, und auf Papier ist es bei Reife (Developer Preview, 0.2.2-rc) und Stack-Passung (Node/TypeScript, ein CLI-Produkt statt Bibliothek) am schwächsten. Geblieben sind der Prototyp auf Pydantic AI und die Chat-Version als Vergleichsziel. LangGraph entfällt als Nachrücker (Spec).
 
-## 4. Prototyp-Doku (Stufe 2)
+## 4. Aufwandsschätzung (AK-20, AK-21, AK-22)
 
-### Gemeinsames Verhalten
+**Größenstufen** (geänderte plus neue Codezeilen ohne Tests): klein bis 200, mittel bis 1.000, groß darüber. Die Zeilenzahlen sind Schätzungen der Factory aus dem vorhandenen Code (Dateigrößen: `streaming.py` 732, `main.py` 855, `tools.py` 478, `memory.py` 575, `ha_path.py` 862, `calendar_tools.py` 514, `calendar_replies.py` 345, `lists_tools.py` 505, `lists_replies.py` 607, `timers.py` 1.057, `timer_scheduler.py` 442, `admin_dashboard.py` 538); sie sind keine Tagesangaben.
 
-- **Endpunkt:** `POST /ask` mit `{"question": "..."}` → `{"answer", "sources", "tool_calls", "cloud_calls", "duration_ms"}`; `GET /health`. `sources` = alle Quell-IDs/Titel (`source_id`, Wiki-Seiten), die ein Tool geliefert hat. `tool_calls` enthält je Aufruf `name`, `arguments`, `result`, `ms` (AK-10); `cloud_calls` enthält den **vollständigen Prompt** jedes `claude -p`-Aufrufs.
-- **Tools unverändert (AK-9):** `POST <dienst>/internal/tools/<tool>` mit `{"user_id", "arguments"}` für `alice-search-tools` und `alice-wiki-view`; `alice-calendar` mit `{"args"}` und Bearer-JWT. Die Tool-Beschreibungen/Schemas (`tools.json`) sind eine gekürzte Kopie der Definitionen aus `alice-chat-stream`: `search_documents`, `search_emails`, `get_source_details`, `query_securities`, `query_documents`, `wiki_search`, `wiki_read_page`, `calendar_list_events`. Die übrigen `query_*`-Tools und Bildsuche wurden für den Spike weggelassen (Bildfragen sind nicht im Katalog).
-- **Lokale Tools im Code:** `cloud_research_price(isin)` (Cloud-Sub-Agent) und `calculate_value(positions)` (exakte Rechnung mit Cent-Genauigkeit).
-- **Hybrid-Szenario Wertpapier (AK-12, EC-6, EC-7):** Das LLM fragt `query_securities` ab, ruft je ISIN `cloud_research_price` auf und übergibt Stückzahl und Kurs an `calculate_value`. **Datenschutzgrenze technisch erzwungen:** Das Cloud-Tool hat genau einen Parameter (`isin`, geprüft gegen das ISIN-Format), den Prompt baut der Code selbst, alles andere, was das Modell mitschicken wollte, wird verworfen. Kein Kurs → die Antwort nennt den Bestand und sagt, dass der Kurs nicht ermittelt werden konnte, ohne Rechnung (`price_unavailable`). Mehrere Wertpapiere → je ISIN ein Aufruf, Summe lokal.
-- **Konfiguration (AK-14):** nur Umgebungsvariablen (`.env.example` je Prototyp): LLM-URL, eigener Client-Key, Modell, Tool-Dienste, `TOOL_USER_ID` (Rolle `haushalt`/`admin`), `CALENDAR_TOKEN`, `CLAUDE_BIN`.
-- **Thinking-Modus:** in beiden Prototypen aus (`chat_template_kwargs.enable_thinking=false`), im Test geprüft.
-- **Container:** `claude` (Claude Code CLI 2.1.336) ist im Image installiert; der Login des Admins kommt als Volume `/srv/warm/alice/claude` (nur Live-Test).
+### Weg A: Chat ausbauen — für jedes Kriterium, in dem der Chat hinter Pydantic AI liegt
 
-### Prototyp 1: DeepSeek Harness (`alice-agent-dsh`)
+| Nr. | Kriterium | Was fehlt | Was zu bauen ist | Stufe | Betroffene Dateien | Codeumfang | Risiko |
+| --- | --------- | --------- | ---------------- | ----- | ------------------ | ---------- | ------ |
+| A1 | K.-o.: Cloud-LLM als Sub-Agent | kein Cloud-Zugang, keine kontrollierte Datenweitergabe | Tool mit eng gefasster Signatur (nur ISIN, Prompt im Code gebaut) und `claude -p`-Aufruf wie im Prototyp (`alice-agent-pai/app/cloud.py`, ca. 60 Zeilen übernehmbar); Dispatch-Zweig, Statustext, Image mit `claude`, Volume für den Login; Protokoll der Cloud-Aufrufe | klein | neu `app/cloud.py`; `app/tools.py`, `app/streaming.py` (Status), `Dockerfile`, `compose.yml` | ca. 100 | mittel: Login im Container; Freigabe und Protokoll als Produktfunktion folgen in PROJ-136 |
+| A2 | K.-o.: Tool-Erweiterbarkeit | jedes neue Tool braucht Schema, Namensmenge, Dispatch und Statustext an vier Stellen | tools.py auf eine deklarative Registry umstellen (Name, Dienst, Schema, Statustext in einem Eintrag), die Schemas aus Daten laden | klein | `app/tools.py` (478 Zeilen), `app/streaming.py` (Statusfunktionen `:160`–`:306`) | ca. 150 | niedrig: `test_archive_tools.py`, `test_wiki_tools.py` sichern das Verhalten |
+| A3a | Planung, Sub-Agents, Tools: Tool-Schleife | nur 4 Runden fest verdrahtet (`MAX_TOOL_ROUNDS`), zu große Tool-Ergebnisse laufen ungekürzt ins Kontextfenster (in Runde 1 überschritt der Chat es bei 3 Anfragen) | Rundenlimit konfigurierbar, Ergebnisse kürzen und markieren, Kontextfehler des LLM abfangen (wie `registry.limit_result` und `_is_context_error` im Prototyp) | klein | `app/streaming.py` (Schleife `:383`, Tool-Nachricht `:600`) | ca. 100 | niedrig |
+| A3b | Planung, Sub-Agents, Tools: Planung und Delegation | kein Plan-Schritt, keine Sub-Agents, kein MCP | Plan-/Delegationsschicht neben der Schleife: Teilaufgaben an eigene LLM-Läufe mit eigener Tool-Auswahl übergeben, Ergebnisse zusammenführen; SSE-Ereignisse dafür (PROJ-135) | mittel | `app/streaming.py` (732 Zeilen, Schleife eng verzahnt mit erzwungener Kalender-/Listen-Runde `calendar_tools.round_tools`), neu `app/agents.py`, `app/main.py` | ca. 600 | **hoch**: der Kern ist eng mit Kalender-/Listen-Vorlagenantworten (`:560`–`:585`) und Sprachausgabe verwoben; jede Änderung kann Voice und HA-Pfade treffen |
+| A4 | Modellwahl je Aufgabe | ein Modell global (`OLLAMA_MODEL`), Titel und Chat gleich | Modell je Aufgabe konfigurierbar (Chat, Titel, Sub-Agent, Cloud) | klein | `app/streaming.py:37`, `app/memory.py:30`, `:549`, `.env.example` | ca. 60 | niedrig |
+| A5 | Ausführungs-Logs, Tracing | nur 300 Zeichen Ergebnisvorschau, kein Kontext, keine vollständigen Ergebnisse | Ausführungsprotokoll je Anfrage (Kontext, Tool-Aufrufe mit vollen Ein- und Ausgaben, Cloud-Prompts) in einer Tabelle, dazu Ansicht im Admin-Dashboard | mittel | `sql/init-schema.sql`, `app/streaming.py` (`:593`), `app/main.py` (`:343`–`:381`), `app/admin_dashboard.py` | ca. 400 | mittel: Schema-Migration; das Protokoll enthält private Daten (Zugriff, Aufbewahrung) |
 
-- **Kern:** Der Wrapper (`src/server.ts`) startet je Frage `dsh --profile headless --patch src/dsh.patch.yml "<Frage>"` in einem Wegwerf-Verzeichnis (`DSH_HOME`, Arbeitsordner) und liest die letzte Assistenten-Nachricht von stdout. Der Harness-Prozess bekommt nur LLM-Zugang und die MCP-URL, **keine** Tool-Geheimnisse.
-- **Tools:** Der Wrapper betreibt einen MCP-Server (`src/mcp.ts`, Streamable HTTP, pro Anfrage unter `/mcp/<Anfrage-ID>`), der alle Alice-Tools anbietet und jeden Aufruf mitschreibt. Der Harness sieht sie als `mcp__alice__<tool>`.
-- **Zuschnitt (`src/dsh.patch.yml`):** pi-ai-Route auf das Gateway (`qwen-chat-template`, kein Reasoning-Effort = Thinking aus), eigener System-Prompt mit Sprache aus `ANSWER_LANGUAGE`, 11 Coding-/Shell-/Datei-/Web-Tools und Sitzungstitel abgeschaltet. Es bleiben nur die Alice-Tools und die Harness-eigenen Sub-Agent-Werkzeuge. Im Test ist geprüft, dass kein Coding-Tool beim LLM ankommt.
-- **Beobachtungen:** ~1,7 s Harness-Kaltstart je Frage; es gibt kein hartes Schritt-Limit wie `MAX_AGENT_STEPS` (stattdessen `AGENT_TIMEOUT_SECONDS`, tötet den Prozess); sehr viele Pakete im rc-Stand (338 Pakete im `node_modules`), Installationsskripte nativer Module (`node-pty`, `koffi`) werden nicht ausgeführt und sind für Headless nicht nötig.
-- **Tool-Erweiterung Kalender (AK-11):** Neu angelegt: keine Datei. Geändert: `src/tools.json` (+1 Eintrag, 8 Zeilen), `src/config.ts` (+1 Dienstname in der Liste `CALENDAR_URL`), `src/registry.ts` (Bearer-Header und Body-Form `{"args"}` für `request: "calendar"`, 4 Zeilen), `.env.example` (+`CALENDAR_URL`, `CALENDAR_TOKEN`). **Der Agent-Kern (`dsh.ts`, `dsh.patch.yml`, `mcp.ts`) wurde nicht angefasst**; die Registry-Schleife in `mcp.ts` bietet das Tool automatisch an.
+**Summe Weg A:** klein 4 Punkte (A1, A2, A3a, A4: ca. 410 Zeilen), mittel 2 Punkte (A3b, A5: ca. 1.000 Zeilen), groß 0; **gesamt ca. 1.400 Zeilen**.
 
-### Prototyp 2: Pydantic AI (`alice-agent-pai`)
+### Weg B: Umzug auf Pydantic AI — für jede Funktion der Chat-Version
 
-- **Kern:** `app/agent.py` baut je Frage einen `Agent` mit `OpenAIChatModel` (eigene `base_url`, Client-Key) und den Tools aus der Registry; Schrittlimit `MAX_AGENT_STEPS` über `UsageLimits`.
-- **Tools:** `Tool.from_schema` aus `app/tools.json`, ein Aufruf-Wrapper schreibt jeden Aufruf mit. Cloud- und Rechen-Tool sind zwei weitere Python-Funktionen.
-- **Tool-Erweiterung Kalender (AK-11):** Neu angelegt: keine Datei. Geändert: `app/tools.json` (+1 Eintrag), `app/config.py` (+1 Dienstname), `app/registry.py` (Bearer/Body-Variante, 4 Zeilen), `.env.example` (+2 Variablen). **Der Agent-Kern (`agent.py`) wurde nicht angefasst.**
-- **Beobachtung:** Der Nachrichtenverlauf zwischen Fragen (Sessions) und SSE sind bewusst nicht gebaut (nur Papier laut Spec).
+„übernehmbar“ = Code läuft unverändert weiter und wird nur eingehängt; „neu anzubinden“ = vorhandene Logik, aber neue Schnittstelle zum Framework; „neu zu bauen“ = Verhalten muss im neuen Kern nachgebaut werden.
+
+| Nr. | Funktion (Quelle im Code) | Einordnung | Stufe | Betroffene Dateien | Codeumfang | Risiko |
+| --- | ------------------------- | ---------- | ----- | ------------------ | ---------- | ------ |
+| B1 | Archiv-, Wiki- und Kalender-Lesen-Tools (`tools.py`) | **übernehmbar**: Registry und Aufrufe stehen im Prototyp; dazu Rollenprüfung (`archive_access`, PROJ-121) je Anfrage und Ausgabekürzung | klein | `alice-agent-pai/app/{registry,agent}.py` → Chat-Dienst | ca. 200 | niedrig (Paritätstest vorhanden) |
+| B2 | SSE zur WebApp im Alice-Format (`streaming.py`, `main.py:401`) | **neu zu bauen**: Pydantic-AI-Stream-Ereignisse auf token, thinking, tool_start, tool_end, done abbilden; Denktext (`reasoning_content`) getrennt streamen | mittel | `app/streaming.py` (ersetzt), `app/main.py`, `frontend/src/hooks/useChatSessions.ts` (Vertrag, bleibt) | ca. 500 | **hoch**: WebApp und Voice hängen am Ereignisformat |
+| B3 | Sessions, Arbeitsgedächtnis, Profil, Recall, `remember`/`recall`, Titel (`memory.py`) | **übernehmbar** (framework-unabhängig); **neu anzubinden**: Verlauf als `message_history`, zwei Tools | klein | `app/memory.py` (unverändert), neuer Anschluss im Kern | ca. 150 | niedrig |
+| B4 | Sprache und Rechte des Nutzers (`auth.py`, `memory._llm_instruction_for`, PROJ-121) | **übernehmbar**; **neu anzubinden**: Tool-Liste und System-Prompt je Anfrage | klein | `app/auth.py`, Kern | ca. 80 | niedrig |
+| B5 | Home-Assistant-Schnellpfad und -Tool (`ha_path.py`, 862 Zeilen) | **übernehmbar** (läuft vor dem LLM, framework-unabhängig); Tool `home_assistant` neu anzubinden | klein | `app/ha_path.py`, `app/main.py:475` | ca. 100 | mittel: Antwortzeit der Sprachsteuerung darf nicht leiden |
+| B6 | Kalender anlegen/ändern/löschen mit Bestätigungs-Ticket, erzwungene Tool-Runde, Vorlagenantworten, offene Rückfragen (`calendar_tools.py`, `calendar_replies.py`) | **neu zu bauen**: die Tools sind übernehmbar, die **Steuerung** (`force_decision`, `round_tools`, `halt_tools`, Antwort aus Vorlage statt LLM-Runde) sitzt in der Schleife und fehlt in Pydantic AI | mittel | `app/calendar_tools.py`, `app/calendar_replies.py`, Kern | ca. 400 | **hoch**: Löschbestätigung zweistufig, Live-Befunde vom 2026-10-05 sind in den Regeln verarbeitet |
+| B7 | Listen: Tools und Vorlagenantworten, Agenda (`lists_tools.py`, `lists_replies.py`) | **neu zu bauen**: wie B6, Steuerung in der Schleife | mittel | `app/lists_tools.py`, `app/lists_replies.py`, Kern | ca. 300 | mittel |
+| B8 | Timer (`timers.py`, `timer_scheduler.py`, Endpunkte `/stream/timers*`) | **übernehmbar** (eigene Module); Tool-Anbindung klein | klein | `app/timers.py`, `app/timer_scheduler.py`, `app/main.py:683`–`:855` | ca. 40 | niedrig |
+| B9 | Voice-Anbindung (`source=esphome:<raum>`, kein Markdown, Satz-für-Satz, `conversation_end`, `LinkStripper`) | **neu anzubinden** im neuen SSE-Mapping | klein | `app/main.py`, `app/streaming.py`, Kern | ca. 200 | mittel: Verhalten im Raum nur live prüfbar |
+| B10 | Admin-Endpunkte (`/admin/*`, `admin_dashboard.py`) | **übernehmbar**, wenn der Dienst bleibt | klein | `app/admin_dashboard.py`, `app/main.py:134`–`:320` | ca. 40 | niedrig |
+| B11 | Metriken (`metrics.py`, Prometheus) | **neu anzubinden**: Zähler an die Tool- und Anfrage-Hooks | klein | `app/metrics.py`, Kern | ca. 60 | niedrig |
+| B12 | Karten und Links (`vision_results`, `wiki_pages`, `wiki_page_ids`, `_extract_vision_results`) | **übernehmbar** (reine Funktionen über Tool-Ergebnisse) | klein | `app/streaming.py:126`, `:694` | ca. 60 | niedrig |
+| B13 | Schutzmaßnahmen der Schleife (`_is_degenerate`, `max_tokens` je Runde, letzte Runde ohne Tools, Kontext-Schutz) | **neu zu bauen**; Kontext-Schutz und Limits stehen im Prototyp | klein | Kern | ca. 150 | mittel |
+
+**Summe Weg B:** klein 10 Punkte (B1, B3, B4, B5, B8, B9, B10, B11, B12, B13: ca. 1.080 Zeilen), mittel 3 Punkte (B2, B6, B7: ca. 1.200 Zeilen), groß 0; **gesamt ca. 2.300 Zeilen** (ohne Portierung der Chat-Tests auf den neuen Kern).
+
+### Gegenüberstellung
+
+| | Weg A: Chat ausbauen | Weg B: Umzug auf Pydantic AI |
+| --- | --- | --- |
+| Summe nach Größenstufen | 4 klein (ca. 410 Zeilen), 2 mittel (ca. 1.000 Zeilen) | 10 klein (ca. 1.080 Zeilen), 3 mittel (ca. 1.200 Zeilen) |
+| Gesamtumfang | ca. 1.400 Zeilen | ca. 2.300 Zeilen (rund 900 mehr als bei A) |
+| Größte Risiken | A3b: Planung in einer Schleife, die mit Kalender-/Listen-Vorlagen und Voice verwoben ist; A5: Protokoll mit privaten Daten | B2: SSE-Vertrag zu WebApp und Voice; B6: Kalender-Steuerung (Bestätigung, erzwungene Runde); Regressionen in produktiv genutzten Funktionen |
+| Was danach weiter fehlt | MCP-Anbindung, ein Rahmenwerk, das Planung und Sub-Agents pflegt (alles bleibt eigener Code und eigene Wartung) | Sessions/Gedächtnis (bleiben eigener Code, Pydantic AI hat sie nicht), verlässliche Quellenangabe (Prompt-/Tool-Frage, nicht Rahmenwerk); die Abhängigkeit von Major-Versionen des Rahmenwerks |
+| Regressionsrisiko für Bestand | gering bis mittel (nur A3b berührt den Kern) | hoch (der Kern wird ersetzt; HA, Kalender, Listen, Timer, Voice müssen wieder gleich arbeiten) |
+
+**Empfehlung der Factory (vor den Messläufen, auf Papier):** **Weg A.** Er kostet etwa 900 Zeilen weniger, berührt den produktiven Kern nur an einer Stelle (A3b) und liefert die beiden K.-o.-Lücken (Cloud-Sub-Agent, Tool-Registry) mit etwa 250 Zeilen. Pydantic AI würde vor allem Planung/Sub-Agents und Tracing „geschenkt“ geben (A3b + A5, ca. 1.000 Zeilen); dem stehen bei Weg B die Nachbauten von SSE, Kalender- und Listen-Steuerung (B2, B6, B7, ca. 1.200 Zeilen) mit hohem Regressionsrisiko gegenüber. **Weg B lohnt sich nur**, wenn die Hürde genommen ist (Inhaltsquote mindestens 80 % und höchstens 5 Punkte unter dem Chat, beide Szenarien bestanden) **und** Quellenquote oder Antwortzeit des Prototyps deutlich besser sind. Die Messwerte entscheiden darüber; diese Empfehlung beruht nur auf der Code- und Papierlage und ist keine Messaussage.
+
+## 5. Prototyp-Doku
+
+### Pydantic AI (`alice-agent-pai`)
+
+- **Endpunkt:** `POST /ask` mit `{"question": "..."}` → `{"answer", "sources", "tool_calls", "cloud_calls", "duration_ms"}`; `GET /health`. `tool_calls` enthält je Aufruf `name`, `arguments`, `result` (so, wie das Modell es sah, ggf. gekürzt), `ms` (AK-10); `cloud_calls` den **vollständigen Prompt** jedes `claude -p`-Aufrufs. `sources` ist nur Zusatzinformation (IDs aus Tool-Ergebnissen) und zählt in der Messung nirgends.
+- **Kern:** `app/agent.py` baut je Frage einen `Agent` mit `OpenAIChatModel` (eigene `base_url`, Client-Key). System-Prompt mit Datum, Wochentag, Uhrzeit und Zeitzone (`TIMEZONE`, Standard `Europe/Berlin`).
+- **Tools (AK-9):** `app/tools.json` = 13 Tools des Chats für `haushalt`, wortgleich; `tests/test_tools_parity.py` lädt `tools.py` und `calendar_tools.py` des Chats aus dem Repo (ohne Datenbank) und vergleicht Namen, Beschreibungen und Parameter, einmal an der Registry und einmal an dem, was das LLM tatsächlich bekommt (Pydantic AI ergänzt nur `additionalProperties: false`). Zusätzlich nur die Prototyp-Tools `cloud_research_price(isin)` und `calculate_value(positions)`. **Ändert der Chat ein Tool (EC-9), schlägt der Test fehl; dann `tools.json` nachziehen und erst dann messen.**
+- **Kalender (AK-11):** `range` nur mit den Werten des Schemas (`today`, `tomorrow`, `day_after_tomorrow`, `this_week`, `next_week`, `date`, `next`); andere Werte werden abgewiesen, das Modell bekommt die erlaubten Werte.
+- **Zu große Ergebnisse (AK-26):** Ergebnisse über `TOOL_RESULT_MAX_CHARS` werden gekürzt (`truncated`, `excerpt`) mit dem Auftrag an das Modell, keine Vollständigkeit zu behaupten; die Antwort bekommt zusätzlich einen festen Hinweis. Lehnt das LLM trotzdem mit einem Kontextfehler ab, antwortet der Prototyp mit „ermittelt / unvollständig“.
+- **Depot (AK-12, EC-6–EC-8):** Das LLM fragt `query_securities`, ruft je ISIN genau einmal `cloud_research_price` und übergibt alles an `calculate_value`. Das Cloud-Tool hat einen Parameter (`isin`, Formatprüfung), der Code baut den Prompt; anderes, das das Modell mitschickt, wird verworfen. Ohne Kurs: `price_unavailable`, das Wertpapier wird ohne Wert genannt. Fester Hinweis zum berechneten Bestand und Nennung der ISINs ohne Kurs im Code. Limits: `MAX_AGENT_STEPS` 24, `CLOUD_TIMEOUT_SECONDS` 90 je ISIN, `REQUEST_TIMEOUT_SECONDS` 600 je Frage; bei Limit eine Teilantwort statt leer.
+- **Konfiguration (AK-14):** nur Umgebungsvariablen (`.env.example`): LLM-URL, Client-Key, Modell, `LLM_THINKING`, Tool-Dienste, `TOOL_USER_ID`, `CALENDAR_TOKEN`, `CLAUDE_BIN`, Limits, `TIMEZONE`, `ANSWER_LANGUAGE`.
+- **Betrieb (AK-13):** Compose-Profil `agent-spike`, healthy über `/health`, keine nginx-Route, keine veröffentlichten Ports, `restart: "no"`; `claude` 2.1.336 im Image. Bleibt bis PROJ-134 im Repo.
 
 ### Mess-Skript (`alice-agent-eval`)
 
-- **Format (JSON):** `{"version": 1, "questions": [{"id", "category", "question", "core": [...], "sources": [...]}]}`. `category` ∈ `dokument`, `mehrschrittig`, `mail`, `wiki`. `core`: jeder Eintrag muss in der Antwort vorkommen, eine Unterliste bedeutet „eine dieser Varianten“. `sources`: mindestens eine muss genannt sein — im Antworttext oder in der vom Ziel gelieferten Quellenliste (IDs/Titel). Zahlen werden normalisiert (`1.234,50` = `1234.50`), Groß-/Kleinschreibung egal.
-- **Bewertung:** regelbasiert. Falsch mit „Kernaussage fehlt“, „Quelle fehlt“ (Kernaussage da, Quelle nicht) oder „Fehler/Zeitüberschreitung“ (Lauf geht weiter).
-- **Ausgabe:** je Frage korrekt/falsch, Grund, Zeit; Gesamtquote, Quote je Kategorie, Median/Maximum der Antwortzeit; optional `--json-out`, `--min-rate`.
-- **Ziele:** `--target prototype --url <basis>` (`POST /ask`) oder `--target chat-stream --url <basis>` (SSE `POST /api/stream/chat`; JWT aus `CHAT_STREAM_TOKEN`, `--chat-path /stream/chat` beim direkten Zugriff auf den Container). Beim Chat-Stream zählen nur `token`-Ereignisse als Antwort (kein Denktext); Quellen sind die IDs/Dateinamen aus `vision_results` und die `wiki_pages`.
-- **Ungültiger Katalog:** Abbruch vor dem Lauf mit Meldung, die die Frage benennt (z. B. `Frage 'mail-7': 'sources (erwartete Quelle)' fehlt oder ist leer`), Exit-Code 2.
-- **Echter Katalog:** liegt nur lokal und **außerhalb des Repos** (Pfad per `--catalog`). Zusätzlich sind `alice-agent-eval/catalog.local.json` und `alice-agent-eval/catalogs/` per `.gitignore` ausgeschlossen. Beispiel-Korpus: `alice-agent-eval/corpus/` (4 Dokumente, 2 Mails, 1 Wiki-Seite, 1 Termin; alles erfunden).
+- **Katalogformat (JSON):** `{"version": 1, "questions": [{"id", "category", "question", "core": [...], "sources": [...]}]}`; `category` ∈ `dokument`, `mehrschrittig`, `mail`, `wiki`. `core`: jeder Eintrag muss im Antworttext stehen, eine Unterliste heißt „eine dieser Varianten“. `sources`: mindestens eine muss **im Antworttext** genannt sein (Titel, ID oder Wiki-Link).
+- **Zwei Werte je Frage, bei jedem Ziel nach derselben Regel:** *Inhalt richtig/falsch* (Kernaussage im Antworttext, zählt für die Hürde) und *Quelle genannt/nicht genannt* (nur im Antworttext; Quellenlisten, Tool-Ergebnisse und Vorschaukarten zählen nie; wird nur berichtet). Fehler oder Zeitüberschreitung: beide falsch, Fehlertext in der Ergebnisdatei, Lauf geht weiter.
+- **Ausgabe:** je Frage beide Werte und die Antwortzeit; Inhalts- und Quellenquote gesamt und je Kategorie; Median und Maximum der Antwortzeit.
+- **Ergebnisdatei** (`--json-out`): je Frage Bewertung, Antworttext, Tool-Aufrufe (soweit das Ziel sie liefert: Prototyp mit Argumenten und Ergebnis, Chat-Stream nur Name, Suchbegriff, Ausgang und Kurzfassung), mitgelieferte Quellen (nur zur Ansicht) und Fehlertext. **Enthält private Daten.** Ablage in `alice-agent-eval/results/` (gitignoriert), nie committen.
+- **Mittel über Läufe:** `python -m app.measure --summarize a.json b.json c.json` gibt je Ziel das Mittel von Inhaltsquote und Quellenquote (gesamt und je Kategorie) und der Antwortzeiten aus, mit den Einzelwerten.
+- **Ziele:** `--target prototype --url <basis>` (`POST /ask`) und `--target chat-stream --url <basis>` (SSE; JWT aus `CHAT_STREAM_TOKEN`; `--chat-path /stream/chat` beim direkten Zugriff auf den Container). Beim Chat-Stream bilden nur `token`-Ereignisse die Antwort (kein Denktext).
+- **Ungültiger Katalog:** Abbruch vor dem Lauf mit Meldung, die die Frage benennt, Exit-Code 2.
+- **Echter Katalog** (30 Fragen): nur lokal und unverändert, per `--catalog <Pfad außerhalb des Repos>` oder in `alice-agent-eval/catalogs/` bzw. `catalog.local.json` (gitignoriert).
 
-## 5. Mock-Testergebnisse (Factory)
+## 6. Mock-Testergebnisse (Factory)
 
-Die Factory spricht kein produktives LLM, kein echtes `claude` und keine produktiven Tool-Dienste: LLM = OpenAI-kompatibler Fake-Server (deterministisches Skript je Frage), Tools = Mock mit dem Beispiel-Korpus, Cloud = Fake-`claude`-Binary. **Diese Ergebnisse sind keine Entscheidungsgrundlage für die Antwortqualität** (Spec: „Messung mit gemocktem LLM“ ist außerhalb des Umfangs), sie belegen nur die Verdrahtung.
+Die Factory spricht kein produktives LLM, kein echtes `claude` und keine produktiven Dienste: LLM = OpenAI-kompatibler Fake-Server (deterministisches Skript je Frage, lehnt auf Wunsch zu große Anfragen mit Kontextfehler ab), Tools = Mock mit dem Beispiel-Korpus (prüft den `range`-Wert des Kalenders), Cloud = Fake-`claude`. **Das sind Funktionsbelege, keine Aussage über die Antwortqualität.**
 
-| Check                                                                                        | Ergebnis                                                                                                    |
-| -------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `alice-agent-eval` (pytest, 27 Tests)                                                        | ✅ 27 bestanden: Katalog-Validierung, Bewertung (Kernaussage/Quelle), Prototyp- und SSE-Ziel, Fehler/Timeout |
-| `alice-agent-pai` (pytest, 20 Tests)                                                         | ✅ 20 bestanden, darunter Ende-zu-Ende: Mess-Skript gegen den laufenden Prototyp                             |
-| `alice-agent-dsh` (`node --test`, 13 Tests, echter `dsh`-Prozess)                            | ✅ 13 bestanden                                                                                              |
-| Container-Test beider Prototypen (Build, Healthcheck, Rauchtest, `claude`/`dsh` installiert) | ✅ bestanden                                                                                                 |
+| Check | Ergebnis |
+| ----- | -------- |
+| `alice-agent-eval` (pytest) | ✅ 32 bestanden: Katalog-Validierung, getrennte Bewertung von Inhalt und Quelle (Quelle nur im Antworttext), Prototyp- und SSE-Ziel, Fehler/Zeitüberschreitung, Ergebnisdatei, Mittel über Läufe, `.gitignore` |
+| `alice-agent-pai` (pytest) | ✅ 37 bestanden: Paritätstest der Tools, Kalender-Zeiträume, Datum im Kontext, Depot mit mehreren Wertpapieren (eines ohne Kurs), Kontext-Überlauf, Schritt-/Zeitlimit, `.env.example` gegen Nachbardienste, Ende-zu-Ende mit dem Mess-Skript |
+| Container-Test des Prototyps (Build, Healthcheck, Rauchtest, `claude` im Image) | ✅ im `factory-verify` des Pull Requests (Container-Test `alice-agent-pai`; Ergebnis im PR-Text unter „Checks“) |
+| `scripts/test-node-services.sh` ohne Node-Dienst | ✅ „No Node service, nothing to test“ |
 
-Nicht live geprüft: echtes LLM, echte Tool-Dienste, echtes `claude`, Gateway-Client-Keys (Live-Tests AK-16 bis AK-19 liegen beim Menschen).
+Zuordnung zu den Akzeptanzkriterien: AK-3/-4/-5/-7/-8/-23/-24 in `alice-agent-eval/tests/test_catalog.py` und `test_measure.py`; AK-6 (`.gitignore`) in `test_measure.py`; AK-9 `test_tools_parity.py`; AK-10, AK-11, AK-12, AK-25, AK-26, EC-6 bis EC-8 in `alice-agent-pai/tests/test_agent.py`; AK-13, AK-14, AK-27 in `test_deployment.py` und `container-smoke.sh`.
 
+Nicht live geprüft: echtes LLM, echte Tool-Dienste, echtes `claude`, Gateway-Client-Key (Live-Tests AK-16 bis AK-19 liegen beim Menschen).
 
-## 6. Anleitung für die Messläufe (Mensch, nach dem Deploy)
+## 7. Anleitung für die Messläufe (Mensch, nach dem Deploy)
 
-**Regeln:** Läufe nur zu Zeiten ohne Chat-Nutzung und außerhalb der nächtlichen ETL-Läufe (EC-5). Ist ein Tool-Dienst nicht erreichbar, werden betroffene Fragen falsch gewertet — dann den Lauf wiederholen (EC-4).
+**Regeln:** Läufe nur ohne Chat-Nutzung und bei angehaltener Hintergrundverarbeitung (EC-5). Ist ein Tool-Dienst nicht erreichbar, zählen die betroffenen Fragen falsch; dann den Lauf wiederholen, bevor gemittelt wird (EC-4). Vor jedem Messlauf muss der Paritätstest grün sein (EC-9): `pytest` in `alice-agent-pai/tests/test_tools_parity.py`.
+
+**Thinking-Modus (beide Ziele gleich!):** Der Prototyp läuft mit `LLM_THINKING=false` (sendet `enable_thinking=false`). Der Chat hat in der Vorlage `OLLAMA_THINK=true`. Für die Messung beide **ohne Thinking**: in der `.env` von `alice-chat-stream` `OLLAMA_THINK=false` setzen und den Container neu starten (nach den Läufen zurücksetzen). Alternativ beide mit Thinking: `LLM_THINKING=true` im Prototyp (dann `LLM_TIMEOUT_SECONDS` und die Zeitlimits der Messung erhöhen). Welche Einstellung galt, im Ergebnisbericht vermerken.
 
 ### Einmalig vorbereiten
 
-1. **Gateway-Clients:** Zwei Zeilen in `/srv/warm/llm-gateway/clients` ergänzen (`openssl rand -hex 32` je Key), danach `alice-llm-gateway` neu starten (liest Clients nur beim Start):
-   ```
-   agent-pai  interactive  <key-1>
-   agent-dsh  interactive  <key-2>
-   ```
-2. **`.env` je Prototyp** aus `.env.example` anlegen (auf dem Server, nie ins Repo): `LLM_API_KEY` (der jeweilige Key), `LLM_MODEL`, `TOOL_USER_ID` (Nutzer der Rolle `haushalt`/`admin`), `CALENDAR_TOKEN` (JWT dieses Nutzers, wie ihn `alice-auth` ausstellt), Dienst-URLs prüfen.
-3. **Claude-Login** (nur für das Hybrid-Szenario): Verzeichnis `/srv/warm/alice/claude` mit dem Login des Admins (`claude` einmal im Container oder lokal anmelden und die Dateien dorthin legen).
-4. `./scripts/sync-compose.sh`.
-5. **Katalog** mit ~30 Fragen im Format aus Abschnitt 4 lokal ablegen, z. B. `~/alice-agent-catalog.json` (nicht im Repo).
+1. **Gateway-Client** `agent-pai` (Klasse `interactive`) in `/srv/warm/llm-gateway/clients` ist seit Runde 1 vorhanden; ein Eintrag `agent-dsh` wird aufgeräumt (Abschnitt 10).
+2. **`.env`** aus `.env.example` (lokal im Repo anlegen, gitignoriert, mit `sync-compose` auf den Server): `LLM_API_KEY`, `TOOL_USER_ID` (Nutzer der Rolle `haushalt`/`admin`), `CALENDAR_TOKEN` (JWT dieses Nutzers; für lange Läufe ausreichend lange gültig). Neu in Runde 2 optional: `TIMEZONE`, `TOOL_RESULT_MAX_CHARS`, `REQUEST_TIMEOUT_SECONDS`.
+3. **Claude-Login** (nur Depot-Szenario): `/srv/warm/alice/claude`, siehe Abschnitt 10.
+4. `./scripts/sync-compose.sh`; Image neu bauen (Abschnitt 10).
+5. **Katalog** (30 Fragen) lokal, z. B. `~/alice-agent-catalog.json`.
 
-### Prototypen starten
+### Prototyp starten und stoppen
 
 ```bash
 cd /srv/compose/automations/alice-agent-pai && docker compose --profile agent-spike up -d --build
-cd /srv/compose/automations/alice-agent-dsh && docker compose --profile agent-spike up -d --build
-docker ps --filter name=alice-agent --format '{{.Names}} {{.Status}}'      # beide „healthy“
+docker ps --filter name=alice-agent-pai --format '{{.Names}} {{.Status}}'      # „healthy“
+# ... messen ...
+cd /srv/compose/automations/alice-agent-pai && docker compose --profile agent-spike down
 ```
 
-### Messen
-
-Das Mess-Skript läuft im Docker-Netz `backend` (Python 3.12, nur `httpx`):
+### Messen: je Ziel dreimal, dann mitteln (AK-16, AK-17, AK-24)
 
 ```bash
 EVAL=/srv/compose/automations/alice-agent-eval        # bzw. Pfad des Repos auf dem Server
+mkdir -p "$EVAL/results"
 run() { docker run --rm --network backend -v "$EVAL":/eval -v ~/alice-agent-catalog.json:/catalog.json:ro \
   -e CHAT_STREAM_TOKEN -w /eval python:3.12-slim sh -c \
-  "pip install -q 'httpx>=0.27,<0.29' && python -m app.measure --catalog /catalog.json $*"; }
+  "pip install -q 'httpx>=0.27,<0.29' && python -m app.measure $*"; }
 
-# Ausgangswert: heutiges System (JWT eines haushalt/admin-Nutzers); direkt am Container: --chat-path /stream/chat
-export CHAT_STREAM_TOKEN=<jwt>
-run --target chat-stream --url http://alice-chat-stream:8003 --chat-path /stream/chat --json-out /eval/out-chat-stream.json
-# Prototypen
-run --target prototype --url http://alice-agent-pai:8071 --json-out /eval/out-pai.json
-run --target prototype --url http://alice-agent-dsh:8072 --json-out /eval/out-dsh.json
+export CHAT_STREAM_TOKEN=<jwt eines haushalt/admin-Nutzers>
+for n in 1 2 3; do
+  run --catalog /catalog.json --target chat-stream --url http://alice-chat-stream:8003 --chat-path /stream/chat --json-out /eval/results/chat-$n.json
+done
+for n in 1 2 3; do
+  run --catalog /catalog.json --target prototype --url http://alice-agent-pai:8071 --json-out /eval/results/pai-$n.json
+done
+run --summarize /eval/results/chat-1.json /eval/results/chat-2.json /eval/results/chat-3.json
+run --summarize /eval/results/pai-1.json /eval/results/pai-2.json /eval/results/pai-3.json
 ```
 
-Die Ausgaben (`out-*.json`) liegen im Ordner des Mess-Skripts auf dem Server (nicht committen).
+Die Zusammenfassung gibt je Ziel das **Mittel** von Inhaltsquote und Quellenquote (gesamt und je Kategorie) und der Antwortzeiten aus. Fehlbewertungen prüfst du in den Ergebnisdateien (`answer`, `tool_calls`, `error` je Frage). Die Dateien enthalten private Daten: im Ordner `results/` lassen (gitignoriert), danach löschen.
 
 ### Szenarien (AK-18)
 
 ```bash
-ask() { docker run --rm --network backend curlimages/curl -s -m 200 -H 'content-type: application/json' \
+ask() { docker run --rm --network backend curlimages/curl -s -m 400 -H 'content-type: application/json' \
   -d "{\"question\": \"$2\"}" "$1/ask"; }
-ask http://alice-agent-pai:8071 "Welche Termine habe ich morgen?"            # Kalender-Tool: tool_calls[].name == calendar_list_events
-ask http://alice-agent-pai:8071 "Was ist mein Depot bei <Bank X> aktuell wert?"   # Hybrid: cloud_calls[].prompt enthält nur die ISIN
+for q in "Welche Termine habe ich morgen?" "Welche Termine habe ich übermorgen?" "Welche Termine habe ich nächste Woche?"; do
+  ask http://alice-agent-pai:8071 "$q"; done           # tool_calls[0].name == calendar_list_events, arguments.range gültig
+time ask http://alice-agent-pai:8071 "Was ist mein Depot bei <Bank X> aktuell wert?"   # innerhalb von 5 Minuten
 ```
 
-Dasselbe mit `http://alice-agent-dsh:8072`. Im Feld `cloud_calls` steht der vollständige Prompt jedes Cloud-Aufrufs: Er darf nur die ISIN enthalten.
+Prüfpunkte Depot: je Wertpapier mit Kurs Stückzahl, Kurs, Wert, dazu die Summe; ein Wertpapier ohne Kurs ist ohne Wert genannt; Hinweis, dass der Bestand aus den Abrechnungen berechnet ist; jeder Eintrag in `cloud_calls[].prompt` enthält nur eine ISIN. Die Wertpapierdaten sind bis PROJ-147 fehlerhaft: Geprüft wird der Mechanismus, nicht die Richtigkeit des Gesamtwerts.
 
-### Prototypen stoppen
+## 8. Ergebnisse der zweiten Runde (vom Menschen auszufüllen — AK-16, AK-17, AK-18)
 
-```bash
-cd /srv/compose/automations/alice-agent-pai && docker compose --profile agent-spike down
-cd /srv/compose/automations/alice-agent-dsh && docker compose --profile agent-spike down
-```
+Eingestellter Thinking-Modus beider Ziele: _offen_
 
-### Ergebnisse (vom Menschen auszufüllen — AK-16, AK-17, AK-18)
+| Ziel | Lauf | Inhaltsquote | Quellenquote | dokument (Inhalt/Quelle) | mehrschrittig | mail | wiki | Antwortzeit Median / Max |
+| ---- | ---- | ------------ | ------------ | ------------------------ | ------------- | ---- | ---- | ------------------------ |
+| `alice-chat-stream` | 1–3, Mittel | | | | | | | |
+| Pydantic-AI-Prototyp | 1–3, Mittel | | | | | | | |
+
+| Szenario | Ergebnis |
+| -------- | -------- |
+| Kalender: morgen / übermorgen / nächste Woche | |
+| Depotwert (Mechanismus, ≤ 5 Minuten) | |
+
+## 9. Entscheidung (AK-19, vom Menschen)
+
+**Hürde** (Spec): Pydantic AI nimmt sie, wenn (1) die Inhaltsquote im Mittel ≥ 80 % ist, (2) sie höchstens 5 Prozentpunkte unter der des Chats liegt und (3) beide Szenarien bestanden sind. Genommen: der Mensch wählt Weg A oder B anhand von Abschnitt 4 (Quellenquote und Antwortzeit ohne feste Schwelle). Nicht genommen: Weg A. Beide Ziele unter 80 %: Weg A; der Bericht nennt die Fragen, an denen beide scheitern (EC-3).
+
+**Entscheidung:** _offen._ Danach `/refine PROJ-134`.
+
+## 10. Deploy-Schritte (Mensch, nach dem Merge)
+
+Keine Datenbank-Migration, kein Frontend, keine nginx-Änderung, keine n8n-Workflows.
+
+1. **Sync und Image:** `./scripts/sync-compose.sh` (bringt die neue `alice-agent-eval` und den geänderten Prototyp auf den Server; der Sync löscht `alice-agent-dsh/` dort mit, kontrollieren). Dann `cd /srv/compose/automations/alice-agent-pai && docker compose --profile agent-spike build` (neue Abhängigkeit `tzdata`, neue `tools.json`) und mit Profil starten.
+2. **`.env`** des Prototyps behält die Werte der ersten Runde; die Vorlage wurde nur um optionale Zeilen ergänzt. `MAX_AGENT_STEPS` aus der alten `.env` entfernen oder auf 24 anheben, sonst bleibt das Schrittlimit bei 8.
+3. **Aufräumen des ausgeschiedenen Prototyps (DeepSeek Harness):**
+   ```bash
+   ssh ki.lan 'cd /srv/compose/automations/alice-agent-dsh 2>/dev/null && docker compose --profile agent-spike down --rmi local'   # Container und Image
+   ssh ki.lan 'docker rm -f alice-agent-dsh 2>/dev/null; docker rmi alice-agent-dsh-alice-agent-dsh 2>/dev/null'                  # falls noch vorhanden
+   ssh ki.lan 'rm -rf /srv/compose/automations/alice-agent-dsh'                                                                    # Verzeichnis auf dem Server
+   ```
+   - **Gateway-Client:** Zeile `agent-dsh  interactive  <key>` aus `/srv/warm/llm-gateway/clients` entfernen und `alice-llm-gateway` neu starten (liest Clients nur beim Start); Key in der Liste „gateway ready“ prüfen.
+   - **Lokale Konfiguration:** `docker/compose/automations/alice-agent-dsh/.env` (gitignoriert, liegt im lokalen Arbeitsverzeichnis, nach dem Pull ohne Rest-Verzeichnis) löschen: `rm -rf docker/compose/automations/alice-agent-dsh`.
+4. **Claude-Login** für das Depot-Szenario (falls noch nicht geschehen):
+   ```bash
+   ssh -t ki.lan 'docker run --rm -it --entrypoint claude -v /srv/warm/alice/claude:/root/.claude alice-agent-pai-alice-agent-pai'
+   ```
+   `/login` eingeben, im Browser bestätigen, mit `/exit` beenden.
+5. **Messen** nach Abschnitt 7, Ergebnisse in Abschnitt 8 eintragen, Entscheidung in Abschnitt 9, danach `/refine PROJ-134`.
+
+## 11. Ergebnisse und Befunde der ersten Runde (nicht verwertbar)
+
+> **Nicht verwertbar.** Die Prototypen hatten nicht die produktiven Tools, die Quellen wurden ungleich bewertet (siehe Befunde 1 und 2 unten). Die Tabelle bleibt zur Nachvollziehbarkeit erhalten; die zweite Runde misst unter gleichen Bedingungen neu.
+
+
+### Messwerte der ersten Runde
 
 | Ziel                               | Lauf | Gesamtquote | dokument | mehrschrittig | mail   | wiki   | Antwortzeit Median / Max | Kalender   | Hybrid |
 | ---------------------------------- | ---- | ----------- | -------- | ------------- | ------ | ------ | ------------------------ | ---------- | ------ |
@@ -198,19 +284,7 @@ Mittelwerte aus je drei Läufen: Chat 45,6 %, DeepSeek Harness 78,9 %, Pydantic 
 5. Die `--json-out`-Dateien enthalten keine Antworten; Fehlbewertungen lassen sich nicht nachprüfen.
 6. Auch der Chat überschritt bei 3 Anfragen das Kontextfenster (bis 99k Tokens) — unabhängig vom Spike relevant.
 
-### Go/No-Go (AK-19, vom Menschen)
-
-Regeln aus der Spec: **Go** für einen Kandidaten, wenn beide Szenarien live funktionieren, die Gesamtquote ≥ 80 % ist und mindestens 10 Prozentpunkte über dem Ausgangswert liegt (erreicht schon der Ausgangswert ≥ 80 %, gilt nur die 10-Punkte-Bedingung). Beide Go: höhere Gesamtquote; innerhalb von 5 Punkten entscheiden die Papier-Kriterien (Abschnitt 2). Beide No-Go: (a) Prototyp für den drittbesten Kandidaten (LangGraph, 14 Punkte) als neues Feature oder (b) `/refine PROJ-134` auf eine Verbesserung der bestehenden Tool-Schleife. Antwortzeit ohne harte Schwelle.
-
-**Entscheidung:** _offen._ Nach den Regeln wäre derzeit keiner „Go“ (Hybrid-Szenario bei beiden gescheitert). Wegen der Befunde 1 und 2 ist der Vergleich nicht fair: erst nachbessern und neu messen, dann entscheiden.
-
-## 7. Hinweise für die Entscheidung
-
-- Der DeepSeek Harness ist **kein Framework im Sinn einer Bibliothek**, sondern ein Produkt mit Plugin-System. Einbettung heißt: Prozess je Anfrage plus MCP. Für PROJ-134 (SSE, Sessions, Gedächtnis im bestehenden Python-Dienst) wäre das ein Architekturbruch (zweite Laufzeit, Prozess-Management, eigener Sitzungsspeicher). Das gehört in die Abwägung, auch wenn die Quote gut ist.
-- Die Papier-Wertung für Reife und Stack-Passung ist bei beiden Prototypen durch die Messläufe **nicht** überprüfbar; sie bleibt eine Einschätzung der Factory.
-- Offene Punkte für die Messläufe: Der JWT für `alice-calendar` (`CALENDAR_TOKEN`) läuft ab; für lange Läufe ein ausreichend langes Token verwenden. Die Tool-Schemas der Prototypen sind gekürzte Kopien; weichen sie später von `alice-chat-stream` ab, ist der Vergleich nicht mehr fair.
-
-## 8. Deployment
+## 12. Deployment der ersten Runde (historisch)
 
 **Deployed am 2026-12-05** (von `dev`, nach Merge von PR #56). Keine Datenbank-Migration, kein Frontend, keine nginx-Änderung, keine n8n-Workflows.
 

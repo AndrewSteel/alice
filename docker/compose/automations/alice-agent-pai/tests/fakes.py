@@ -15,6 +15,9 @@ CORPUS = json.load(open(os.path.join(os.path.dirname(__file__), "..", "..", "ali
                         encoding="utf-8"))
 
 
+RANGES = ["today", "tomorrow", "day_after_tomorrow", "this_week", "next_week", "date", "next"]
+
+
 class _Server:
     def __init__(self, handler_cls):
         self.srv = ThreadingHTTPServer(("127.0.0.1", 0), handler_cls)
@@ -57,6 +60,7 @@ class MockTools(_Server):
     def __init__(self):
         self.requests: list = []
         self.down = False
+        self.extra_securities: list = []     # more rows for query_securities (tests)
         super().__init__(_ToolHandler)
 
     def run(self, tool: str, body: dict) -> dict:
@@ -77,8 +81,11 @@ class MockTools(_Server):
         if tool == "query_securities":
             res = [{"source_id": d["source_id"], "title": d["title"], "isin": d["isin"], "quantity": d["quantity"],
                     "amount": d["amount"], "security_name": d["security_name"]}
-                   for d in CORPUS["documents"] if d.get("isin")]
+                   for d in CORPUS["documents"] if d.get("isin")] + self.extra_securities
             return {"mode": "list", "results": res}
+        if tool == "query_invoices":      # a result far beyond any context window (AK-26)
+            return {"mode": "list", "results": [{"source_id": f"inv{i:09d}", "title": f"Rechnung {i}", "text": "x" * 200}
+                                                for i in range(2000)]}
         if tool == "wiki_search":
             return {"results": [{"id": p["id"], "type": p["type"], "title": p["title"]}
                                 for p in CORPUS["wiki"] if hit(p["title"] + p["text"])]}
@@ -86,7 +93,9 @@ class MockTools(_Server):
             p = next((p for p in CORPUS["wiki"] if p["id"] == args.get("page_id")), None)
             return {"kind": "wiki_page", **p} if p else {"error": "not_found", "message": "Seite nicht gefunden"}
         if tool == "list_events":
-            return {"status": "ok", "events": CORPUS["calendar"]}
+            if args.get("range") not in RANGES:
+                return {"error": "invalid_range", "message": f"range muss einer von {RANGES} sein"}
+            return {"status": "ok", "range": args["range"], "events": CORPUS["calendar"]}
         return {"error": "unknown_tool", "message": tool}
 
 
@@ -120,9 +129,15 @@ def decide(question: str, messages: list):
         return "answer", "Vermieterin ist Frau Beispiel (Quelle: Mietwohnung Musterweg)."
     if "termine" in q or "kalender" in q:
         if n == 0:
-            return "calls", [("calendar_list_events", {"range": "week"})]
+            rng = ("day_after_tomorrow" if "übermorgen" in q else "tomorrow" if "morgen" in q
+                   else "next_week" if "nächste woche" in q else "this_week")
+            return "calls", [("calendar_list_events", {"range": rng})]
         ev = results[0]["events"][0]
         return "answer", f"Du hast den Termin {ev['title']} (Kalender)."
+    if "alle rechnungen" in q:
+        if n == 0:
+            return "calls", [("query_invoices", {"mode": "list"})]
+        return "answer", "Das sind alle Rechnungen."
     if "depot" in q:
         if n == 0:
             return "calls", [("query_securities", {"mode": "list", "depot": "Testbank"})]
@@ -139,7 +154,10 @@ def decide(question: str, messages: list):
         if not prices:
             held = ", ".join(f"{r['quantity']} Stueck {r['security_name']}" for r in rows)
             return "answer", f"Bestand laut Wertpapierabrechnungen: {held}. Der aktuelle Kurs konnte nicht ermittelt werden."
-        return "answer", f"Der Depotwert bei der Testbank betraegt {results[-1]['total']:.2f} EUR (Quelle: Wertpapierabrechnung Testbank)."
+        lines = "; ".join(f"{p['quantity']} Stueck {p['isin']} zu {p['price']} = {p['value']:.2f} EUR"
+                          for p in results[-1]["positions"])
+        return "answer", (f"{lines}. Der Depotwert bei der Testbank betraegt {results[-1]['total']:.2f} EUR "
+                          "(Quelle: Wertpapierabrechnung Testbank).")
     return "answer", "Dazu kann ich nichts sagen."
 
 
@@ -152,6 +170,10 @@ class _LLMHandler(BaseHTTPRequestHandler):
         owner: FakeLLM = self.server.owner
         owner.requests.append({"body": body, "auth": self.headers.get("authorization")})
         msgs = body["messages"]
+        if owner.max_chars and sum(len(json.dumps(m)) for m in msgs) > owner.max_chars:
+            return _json(self, 400, {"error": {"message": "This model's maximum context length is 32768 tokens. "
+                                              "However, your messages resulted in too many tokens.",
+                                              "type": "invalid_request_error", "code": "context_length_exceeded"}})
         question = next(m["content"] for m in reversed(msgs) if m["role"] == "user")
         if isinstance(question, list):
             question = " ".join(p.get("text", "") for p in question)
@@ -172,6 +194,7 @@ class _LLMHandler(BaseHTTPRequestHandler):
 class FakeLLM(_Server):
     def __init__(self):
         self.requests: list = []
+        self.max_chars = 0      # >0: refuse larger requests with a context error
         super().__init__(_LLMHandler)
 
     @property

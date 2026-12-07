@@ -45,7 +45,6 @@ STACKS ?= \
   automations/alice-wiki-ingest \
   automations/alice-wiki-view \
   automations/alice-agent-pai \
-  automations/alice-agent-dsh \
   ai/ollama \
   ai/llama-3090 \
   ai/openwebui \

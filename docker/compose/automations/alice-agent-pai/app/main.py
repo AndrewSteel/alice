@@ -25,6 +25,7 @@ async def lifespan(app: FastAPI):
     app.state.settings = Settings.from_env()
     app.state.client = httpx.AsyncClient()
     app.state.model = None   # tests inject a model
+    app.state.clock = None   # tests inject a fixed clock
     yield
     await app.state.client.aclose()
 
@@ -41,7 +42,7 @@ async def health():
 @app.post("/ask")
 async def ask(body: AskRequest):
     try:
-        return await agent.ask(body.question, app.state.settings, app.state.client, app.state.model)
+        return await agent.ask(body.question, app.state.settings, app.state.client, app.state.model, app.state.clock)
     except Exception as exc:
         logger.exception("ask failed")
         return JSONResponse(status_code=502, content={"error": "agent_failed", "message": exc.__class__.__name__})
