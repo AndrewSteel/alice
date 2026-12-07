@@ -187,11 +187,22 @@ Lauf 3: ask http://alice-agent-pai:8071 "Welche Termine habe ich in der 1. Kalen
 
 Dasselbe mit `http://alice-agent-dsh:8072`.
 
+### Befunde zur Messung (2026-12-07)
+
+Mittelwerte aus je drei Läufen: Chat 45,6 %, DeepSeek Harness 78,9 %, Pydantic AI 82,2 %. **Diese Quoten sind keine Entscheidungsgrundlage:**
+
+1. **Die Prototypen hatten nicht die produktiven Tools (AK-9 nicht erfüllt, im QA-Bericht als erfüllt geführt).** In `tools.json` beider Prototypen fehlen `query_bookings`, `query_statements`, `query_invoices`, `query_contracts` und `search_images`; bei den übrigen sind Parameter (u. a. Zeitraum, Absender) und Beschreibungen stark gekürzt. Folge: Summenfragen sind kaum lösbar, das Kontextfenster (32k) läuft über (HTTP 502: Pydantic AI 14×, DeepSeek Harness 3×).
+2. **Quellen werden ungleich bewertet.** Bei den Prototypen zählt jede `source_id` aus irgendeinem Tool-Ergebnis als genannte Quelle, auch nicht zitierte; beim Chat nur die Karten der Suche (`vision_results`) und Wiki-Seiten, nichts aus `query_*`/`get_source_details`. Nur nach Kernaussage gewertet: Chat **91,1 %** (mehrschrittig 93 %, mail 67 %), Pydantic AI 82,2 %, DeepSeek Harness 81,1 %.
+3. **Kalender:** „morgen“ richtig. „übermorgen“: DeepSeek Harness nannte den Tag und Termin von morgen; Pydantic AI beim ersten Versuch ein falsches Datum, beim zweiten richtig. Das Tool-Schema nennt den ungültigen Wert `week` statt der gültigen Werte (u. a. `day_after_tomorrow`); der System-Prompt enthält kein aktuelles Datum.
+4. **Hybrid-Szenario (Depotwert) bei beiden gescheitert:** Pydantic AI erreichte das Schrittlimit (`MAX_AGENT_STEPS=8`), DeepSeek Harness lieferte nach 170 s (Zeitlimit) eine leere Antwort. Die geprüften Cloud-Prompts enthielten nur die ISIN.
+5. Die `--json-out`-Dateien enthalten keine Antworten; Fehlbewertungen lassen sich nicht nachprüfen.
+6. Auch der Chat überschritt bei 3 Anfragen das Kontextfenster (bis 99k Tokens) — unabhängig vom Spike relevant.
+
 ### Go/No-Go (AK-19, vom Menschen)
 
 Regeln aus der Spec: **Go** für einen Kandidaten, wenn beide Szenarien live funktionieren, die Gesamtquote ≥ 80 % ist und mindestens 10 Prozentpunkte über dem Ausgangswert liegt (erreicht schon der Ausgangswert ≥ 80 %, gilt nur die 10-Punkte-Bedingung). Beide Go: höhere Gesamtquote; innerhalb von 5 Punkten entscheiden die Papier-Kriterien (Abschnitt 2). Beide No-Go: (a) Prototyp für den drittbesten Kandidaten (LangGraph, 14 Punkte) als neues Feature oder (b) `/refine PROJ-134` auf eine Verbesserung der bestehenden Tool-Schleife. Antwortzeit ohne harte Schwelle.
 
-**Entscheidung:** _offen — nach den Messläufen hier eintragen (gewähltes Framework oder No-Go-Weg a/b, mit Begründung)._
+**Entscheidung:** _offen._ Nach den Regeln wäre derzeit keiner „Go“ (Hybrid-Szenario bei beiden gescheitert). Wegen der Befunde 1 und 2 ist der Vergleich nicht fair: erst nachbessern und neu messen, dann entscheiden.
 
 ## 7. Hinweise für die Entscheidung
 
