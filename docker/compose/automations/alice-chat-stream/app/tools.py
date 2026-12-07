@@ -8,9 +8,12 @@ Tools advertised to the LLM:
                          → POST ARCHIVE_TOOLS_URL/internal/tools/<name>  (alice-search-tools, PROJ-128; no n8n)
   - wiki_search, wiki_read_page
                          → POST WIKI_TOOLS_URL/internal/tools/<name>     (alice-wiki-view, PROJ-132; no n8n)
-  - home_assistant       → POST N8N_TOOL_HA_URL      (only if URL is set)
+  - home_assistant       → ha_tool.py: intent match + direct HA call + alice.check_ha_permission (PROJ-134, no n8n)
   - remember             → direct write to alice.user_profiles
   - recall               → direct read from Weaviate AliceMemory
+
+PROJ-134: every own tool is ONE entry in REGISTRY (registry.py); tool list, dispatch and access check derive from
+it. MCP tools (mcp_client.py) are added per request by streaming.py.
 
 Each tool returns a dict that is given verbatim back to Ollama as the
 tool result. Errors are returned as {"error": "..."} so the LLM can
@@ -24,7 +27,7 @@ from typing import Any
 
 import httpx
 
-from . import memory
+from . import ha_tool, memory, registry
 
 logger = logging.getLogger("alice-chat-stream.tools")
 
@@ -32,7 +35,6 @@ logger = logging.getLogger("alice-chat-stream.tools")
 ARCHIVE_TOOLS_URL = os.environ.get("ARCHIVE_TOOLS_URL", "").strip().rstrip("/")
 # alice-wiki-view (PROJ-132): LLM wiki search and page reading
 WIKI_TOOLS_URL = os.environ.get("WIKI_TOOLS_URL", "").strip().rstrip("/")
-N8N_TOOL_HA_URL = os.environ.get("N8N_TOOL_HA_URL", "").strip()
 TOOL_TIMEOUT_SECONDS = float(os.environ.get("TOOL_TIMEOUT_SECONDS", "40"))
 
 # PROJ-121: documents, images and mails (the archive) are open to every
@@ -55,33 +57,31 @@ WIKI_ACCESS_DENIED = {
 }
 
 
-async def archive_access(user_id: str) -> bool:
-    """True when the user may search documents, images and mails.
-
-    The role is read fresh from alice.users, never from the JWT: voice-gateway
-    tokens always carry the same role and tokens issued before the PROJ-121
-    migration still say 'user'. Any lookup failure denies access."""
+async def user_role(user_id: str) -> str | None:
+    """Role of the user, read fresh from alice.users, never from the JWT: voice-gateway tokens always carry the
+    same role and tokens issued before the PROJ-121 migration still say 'user'. None on any lookup failure."""
     try:
-        role = await memory.pool().fetchval(
+        return await memory.pool().fetchval(
             "SELECT role FROM alice.users WHERE id = $1::uuid AND is_active",
             user_id,
         )
     except Exception as exc:
-        logger.warning("Archive access lookup failed for %s: %s", user_id, exc)
-        return False
-    return role in ARCHIVE_ROLES
+        logger.warning("Role lookup failed for %s: %s", user_id, exc)
+        return None
+
+
+async def archive_access(user_id: str) -> bool:
+    """True when the user may search documents, images and mails (admin, haushalt). Any lookup failure denies."""
+    return await user_role(user_id) in ARCHIVE_ROLES
 
 
 # ---------------------------------------------------------------------------
 # Tool schema (Ollama function-calling format)
 # ---------------------------------------------------------------------------
 def tool_schema(archive_access: bool = False) -> list[dict]:
-    """Tools offered to the LLM. Without archive access the document, image
+    """Own tools offered to the LLM. Without archive access the document, image
     and mail tools are left out (PROJ-121)."""
-    schema = _full_schema()
-    if archive_access:
-        return schema
-    return [t for t in schema if t["function"]["name"] not in ARCHIVE_TOOLS | WIKI_TOOLS]
+    return REGISTRY.schema(archive_access)
 
 
 def _fn(name: str, description: str, properties: dict, required: list[str] | None = None) -> dict:
@@ -299,61 +299,69 @@ def _wiki_schema() -> list[dict]:
     ]
 
 
-def _full_schema() -> list[dict]:
-    schema: list[dict] = _archive_schema() + _wiki_schema() + [
-        {
-            "type": "function",
-            "function": {
-                "name": "remember",
-                "description": "Speichert dauerhaft eine Information über den Nutzer (Fakt oder Präferenz).",
-                "parameters": {
-                    "type": "object",
-                    "properties": {
-                        "key": {"type": "string", "description": "Kurzer Bezeichner, z.B. 'lieblingsfarbe'"},
-                        "value": {"type": "string", "description": "Wert, z.B. 'blau'"},
-                    },
-                    "required": ["key", "value"],
-                },
-            },
-        },
-        {
-            "type": "function",
-            "function": {
-                "name": "recall",
-                "description": "Sucht semantisch in vergangenen Gesprächen.",
-                "parameters": {
-                    "type": "object",
-                    "properties": {
-                        "query": {"type": "string"},
-                        "limit": {"type": "integer", "description": "Default 5"},
-                    },
-                    "required": ["query"],
-                },
-            },
-        },
-    ]
-    if N8N_TOOL_HA_URL:
-        schema.append({
-            "type": "function",
-            "function": {
-                "name": "home_assistant",
-                "description": (
-                    "Steuert Home-Assistant-Geräte. Nur verwenden, wenn der Nutzer "
-                    "explizit etwas im Smart Home tun möchte (Licht, Heizung, ...)."
-                ),
-                "parameters": {
-                    "type": "object",
-                    "properties": {
-                        "command": {
-                            "type": "string",
-                            "description": "Natürlich-sprachlicher Befehl, z.B. 'Wohnzimmerlicht einschalten'",
-                        },
-                    },
-                    "required": ["command"],
-                },
-            },
-        })
-    return schema
+_REMEMBER_SCHEMA = {"type": "object", "properties": {
+    "key": {"type": "string", "description": "Kurzer Bezeichner, z.B. 'lieblingsfarbe'"},
+    "value": {"type": "string", "description": "Wert, z.B. 'blau'"}}, "required": ["key", "value"]}
+_RECALL_SCHEMA = {"type": "object", "properties": {
+    "query": {"type": "string"}, "limit": {"type": "integer", "description": "Default 5"}}, "required": ["query"]}
+_HA_SCHEMA = {"type": "object", "properties": {"command": {
+    "type": "string", "description": "Natürlich-sprachlicher Befehl, z.B. 'Wohnzimmerlicht einschalten'"}},
+    "required": ["command"]}
+_HA_DESCRIPTION = ("Steuert Home-Assistant-Geräte. Nur verwenden, wenn der Nutzer "
+                   "explizit etwas im Smart Home tun möchte (Licht, Heizung, ...).")
+
+
+async def _archive_handler(name: str, args: dict, ctx: registry.ToolContext) -> dict:
+    return await _call_archive_tool(name, args, ctx.user_id, ctx.client)
+
+
+async def _wiki_handler(name: str, args: dict, ctx: registry.ToolContext) -> dict:
+    return await _call_wiki_tool(name, args, ctx.user_id, ctx.client)
+
+
+async def _remember_handler(name: str, args: dict, ctx: registry.ToolContext) -> dict:
+    key = str(args.get("key") or "").strip()
+    value = args.get("value")
+    if not key:
+        return {"error": "remember: key ist erforderlich"}
+    await memory.upsert_profile_fact(ctx.user_id, key, value)
+    return {"success": True, "stored": {"key": key}}
+
+
+async def _recall_handler(name: str, args: dict, ctx: registry.ToolContext) -> dict:
+    query = str(args.get("query") or "").strip()
+    limit = int(args.get("limit") or 5)
+    return {"results": await memory.recall_long_term(ctx.user_id, query, limit=limit)}
+
+
+async def _ha_handler(name: str, args: dict, ctx: registry.ToolContext) -> dict:
+    return await ha_tool.execute(args, ctx.user_id, ctx.client)
+
+
+def _register_builtins(reg: registry.Registry) -> None:
+    """The tools of the chat before PROJ-134, in their historic order. Status texts of these tools live in
+    streaming.py (`_build_tool_status`); new entries bring their own `status`."""
+    for legacy in _archive_schema():
+        fn = legacy["function"]
+        reg.register(registry.ToolSpec(
+            fn["name"], fn["description"], fn["parameters"], _archive_handler,
+            access=registry.ACCESS_ARCHIVE, denied=ACCESS_DENIED, legacy_schema=legacy))
+    for legacy in _wiki_schema():
+        fn = legacy["function"]
+        reg.register(registry.ToolSpec(
+            fn["name"], fn["description"], fn["parameters"], _wiki_handler,
+            access=registry.ACCESS_ARCHIVE, denied=WIKI_ACCESS_DENIED, legacy_schema=legacy))
+    reg.register(registry.ToolSpec(
+        "remember", "Speichert dauerhaft eine Information über den Nutzer (Fakt oder Präferenz).",
+        _REMEMBER_SCHEMA, _remember_handler))
+    reg.register(registry.ToolSpec(
+        "recall", "Sucht semantisch in vergangenen Gesprächen.", _RECALL_SCHEMA, _recall_handler))
+    reg.register(registry.ToolSpec(
+        "home_assistant", _HA_DESCRIPTION, _HA_SCHEMA, _ha_handler, enabled=ha_tool.configured))
+
+
+REGISTRY = registry.Registry()
+_register_builtins(REGISTRY)
 
 
 # ---------------------------------------------------------------------------
@@ -369,40 +377,16 @@ async def execute_tool(
 ) -> dict[str, Any]:
     """
     Run a single tool call. Always returns a dict — never raises.
-    Archive tools without archive access return ACCESS_DENIED (PROJ-121).
+    Archive tools without archive access return their access_denied result (PROJ-121).
+    An unknown tool name yields an error result; the tool loop goes on (AK-4).
     """
-    if name in ARCHIVE_TOOLS | WIKI_TOOLS and not archive_access:
-        return dict(WIKI_ACCESS_DENIED if name in WIKI_TOOLS else ACCESS_DENIED)
-    try:
-        if name in ARCHIVE_TOOLS:
-            return await _call_archive_tool(name, args, user_id, client)
-        if name in WIKI_TOOLS:
-            return await _call_wiki_tool(name, args, user_id, client)
-
-        if name == "home_assistant":
-            if not N8N_TOOL_HA_URL:
-                return {"error": "Home-Assistant-Tool ist nicht konfiguriert."}
-            return await _call_n8n_ha({
-                "user_id": user_id,
-                "command": str(args.get("command") or "").strip(),
-            }, client)
-
-        if name == "remember":
-            key = str(args.get("key") or "").strip()
-            value = args.get("value")
-            if not key:
-                return {"error": "remember: key ist erforderlich"}
-            await memory.upsert_profile_fact(user_id, key, value)
-            return {"success": True, "stored": {"key": key}}
-
-        if name == "recall":
-            query = str(args.get("query") or "").strip()
-            limit = int(args.get("limit") or 5)
-            results = await memory.recall_long_term(user_id, query, limit=limit)
-            return {"results": results}
-
+    spec = REGISTRY.get(name)
+    if spec is None:
         return {"error": f"Unbekanntes Tool: {name}"}
-
+    if spec.access == registry.ACCESS_ARCHIVE and not archive_access:
+        return dict(spec.denied or ACCESS_DENIED)
+    try:
+        return await spec.handler(name, args, registry.ToolContext(user_id, client, archive_access))
     except httpx.TimeoutException:
         logger.warning("Tool %s timed out", name)
         return {"error": "timeout", "tool": name}
@@ -452,27 +436,3 @@ async def _call_wiki_tool(name: str, args: dict, user_id: str, client: httpx.Asy
     if resp.status_code >= 400 or not isinstance(data, dict):
         return dict(unavailable)
     return data
-
-
-async def _call_n8n_ha(payload: dict, client: httpx.AsyncClient) -> dict:
-    resp = await client.post(
-        N8N_TOOL_HA_URL,
-        json=payload,
-        timeout=TOOL_TIMEOUT_SECONDS,
-    )
-    return _parse_n8n_response(resp)
-
-
-def _parse_n8n_response(resp: httpx.Response) -> dict:
-    if resp.status_code >= 500:
-        return {"error": f"n8n returned HTTP {resp.status_code}"}
-    try:
-        data = resp.json()
-    except Exception:
-        return {"error": "Invalid JSON from n8n", "body": resp.text[:500]}
-    # n8n webhook responses can be a list of items or a single object
-    if isinstance(data, list) and data:
-        return data[0] if isinstance(data[0], dict) else {"results": data}
-    if isinstance(data, dict):
-        return data
-    return {"results": data}

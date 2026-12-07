@@ -5,7 +5,7 @@ import httpx
 
 from app import measure
 from app.catalog import load_catalog
-from app.targets import ChatStreamTarget, PrototypeTarget
+from app.targets import ChatStreamTarget
 
 from .conftest import mock_client, sse
 
@@ -31,13 +31,35 @@ def answers_by_question(questions):
     raise AssertionError(questions)
 
 
-def prototype_handler(request: httpx.Request):
-    return httpx.Response(200, json=answers_by_question(json.loads(request.content)["question"]))
+def as_stream(body: dict) -> httpx.Response:
+    """SSE answer of the chat for a {"answer", "sources", "tool_calls"} table entry (sources via vision/wiki events)."""
+    events = [{"type": "tool_start", "tool": c["name"], "query": "x", "status": "Suche"} for c in body.get("tool_calls", [])]
+    events += [{"type": "tool_end", "tool": c["name"], "ok": True} for c in body.get("tool_calls", [])]
+    ids = [x["id"] if isinstance(x, dict) else x for x in body.get("sources", [])]
+    if ids:
+        events.append({"type": "wiki_pages", "ids": ids})
+    events += [{"type": "token", "content": body["answer"]}, {"type": "done", "usage": {}}, "[DONE]"]
+    return httpx.Response(200, content=sse(*events), headers={"content-type": "text/event-stream"})
 
 
-def test_run_with_perfect_prototype(example_catalog_path, capsys):  # AK-4
+def chat(handler):
+    """Chat target whose handler answers with {"question"} -> JSON body (converted to SSE) or a ready response."""
+    def wrapped(request):
+        resp = handler(request)
+        if isinstance(resp, httpx.Response) and resp.headers.get("content-type", "").startswith("application/json") \
+                and resp.status_code == 200:
+            return as_stream(json.loads(resp.content))
+        return resp
+    return ChatStreamTarget("http://t", "tok", 5, mock_client(wrapped))
+
+
+def perfect_handler(request: httpx.Request):
+    return httpx.Response(200, json=answers_by_question(json.loads(request.content)["content"]))
+
+
+def test_run_with_perfect_chat(example_catalog_path, capsys):  # AK-4
     qs = load_catalog(example_catalog_path)
-    results = measure.run(qs, PrototypeTarget("http://t", 5, mock_client(prototype_handler)))
+    results = measure.run(qs, chat(perfect_handler))
     s = measure.report(results)
     out = capsys.readouterr().out
     assert s["content_rate"] == 100.0 and s["source_rate"] == 100.0 and s["content"] == 8
@@ -50,14 +72,14 @@ def test_run_with_perfect_prototype(example_catalog_path, capsys):  # AK-4
 
 def test_rates_are_separate_per_category(example_catalog_path):  # AK-4
     def handler(request):
-        question = json.loads(request.content)["question"]
+        question = json.loads(request.content)["content"]
         body = answers_by_question(question)
         if "Mietkaution" in question:
             body["answer"] = "keine Ahnung"                        # content and source missing
         if "Zahnarzt" in question:
             body["answer"] = "Montag"                              # content right, source not named
         return httpx.Response(200, json=body)
-    results = measure.run(load_catalog(example_catalog_path), PrototypeTarget("http://t", 5, mock_client(handler)))
+    results = measure.run(load_catalog(example_catalog_path), chat(handler))
     s = measure.summary(results)
     assert (s["per_category"]["wiki"]["content_rate"], s["per_category"]["wiki"]["source_rate"]) == (50.0, 50.0)
     assert (s["per_category"]["mail"]["content_rate"], s["per_category"]["mail"]["source_rate"]) == (100.0, 50.0)
@@ -67,12 +89,12 @@ def test_rates_are_separate_per_category(example_catalog_path):  # AK-4
 
 def test_source_only_in_side_channels_does_not_count(example_catalog_path):  # AK-5
     def handler(request):
-        body = answers_by_question(json.loads(request.content)["question"])
+        body = answers_by_question(json.loads(request.content)["content"])
         body["answer"] = body["answer"].split(" (")[0].split(" [")[0]      # core stays, source name removed
         body["sources"] = ["Stromrechnung Stadtwerke Musterstadt 2024", "Mietvertrag Musterweg 5", "wiki-mietwohnung"]
         body["tool_calls"][0]["result"] = body["sources"]
         return httpx.Response(200, json=body)
-    results = measure.run(load_catalog(example_catalog_path), PrototypeTarget("http://t", 5, mock_client(handler)))
+    results = measure.run(load_catalog(example_catalog_path), chat(handler))
     s = measure.summary(results)
     assert s["content_rate"] == 100.0 and s["source_rate"] == 0.0
 
@@ -88,9 +110,9 @@ def test_error_and_timeout_count_as_wrong_and_run_continues(example_catalog_path
         if n == 2:
             return httpx.Response(500)
         if n == 3:
-            return httpx.Response(200, text="not json")
-        return httpx.Response(200, json=answers_by_question(json.loads(request.content)["question"]))
-    results = measure.run(load_catalog(example_catalog_path), PrototypeTarget("http://t", 5, mock_client(handler)))
+            return httpx.Response(200, content=sse({"type": "error", "message": "Fehler im Stream"}, "[DONE]"))
+        return httpx.Response(200, json=answers_by_question(json.loads(request.content)["content"]))
+    results = measure.run(load_catalog(example_catalog_path), chat(handler))
     assert len(results) == 8 and len(calls) == 8
     assert [(r.verdict.content, r.verdict.source) for r in results[:3]] == [(False, False)] * 3
     assert all(r.verdict.reason.startswith("Fehler/Zeitüberschreitung") for r in results[:3])
@@ -142,7 +164,7 @@ def test_chat_stream_error_event_is_wrong():
 def test_main_aborts_on_invalid_catalog(tmp_path, capsys):  # AK-3
     f = tmp_path / "c.json"
     f.write_text(json.dumps({"questions": [{"id": "kaputt-7", "category": "mail", "question": "?", "core": ["a"]}]}))
-    code = measure.main(["--catalog", str(f), "--target", "prototype", "--url", "http://unused"])
+    code = measure.main(["--catalog", str(f), "--target", "chat-stream", "--url", "http://unused"])
     err = capsys.readouterr().err
     assert code == 2 and "kaputt-7" in err and "sources" in err
 
@@ -151,11 +173,12 @@ def test_main_uses_catalog_from_given_path_outside_repo(tmp_path, monkeypatch, c
     f = tmp_path / "outside.json"
     f.write_text(json.dumps({"questions": [{"id": "ext-1", "category": "wiki", "question": "Wer?", "core": ["Beispiel"],
                                             "sources": ["wiki-x"]}]}))
-    monkeypatch.setattr(measure, "PrototypeTarget",
-                        lambda url, timeout: PrototypeTarget(url, timeout, mock_client(
-                            lambda r: httpx.Response(200, json={"answer": "Beispiel (wiki-x)", "sources": []}))))
+    monkeypatch.setenv("CHAT_STREAM_TOKEN", "tok")
+    monkeypatch.setattr(measure, "ChatStreamTarget",
+                        lambda url, token, timeout, path: chat(
+                            lambda r: httpx.Response(200, json={"answer": "Beispiel (wiki-x)", "sources": []})))
     out_json = tmp_path / "out.json"
-    code = measure.main(["--catalog", str(f), "--target", "prototype", "--url", "http://t", "--json-out", str(out_json)])
+    code = measure.main(["--catalog", str(f), "--target", "chat-stream", "--url", "http://t", "--json-out", str(out_json)])
     assert code == 0 and "ext-1" in capsys.readouterr().out
     assert json.loads(out_json.read_text())["summary"]["total"] == 1
 
@@ -175,37 +198,37 @@ def test_result_file_has_answer_tool_calls_and_error(tmp_path, example_catalog_p
         n.append(1)
         if len(n) == 1:
             return httpx.Response(500)
-        return httpx.Response(200, json=answers_by_question(json.loads(request.content)["question"]))
+        return httpx.Response(200, json=answers_by_question(json.loads(request.content)["content"]))
     out = tmp_path / "r" / "res.json"                      # directory is created
     from app import catalog
     import app.measure as m
-    results = m.run(catalog.load_catalog(example_catalog_path), PrototypeTarget("http://t", 5, mock_client(handler)))
-    doc = m.result_document("prototype", results)
+    results = m.run(catalog.load_catalog(example_catalog_path), chat(handler))
+    doc = m.result_document("chat-stream", results)
     out.parent.mkdir()
     out.write_text(json.dumps(doc, ensure_ascii=False))
     doc = json.loads(out.read_text())
     first, second = doc["questions"][:2]
     assert first["error"] == "HTTP 500" and first["answer"] == "" and first["content"] is False
     assert second["answer"].startswith("3 Monate") and second["tool_calls"][0]["name"] == "search_documents"
-    assert doc["target"] == "prototype"
+    assert doc["target"] == "chat-stream"
 
 
 def test_summarize_means_over_several_runs(tmp_path, example_catalog_path, capsys):  # AK-24
     files = []
     for run_no, broken in enumerate(["", "Mietkaution", "Mietkaution"]):
         def handler(request, broken=broken):
-            body = answers_by_question(json.loads(request.content)["question"])
-            if broken and broken in json.loads(request.content)["question"]:
+            body = answers_by_question(json.loads(request.content)["content"])
+            if broken and broken in json.loads(request.content)["content"]:
                 body["answer"] = "weiss ich nicht"
             return httpx.Response(200, json=body)
-        results = measure.run(load_catalog(example_catalog_path), PrototypeTarget("http://t", 5, mock_client(handler)))
+        results = measure.run(load_catalog(example_catalog_path), chat(handler))
         f = tmp_path / f"run{run_no}.json"
-        f.write_text(json.dumps(measure.result_document("prototype", results)))
+        f.write_text(json.dumps(measure.result_document("chat-stream", results)))
         files.append(str(f))
     assert measure.main(["--summarize", *files]) == 0
     out = capsys.readouterr().out
     # content: 100, 87.5, 87.5 -> 91.7; wiki: 100, 50, 50 -> 66.7
-    assert "Ziel prototype: Mittel über 3" in out
+    assert "Ziel chat-stream: Mittel über 3" in out
     assert "Inhaltsquote 91.7 %" in out and "Quellenquote 91.7 %" in out
     assert "wiki" in out and "Inhalt  66.7 %" in out
 
@@ -217,7 +240,8 @@ def test_chat_stream_needs_token(monkeypatch, capsys):
 
 
 def test_min_rate_exit_code(monkeypatch):
-    monkeypatch.setattr(measure, "PrototypeTarget",
-                        lambda url, timeout: PrototypeTarget(url, timeout, mock_client(
-                            lambda r: httpx.Response(200, json={"answer": "nix", "sources": []}))))
-    assert measure.main(["--target", "prototype", "--url", "http://t", "--min-rate", "80"]) == 1
+    monkeypatch.setenv("CHAT_STREAM_TOKEN", "tok")
+    monkeypatch.setattr(measure, "ChatStreamTarget",
+                        lambda url, token, timeout, path: chat(
+                            lambda r: httpx.Response(200, json={"answer": "nix", "sources": []})))
+    assert measure.main(["--target", "chat-stream", "--url", "http://t", "--min-rate", "80"]) == 1

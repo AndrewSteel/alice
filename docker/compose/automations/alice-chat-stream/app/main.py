@@ -25,7 +25,8 @@ from fastapi.responses import Response, StreamingResponse
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel, Field, field_validator
 
-from . import admin_dashboard, calendar_tools, ha_path, lists_replies, lists_tools, memory, metrics, streaming, tools
+from . import (admin_dashboard, calendar_tools, ha_path, ha_tool, lists_replies, lists_tools, mcp_client, memory,
+               metrics, streaming, tools)
 from . import timer_scheduler as _timer_scheduler
 from . import timers as _timers
 from .auth import verify_jwt
@@ -70,6 +71,9 @@ scheduler = _timer_scheduler.TimerScheduler(memory.pool)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # PROJ-134: a broken MCP configuration fails at startup with a clear message, not on the first request
+    for srv in mcp_client.manager().servers.values():
+        logger.info("MCP server configured: %s (roles: %s)", srv.cfg.name, ",".join(sorted(srv.cfg.roles)))
     await memory.init_pool()
     scheduler.start()  # PROJ-85 — timer expiry watcher + startup reconcile
     try:
@@ -444,6 +448,10 @@ async def stream_chat_endpoint(
     # PROJ-121: documents / images / mails only for admin and haushalt (role
     # read fresh from the DB; guests and unrecognised speakers are declined).
     archive_ok = await tools.archive_access(user_id)
+    # PROJ-134: the role decides which MCP servers' tools are offered (no lookup without MCP servers)
+    role = await tools.user_role(user_id) if mcp_client.manager().enabled else None
+    lang = memory.language_code((profile.get("preferences") or {}).get("sprache"))
+    ha_tool.request_source.set(source)
     system_prompt = memory.build_system_prompt(
         profile, long_term_memories=long_term, archive_access=archive_ok,
     )
@@ -608,6 +616,8 @@ async def stream_chat_endpoint(
                 calendar=calendar_turn,
                 lists=lists_turn,
                 archive_access=archive_ok,
+                role=role,
+                lang=lang,
                 # PROJ-132: no URLs in spoken answers (Voice PE)
                 strip_links=bool(source and (source == "esphome" or source.startswith("esphome:"))),
             ):

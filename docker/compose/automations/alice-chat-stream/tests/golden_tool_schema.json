@@ -1,0 +1,1338 @@
+{
+ "ha=False,archive=False": [
+  {
+   "type": "function",
+   "function": {
+    "name": "remember",
+    "description": "Speichert dauerhaft eine Information über den Nutzer (Fakt oder Präferenz).",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "key": {
+       "type": "string",
+       "description": "Kurzer Bezeichner, z.B. 'lieblingsfarbe'"
+      },
+      "value": {
+       "type": "string",
+       "description": "Wert, z.B. 'blau'"
+      }
+     },
+     "required": [
+      "key",
+      "value"
+     ]
+    }
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "name": "recall",
+    "description": "Sucht semantisch in vergangenen Gesprächen.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "query": {
+       "type": "string"
+      },
+      "limit": {
+       "type": "integer",
+       "description": "Default 5"
+      }
+     },
+     "required": [
+      "query"
+     ]
+    }
+   }
+  }
+ ],
+ "ha=False,archive=True": [
+  {
+   "type": "function",
+   "function": {
+    "name": "search_documents",
+    "description": "Durchsucht das Dokumentenarchiv (Rechnungen, Kontoauszüge, Verträge, Wertpapierabrechnungen, Dokumente, Mail-Anhänge) nach Inhalt. Liefert je Dokument bis zu 3 Textstellen mit Seite. Für Beträge, Summen und Anzahlen NICHT diese Suche, sondern die query_*-Werkzeuge verwenden. Liefert das Werkzeug einen Fehler (z.B. search_unavailable), sage dem Nutzer, dass die Suche gerade nicht verfügbar ist — behaupte nie, es gäbe nichts. Enthält das Ergebnis index_backlog (Index unvollständig), erwähne das bei leerem oder kleinem Ergebnis.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "query": {
+       "type": "string",
+       "description": "Vom Nutzer genannte konkrete Suchbegriffe unverändert übernehmen — NICHT paraphrasieren oder durch eigene Umschreibungen ersetzen. Gibt es gar kein Inhaltskriterium (z.B. bei 'zeig mir die letzten ...'), leer lassen statt eines erfundenen Suchtexts."
+      },
+      "doc_type": {
+       "type": "string",
+       "description": "Invoice | BankStatement | SecuritySettlement | Contract | Document | alle. Bei sort_mode=recency ohne erkennbaren Typ: den Nutzer zuerst fragen, welchen Typ er meint."
+      },
+      "date_from": {
+       "type": "string",
+       "description": "YYYY-MM-DD (optional)"
+      },
+      "date_to": {
+       "type": "string",
+       "description": "YYYY-MM-DD (optional)"
+      },
+      "sender": {
+       "type": "string",
+       "description": "Absender (Teilstring, optional)"
+      },
+      "recipient": {
+       "type": "string",
+       "description": "Empfänger (Teilstring, optional)"
+      },
+      "tags": {
+       "type": "string",
+       "description": "Schlagwörter, kommagetrennt (optional)"
+      },
+      "sort_mode": {
+       "type": "string",
+       "enum": [
+        "relevance",
+        "recency"
+       ],
+       "description": "recency setzen bei rein zeitlichen Anfragen ('die letzten...', 'neueste...', 'zuletzt...') — Treffer werden dann nach Datum absteigend statt nach Relevanz sortiert. Sonst relevance (Standard)."
+      },
+      "limit": {
+       "type": "integer",
+       "description": "Standard 5. 1-100. Bei einem ausdrücklichen 'alle zeigen'-Wunsch des Nutzers zuerst rückfragen, ob wirklich alle (potenziell vielen) Treffer gezeigt werden sollen — erst nach Bestätigung limit=100 setzen (technische Obergrenze). Lehnt der Nutzer ab oder nennt eine Zahl, diese Zahl bzw. den Standardwert verwenden. Enthält das Ergebnis more_available=true, im Antworttext explizit erwähnen, dass weitere, nicht angezeigte Treffer existieren."
+      }
+     },
+     "required": [
+      "query"
+     ]
+    }
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "name": "search_emails",
+    "description": "Durchsucht die E-Mails aller Postfächer des Haushalts. Spam ist ausgeschlossen, außer category='spam' wird ausdrücklich gewünscht. Für Fragen wie 'Habe ich eine Mail von der Sparkasse?' oder 'Zeig mir die letzten Mails'. Liefert das Werkzeug einen Fehler (z.B. search_unavailable), sage dem Nutzer, dass die Suche gerade nicht verfügbar ist — behaupte nie, es gäbe nichts. Enthält das Ergebnis index_backlog (Index unvollständig), erwähne das bei leerem oder kleinem Ergebnis.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "query": {
+       "type": "string",
+       "description": "Vom Nutzer genannte konkrete Suchbegriffe unverändert übernehmen — NICHT paraphrasieren oder durch eigene Umschreibungen ersetzen. Gibt es gar kein Inhaltskriterium (z.B. bei 'zeig mir die letzten ...'), leer lassen statt eines erfundenen Suchtexts."
+      },
+      "date_from": {
+       "type": "string",
+       "description": "YYYY-MM-DD (optional)"
+      },
+      "date_to": {
+       "type": "string",
+       "description": "YYYY-MM-DD (optional)"
+      },
+      "sender": {
+       "type": "string",
+       "description": "Absender, Name oder Adresse (Teilstring, optional)"
+      },
+      "recipient": {
+       "type": "string",
+       "description": "Empfänger, Name oder Adresse (Teilstring, optional)"
+      },
+      "category": {
+       "type": "string",
+       "description": "Kategorie: important (Wichtig), notification (Benachrichtigung, automatische Mitteilungen), promotion (Werbung, Newsletter), social, spam (optional)"
+      },
+      "has_attachments": {
+       "type": "boolean",
+       "description": "Nur Mails mit (true) bzw. ohne (false) Anhänge"
+      },
+      "sort_mode": {
+       "type": "string",
+       "enum": [
+        "relevance",
+        "recency"
+       ],
+       "description": "recency setzen bei rein zeitlichen Anfragen ('die letzten...', 'neueste...', 'zuletzt...') — Treffer werden dann nach Datum absteigend statt nach Relevanz sortiert. Sonst relevance (Standard)."
+      },
+      "limit": {
+       "type": "integer",
+       "description": "Standard 5. 1-100. Bei einem ausdrücklichen 'alle zeigen'-Wunsch des Nutzers zuerst rückfragen, ob wirklich alle (potenziell vielen) Treffer gezeigt werden sollen — erst nach Bestätigung limit=100 setzen (technische Obergrenze). Lehnt der Nutzer ab oder nennt eine Zahl, diese Zahl bzw. den Standardwert verwenden. Enthält das Ergebnis more_available=true, im Antworttext explizit erwähnen, dass weitere, nicht angezeigte Treffer existieren."
+      }
+     },
+     "required": [
+      "query"
+     ]
+    }
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "name": "search_images",
+    "description": "Durchsucht die Bilder-Sammlung (Fotos). Ergebnisse erscheinen immer als Kachel-Raster, unabhängig davon ob die Anfrage 'zeige mir' enthält. Liefert das Werkzeug einen Fehler (z.B. search_unavailable), sage dem Nutzer, dass die Suche gerade nicht verfügbar ist — behaupte nie, es gäbe nichts. Enthält das Ergebnis index_backlog (Index unvollständig), erwähne das bei leerem oder kleinem Ergebnis.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "location": {
+       "type": "string",
+       "description": "Vom Nutzer genannter Ort (Stadt, Land, Bezirk), z.B. 'Tokyo' oder 'Japan' — wird gegen strukturierte Geodaten gematcht, nicht gegen die Bildbeschreibung. Unverändert übernehmen, nicht übersetzen. Leer lassen, wenn kein Ortskriterium genannt wurde."
+      },
+      "query": {
+       "type": "string",
+       "description": "Vom Nutzer genanntes Motiv/Inhaltskriterium (z.B. 'Sonnenuntergang') unverändert übernehmen — NICHT paraphrasieren. Gibt es kein Inhaltskriterium (z.B. bei 'zeig mir die letzten Bilder' oder einer reinen Ortssuche), leer lassen."
+      },
+      "date_from": {
+       "type": "string",
+       "description": "YYYY-MM-DD (optional)"
+      },
+      "date_to": {
+       "type": "string",
+       "description": "YYYY-MM-DD (optional)"
+      },
+      "sort_mode": {
+       "type": "string",
+       "enum": [
+        "relevance",
+        "recency"
+       ],
+       "description": "recency setzen bei rein zeitlichen Anfragen ('die letzten...', 'neueste...', 'zuletzt...') — Treffer werden dann nach Datum absteigend statt nach Relevanz sortiert. Sonst relevance (Standard)."
+      },
+      "limit": {
+       "type": "integer",
+       "description": "Ohne Angabe wird die vom Nutzer konfigurierte Standardanzahl verwendet (System-Standard 5). 1-100. Bei einem ausdrücklichen 'alle zeigen'-Wunsch des Nutzers zuerst rückfragen, ob wirklich alle (potenziell vielen) Treffer gezeigt werden sollen — erst nach Bestätigung limit=100 setzen (technische Obergrenze). Lehnt der Nutzer ab oder nennt eine Zahl, diese Zahl bzw. den Standardwert verwenden. Enthält das Ergebnis more_available=true, im Antworttext explizit erwähnen, dass weitere, nicht angezeigte Treffer existieren."
+      }
+     },
+     "required": []
+    }
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "name": "get_source_details",
+    "description": "Holt Details zu einer Quelle (Dokument, Mail oder Bild) anhand ihrer source_id aus einem Suchergebnis: Metadaten, strukturierte Daten (z.B. Rechnungspositionen), Seitenliste und Text. Lange Texte werden gekürzt (text_truncated, pages_not_delivered) — dann mit pages (z.B. '7' oder '7-9') gezielt Seiten nachladen. Mails werden vollständig aus dem Archiv gelesen. Liefert das Werkzeug einen Fehler (z.B. search_unavailable), sage dem Nutzer, dass die Suche gerade nicht verfügbar ist — behaupte nie, es gäbe nichts. Enthält das Ergebnis index_backlog (Index unvollständig), erwähne das bei leerem oder kleinem Ergebnis.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "source_id": {
+       "type": "string",
+       "description": "source_id aus einem Suchergebnis (12 Zeichen)"
+      },
+      "pages": {
+       "type": "string",
+       "description": "Seite oder Bereich, z.B. '7' oder '7-9' (optional)"
+      }
+     },
+     "required": [
+      "source_id"
+     ]
+    }
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "name": "query_bookings",
+    "description": "Exakte Abfrage der Kontobuchungen (Beträge mit Vorzeichen: Ausgang negativ). Für Fragen wie 'Was haben wir 2024 an Strom bezahlt?'. Dubletten sind standardmäßig ausgeschlossen. Liefert das Werkzeug einen Fehler (z.B. search_unavailable), sage dem Nutzer, dass die Suche gerade nicht verfügbar ist — behaupte nie, es gäbe nichts. Enthält das Ergebnis index_backlog (Index unvollständig), erwähne das bei leerem oder kleinem Ergebnis.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "mode": {
+       "type": "string",
+       "enum": [
+        "list",
+        "summary"
+       ],
+       "description": "list = einzelne Einträge (mit source_id des Dokuments), summary = exakt berechnete Auswertung (Summe, Anzahl, Durchschnitt je Währung) über ALLE passenden Daten. Für Beträge, Summen und Anzahlen immer summary verwenden, nie selbst rechnen."
+      },
+      "date_from": {
+       "type": "string",
+       "description": "YYYY-MM-DD (optional)"
+      },
+      "date_to": {
+       "type": "string",
+       "description": "YYYY-MM-DD (optional)"
+      },
+      "direction": {
+       "type": "string",
+       "description": "credit (Eingang) | debit (Ausgang); leer = beide"
+      },
+      "counterparty": {
+       "type": "string",
+       "description": "Gegenpartei (Teilstring)"
+      },
+      "purpose": {
+       "type": "string",
+       "description": "Verwendungszweck (Teilstring)"
+      },
+      "amount_min": {
+       "type": "number",
+       "description": "Mindestbetrag (Betrag ohne Vorzeichen)"
+      },
+      "amount_max": {
+       "type": "number",
+       "description": "Höchstbetrag (Betrag ohne Vorzeichen)"
+      },
+      "account": {
+       "type": "string",
+       "description": "IBAN oder Bank (Teilstring)"
+      },
+      "include_duplicates": {
+       "type": "boolean",
+       "description": "Dubletten mitzählen (Standard false)"
+      },
+      "group_by": {
+       "type": "string",
+       "description": "Nur bei mode=summary: gruppieren nach month, year, counterparty"
+      },
+      "limit": {
+       "type": "integer",
+       "description": "Nur mode=list, Standard 20. 1-100. Bei einem ausdrücklichen 'alle zeigen'-Wunsch des Nutzers zuerst rückfragen, ob wirklich alle (potenziell vielen) Treffer gezeigt werden sollen — erst nach Bestätigung limit=100 setzen (technische Obergrenze). Lehnt der Nutzer ab oder nennt eine Zahl, diese Zahl bzw. den Standardwert verwenden. Enthält das Ergebnis more_available=true, im Antworttext explizit erwähnen, dass weitere, nicht angezeigte Treffer existieren."
+      }
+     },
+     "required": []
+    }
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "name": "query_statements",
+    "description": "Abfrage der Kontoauszüge (Zeitraum, Anfangs- und Endsaldo je Auszug). Liefert das Werkzeug einen Fehler (z.B. search_unavailable), sage dem Nutzer, dass die Suche gerade nicht verfügbar ist — behaupte nie, es gäbe nichts. Enthält das Ergebnis index_backlog (Index unvollständig), erwähne das bei leerem oder kleinem Ergebnis.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "mode": {
+       "type": "string",
+       "enum": [
+        "list",
+        "summary"
+       ],
+       "description": "list = einzelne Einträge (mit source_id des Dokuments), summary = exakt berechnete Auswertung (Summe, Anzahl, Durchschnitt je Währung) über ALLE passenden Daten. Für Beträge, Summen und Anzahlen immer summary verwenden, nie selbst rechnen."
+      },
+      "date_from": {
+       "type": "string",
+       "description": "YYYY-MM-DD (optional)"
+      },
+      "date_to": {
+       "type": "string",
+       "description": "YYYY-MM-DD (optional)"
+      },
+      "account": {
+       "type": "string",
+       "description": "IBAN oder Bank (Teilstring)"
+      },
+      "group_by": {
+       "type": "string",
+       "description": "Nur bei mode=summary: gruppieren nach month, year, account"
+      },
+      "limit": {
+       "type": "integer",
+       "description": "Nur mode=list, Standard 20. 1-100. Bei einem ausdrücklichen 'alle zeigen'-Wunsch des Nutzers zuerst rückfragen, ob wirklich alle (potenziell vielen) Treffer gezeigt werden sollen — erst nach Bestätigung limit=100 setzen (technische Obergrenze). Lehnt der Nutzer ab oder nennt eine Zahl, diese Zahl bzw. den Standardwert verwenden. Enthält das Ergebnis more_available=true, im Antworttext explizit erwähnen, dass weitere, nicht angezeigte Treffer existieren."
+      }
+     },
+     "required": []
+    }
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "name": "query_invoices",
+    "description": "Exakte Abfrage der Rechnungen (mit Positionen), z.B. 'Wie viele Rechnungen von Vodafone gab es letztes Jahr?' oder 'Welche Rechnungen enthalten Druckerpatronen?'. Liefert das Werkzeug einen Fehler (z.B. search_unavailable), sage dem Nutzer, dass die Suche gerade nicht verfügbar ist — behaupte nie, es gäbe nichts. Enthält das Ergebnis index_backlog (Index unvollständig), erwähne das bei leerem oder kleinem Ergebnis.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "mode": {
+       "type": "string",
+       "enum": [
+        "list",
+        "summary"
+       ],
+       "description": "list = einzelne Einträge (mit source_id des Dokuments), summary = exakt berechnete Auswertung (Summe, Anzahl, Durchschnitt je Währung) über ALLE passenden Daten. Für Beträge, Summen und Anzahlen immer summary verwenden, nie selbst rechnen."
+      },
+      "date_from": {
+       "type": "string",
+       "description": "YYYY-MM-DD (optional)"
+      },
+      "date_to": {
+       "type": "string",
+       "description": "YYYY-MM-DD (optional)"
+      },
+      "sender": {
+       "type": "string",
+       "description": "Absender (Teilstring)"
+      },
+      "item": {
+       "type": "string",
+       "description": "Text einer Rechnungsposition (Teilstring)"
+      },
+      "amount_min": {
+       "type": "number",
+       "description": "Mindest-Bruttobetrag"
+      },
+      "amount_max": {
+       "type": "number",
+       "description": "Höchst-Bruttobetrag"
+      },
+      "group_by": {
+       "type": "string",
+       "description": "Nur bei mode=summary: gruppieren nach month, year, sender"
+      },
+      "limit": {
+       "type": "integer",
+       "description": "Nur mode=list, Standard 20. 1-100. Bei einem ausdrücklichen 'alle zeigen'-Wunsch des Nutzers zuerst rückfragen, ob wirklich alle (potenziell vielen) Treffer gezeigt werden sollen — erst nach Bestätigung limit=100 setzen (technische Obergrenze). Lehnt der Nutzer ab oder nennt eine Zahl, diese Zahl bzw. den Standardwert verwenden. Enthält das Ergebnis more_available=true, im Antworttext explizit erwähnen, dass weitere, nicht angezeigte Treffer existieren."
+      }
+     },
+     "required": []
+    }
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "name": "query_contracts",
+    "description": "Abfrage der Verträge; standardmäßig nur heute laufende. Auswertung z.B. der monatlichen Kosten (nur Verträge mit Betrag, without_amount nennt die Verträge ohne Betrag). Liefert das Werkzeug einen Fehler (z.B. search_unavailable), sage dem Nutzer, dass die Suche gerade nicht verfügbar ist — behaupte nie, es gäbe nichts. Enthält das Ergebnis index_backlog (Index unvollständig), erwähne das bei leerem oder kleinem Ergebnis.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "mode": {
+       "type": "string",
+       "enum": [
+        "list",
+        "summary"
+       ],
+       "description": "list = einzelne Einträge (mit source_id des Dokuments), summary = exakt berechnete Auswertung (Summe, Anzahl, Durchschnitt je Währung) über ALLE passenden Daten. Für Beträge, Summen und Anzahlen immer summary verwenden, nie selbst rechnen."
+      },
+      "contract_type": {
+       "type": "string",
+       "description": "Vertragsart (Teilstring)"
+      },
+      "partner": {
+       "type": "string",
+       "description": "Vertragspartner (Teilstring)"
+      },
+      "running_on": {
+       "type": "string",
+       "description": "YYYY-MM-DD: Verträge, die an diesem Tag laufen (Standard heute)"
+      },
+      "include_expired": {
+       "type": "boolean",
+       "description": "Auch abgelaufene Verträge (Standard false)"
+      },
+      "start_from": {
+       "type": "string",
+       "description": "Vertragsbeginn ab YYYY-MM-DD"
+      },
+      "start_to": {
+       "type": "string",
+       "description": "Vertragsbeginn bis YYYY-MM-DD"
+      },
+      "end_from": {
+       "type": "string",
+       "description": "Vertragsende ab YYYY-MM-DD"
+      },
+      "end_to": {
+       "type": "string",
+       "description": "Vertragsende bis YYYY-MM-DD"
+      },
+      "group_by": {
+       "type": "string",
+       "description": "Nur bei mode=summary: gruppieren nach contract_type, partner"
+      },
+      "limit": {
+       "type": "integer",
+       "description": "Nur mode=list, Standard 20. 1-100. Bei einem ausdrücklichen 'alle zeigen'-Wunsch des Nutzers zuerst rückfragen, ob wirklich alle (potenziell vielen) Treffer gezeigt werden sollen — erst nach Bestätigung limit=100 setzen (technische Obergrenze). Lehnt der Nutzer ab oder nennt eine Zahl, diese Zahl bzw. den Standardwert verwenden. Enthält das Ergebnis more_available=true, im Antworttext explizit erwähnen, dass weitere, nicht angezeigte Treffer existieren."
+      }
+     },
+     "required": []
+    }
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "name": "query_securities",
+    "description": "Abfrage der Wertpapierabrechnungen (Käufe, Verkäufe mit Menge, Kurs und Betrag). Liefert das Werkzeug einen Fehler (z.B. search_unavailable), sage dem Nutzer, dass die Suche gerade nicht verfügbar ist — behaupte nie, es gäbe nichts. Enthält das Ergebnis index_backlog (Index unvollständig), erwähne das bei leerem oder kleinem Ergebnis.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "mode": {
+       "type": "string",
+       "enum": [
+        "list",
+        "summary"
+       ],
+       "description": "list = einzelne Einträge (mit source_id des Dokuments), summary = exakt berechnete Auswertung (Summe, Anzahl, Durchschnitt je Währung) über ALLE passenden Daten. Für Beträge, Summen und Anzahlen immer summary verwenden, nie selbst rechnen."
+      },
+      "date_from": {
+       "type": "string",
+       "description": "YYYY-MM-DD (optional)"
+      },
+      "date_to": {
+       "type": "string",
+       "description": "YYYY-MM-DD (optional)"
+      },
+      "security": {
+       "type": "string",
+       "description": "Wertpapier, Name oder ISIN (Teilstring)"
+      },
+      "transaction_type": {
+       "type": "string",
+       "description": "Art, z.B. Kauf oder Verkauf"
+      },
+      "depot": {
+       "type": "string",
+       "description": "Depotnummer oder Bank (Teilstring)"
+      },
+      "group_by": {
+       "type": "string",
+       "description": "Nur bei mode=summary: gruppieren nach month, year, security"
+      },
+      "limit": {
+       "type": "integer",
+       "description": "Nur mode=list, Standard 20. 1-100. Bei einem ausdrücklichen 'alle zeigen'-Wunsch des Nutzers zuerst rückfragen, ob wirklich alle (potenziell vielen) Treffer gezeigt werden sollen — erst nach Bestätigung limit=100 setzen (technische Obergrenze). Lehnt der Nutzer ab oder nennt eine Zahl, diese Zahl bzw. den Standardwert verwenden. Enthält das Ergebnis more_available=true, im Antworttext explizit erwähnen, dass weitere, nicht angezeigte Treffer existieren."
+      }
+     },
+     "required": []
+    }
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "name": "query_documents",
+    "description": "Exakte Zählung und Liste von Dokumenten nach Typ, Zeitraum, Absender, Empfänger, Schlagwörtern (ohne Inhaltssuche), z.B. 'Wie viele Rechnungen von Vodafone gab es 2024?'. Liefert das Werkzeug einen Fehler (z.B. search_unavailable), sage dem Nutzer, dass die Suche gerade nicht verfügbar ist — behaupte nie, es gäbe nichts. Enthält das Ergebnis index_backlog (Index unvollständig), erwähne das bei leerem oder kleinem Ergebnis.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "mode": {
+       "type": "string",
+       "enum": [
+        "list",
+        "summary"
+       ],
+       "description": "list = einzelne Einträge (mit source_id des Dokuments), summary = exakt berechnete Auswertung (Summe, Anzahl, Durchschnitt je Währung) über ALLE passenden Daten. Für Beträge, Summen und Anzahlen immer summary verwenden, nie selbst rechnen."
+      },
+      "doc_type": {
+       "type": "string",
+       "description": "Invoice | BankStatement | SecuritySettlement | Contract | Document | alle"
+      },
+      "date_from": {
+       "type": "string",
+       "description": "YYYY-MM-DD (optional)"
+      },
+      "date_to": {
+       "type": "string",
+       "description": "YYYY-MM-DD (optional)"
+      },
+      "sender": {
+       "type": "string",
+       "description": "Absender (Teilstring)"
+      },
+      "recipient": {
+       "type": "string",
+       "description": "Empfänger (Teilstring)"
+      },
+      "tags": {
+       "type": "string",
+       "description": "Schlagwörter, kommagetrennt"
+      },
+      "group_by": {
+       "type": "string",
+       "description": "Nur bei mode=summary: gruppieren nach type, month, year, sender"
+      },
+      "limit": {
+       "type": "integer",
+       "description": "Nur mode=list, Standard 20. 1-100. Bei einem ausdrücklichen 'alle zeigen'-Wunsch des Nutzers zuerst rückfragen, ob wirklich alle (potenziell vielen) Treffer gezeigt werden sollen — erst nach Bestätigung limit=100 setzen (technische Obergrenze). Lehnt der Nutzer ab oder nennt eine Zahl, diese Zahl bzw. den Standardwert verwenden. Enthält das Ergebnis more_available=true, im Antworttext explizit erwähnen, dass weitere, nicht angezeigte Treffer existieren."
+      }
+     },
+     "required": []
+    }
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "name": "wiki_search",
+    "description": "Sucht im Wiki des Haushalts (zusammengefasstes Wissen über Personen, Organisationen, Verträge, Konten und Depots, Wertpapiere, Orte und Themen). Nutze das Wiki ZUERST bei Fragen nach diesen Dingen, bevor du das Archiv durchsuchst. Findet Titel, Aliase (auch in Originalschrift), Kennungen (ISIN, WKN, IBAN, Konto-/Depot-/Vertragsnummer) und Volltext; keine Tippfehler-Toleranz. Mehrere Wörter müssen alle vorkommen (beliebige Reihenfolge). Ohne Suchbegriff mit type werden alle Seiten dieses Typs aufgelistet. Suchregeln: Suchbegriffe NICHT übersetzen, das Wiki ist deutsch (nie \"heat pump\", sondern \"Wärmepumpe\"); nimm kurze, markante Begriffe (Name, Organisation, Kennung) statt ganzer Sätze; bei 0 Treffern suche genau einmal erneut mit einem kürzeren bzw. anderen Begriff; enthält das Ergebnis partial_matches, sind es Teiltreffer (nicht alle Wörter gefunden, siehe missing_words): prüfe sie erst mit wiki_read_page, bevor du sie als Antwort nutzt. Liefert Seiten-ID, Typ, Titel, Ausschnitt und url; den Inhalt liest du mit wiki_read_page. Enthält das Ergebnis more_available=true, erwähne weitere, nicht gezeigte Treffer. Jede Aussage hat einen Zustand: fact (gesichert), synthesis (Ableitung aus mehreren Quellen), interpretation, hypothesis (Vermutung), open_question (unklar), contradiction (Widerspruch), outdated (veraltet). Gib hypothesis, interpretation und open_question NIE als Fakt aus, sondern als Vermutung bzw. 'unklar'. Kennzeichne synthesis als Ableitung, wenn es für die Antwort wichtig ist. Bei contradiction nenne beide Angaben. Bei outdated nenne den aktuellen Wert; den früheren nur bei Fragen nach der Entwicklung ('früher', 'wie hat sich ... entwickelt') oder auf Nachfrage. Das Wiki ist eine LLM-Zusammenfassung: Für exakte Beträge, Summen und Anzahlen sind die query_*-Werkzeuge maßgeblich; wichtige Details prüfst du in der Quelle mit get_source_details (source_id = Quell-ID der Aussage). Liefert das Werkzeug den Fehler wiki_unavailable, sage dem Nutzer, dass das Wiki gerade nicht verfügbar ist — behaupte nie, es gäbe nichts. Enthält das Ergebnis wiki_backlog (Wiki unvollständig), wiki_empty (Wiki wird noch aufgebaut) oder backlog_unknown, erwähne das bei leerem oder dünnem Ergebnis und weiche auf die Archivsuche (search_documents, search_emails, query_*) aus. In der WebApp nennst du die genutzten Wiki-Seiten als Link [Titel](/wiki/<seiten-id>) — nur Seiten, die ein Wiki-Werkzeug in diesem Gespräch geliefert hat, nie erfundene IDs.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "query": {
+       "type": "string",
+       "description": "Suchbegriff, mindestens 2 Zeichen, deutsch und unübersetzt, kurz (optional, wenn type gesetzt ist)"
+      },
+      "type": {
+       "type": "string",
+       "enum": [
+        "person",
+        "organization",
+        "contract",
+        "account",
+        "security",
+        "place",
+        "topic"
+       ],
+       "description": "Seitentyp: Personen, Organisationen, Verträge, Konten/Depots, Wertpapiere, Orte, Themen (optional)"
+      },
+      "limit": {
+       "type": "integer",
+       "description": "1-50, Standard 10"
+      }
+     },
+     "required": []
+    }
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "name": "wiki_read_page",
+    "description": "Liest eine Wiki-Seite anhand ihrer Seiten-ID (aus wiki_search oder aus einem Seitenlink): Kopf, Abschnitte, Aussagen mit Zustand und Quell-IDs, Seitenlinks und 'linked_from'. Seitenlinks folgst du mit einem weiteren wiki_read_page-Aufruf mit der target_id; Quell-IDs einer Aussage mit get_source_details. Ist die Seite gekürzt (truncated=true), lade den passenden Abschnitt gezielt mit dem Parameter section nach (Namen stehen in sections). Jede Aussage hat einen Zustand: fact (gesichert), synthesis (Ableitung aus mehreren Quellen), interpretation, hypothesis (Vermutung), open_question (unklar), contradiction (Widerspruch), outdated (veraltet). Gib hypothesis, interpretation und open_question NIE als Fakt aus, sondern als Vermutung bzw. 'unklar'. Kennzeichne synthesis als Ableitung, wenn es für die Antwort wichtig ist. Bei contradiction nenne beide Angaben. Bei outdated nenne den aktuellen Wert; den früheren nur bei Fragen nach der Entwicklung ('früher', 'wie hat sich ... entwickelt') oder auf Nachfrage. Das Wiki ist eine LLM-Zusammenfassung: Für exakte Beträge, Summen und Anzahlen sind die query_*-Werkzeuge maßgeblich; wichtige Details prüfst du in der Quelle mit get_source_details (source_id = Quell-ID der Aussage). Liefert das Werkzeug den Fehler wiki_unavailable, sage dem Nutzer, dass das Wiki gerade nicht verfügbar ist — behaupte nie, es gäbe nichts. Enthält das Ergebnis wiki_backlog (Wiki unvollständig), wiki_empty (Wiki wird noch aufgebaut) oder backlog_unknown, erwähne das bei leerem oder dünnem Ergebnis und weiche auf die Archivsuche (search_documents, search_emails, query_*) aus. In der WebApp nennst du die genutzten Wiki-Seiten als Link [Titel](/wiki/<seiten-id>) — nur Seiten, die ein Wiki-Werkzeug in diesem Gespräch geliefert hat, nie erfundene IDs.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "page_id": {
+       "type": "string",
+       "description": "Seiten-ID, z.B. p-ab12cd34ef"
+      },
+      "section": {
+       "type": "string",
+       "description": "Abschnittsüberschrift aus der Abschnittsliste (optional)"
+      }
+     },
+     "required": [
+      "page_id"
+     ]
+    }
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "name": "remember",
+    "description": "Speichert dauerhaft eine Information über den Nutzer (Fakt oder Präferenz).",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "key": {
+       "type": "string",
+       "description": "Kurzer Bezeichner, z.B. 'lieblingsfarbe'"
+      },
+      "value": {
+       "type": "string",
+       "description": "Wert, z.B. 'blau'"
+      }
+     },
+     "required": [
+      "key",
+      "value"
+     ]
+    }
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "name": "recall",
+    "description": "Sucht semantisch in vergangenen Gesprächen.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "query": {
+       "type": "string"
+      },
+      "limit": {
+       "type": "integer",
+       "description": "Default 5"
+      }
+     },
+     "required": [
+      "query"
+     ]
+    }
+   }
+  }
+ ],
+ "ha=True,archive=False": [
+  {
+   "type": "function",
+   "function": {
+    "name": "remember",
+    "description": "Speichert dauerhaft eine Information über den Nutzer (Fakt oder Präferenz).",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "key": {
+       "type": "string",
+       "description": "Kurzer Bezeichner, z.B. 'lieblingsfarbe'"
+      },
+      "value": {
+       "type": "string",
+       "description": "Wert, z.B. 'blau'"
+      }
+     },
+     "required": [
+      "key",
+      "value"
+     ]
+    }
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "name": "recall",
+    "description": "Sucht semantisch in vergangenen Gesprächen.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "query": {
+       "type": "string"
+      },
+      "limit": {
+       "type": "integer",
+       "description": "Default 5"
+      }
+     },
+     "required": [
+      "query"
+     ]
+    }
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "name": "home_assistant",
+    "description": "Steuert Home-Assistant-Geräte. Nur verwenden, wenn der Nutzer explizit etwas im Smart Home tun möchte (Licht, Heizung, ...).",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "command": {
+       "type": "string",
+       "description": "Natürlich-sprachlicher Befehl, z.B. 'Wohnzimmerlicht einschalten'"
+      }
+     },
+     "required": [
+      "command"
+     ]
+    }
+   }
+  }
+ ],
+ "ha=True,archive=True": [
+  {
+   "type": "function",
+   "function": {
+    "name": "search_documents",
+    "description": "Durchsucht das Dokumentenarchiv (Rechnungen, Kontoauszüge, Verträge, Wertpapierabrechnungen, Dokumente, Mail-Anhänge) nach Inhalt. Liefert je Dokument bis zu 3 Textstellen mit Seite. Für Beträge, Summen und Anzahlen NICHT diese Suche, sondern die query_*-Werkzeuge verwenden. Liefert das Werkzeug einen Fehler (z.B. search_unavailable), sage dem Nutzer, dass die Suche gerade nicht verfügbar ist — behaupte nie, es gäbe nichts. Enthält das Ergebnis index_backlog (Index unvollständig), erwähne das bei leerem oder kleinem Ergebnis.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "query": {
+       "type": "string",
+       "description": "Vom Nutzer genannte konkrete Suchbegriffe unverändert übernehmen — NICHT paraphrasieren oder durch eigene Umschreibungen ersetzen. Gibt es gar kein Inhaltskriterium (z.B. bei 'zeig mir die letzten ...'), leer lassen statt eines erfundenen Suchtexts."
+      },
+      "doc_type": {
+       "type": "string",
+       "description": "Invoice | BankStatement | SecuritySettlement | Contract | Document | alle. Bei sort_mode=recency ohne erkennbaren Typ: den Nutzer zuerst fragen, welchen Typ er meint."
+      },
+      "date_from": {
+       "type": "string",
+       "description": "YYYY-MM-DD (optional)"
+      },
+      "date_to": {
+       "type": "string",
+       "description": "YYYY-MM-DD (optional)"
+      },
+      "sender": {
+       "type": "string",
+       "description": "Absender (Teilstring, optional)"
+      },
+      "recipient": {
+       "type": "string",
+       "description": "Empfänger (Teilstring, optional)"
+      },
+      "tags": {
+       "type": "string",
+       "description": "Schlagwörter, kommagetrennt (optional)"
+      },
+      "sort_mode": {
+       "type": "string",
+       "enum": [
+        "relevance",
+        "recency"
+       ],
+       "description": "recency setzen bei rein zeitlichen Anfragen ('die letzten...', 'neueste...', 'zuletzt...') — Treffer werden dann nach Datum absteigend statt nach Relevanz sortiert. Sonst relevance (Standard)."
+      },
+      "limit": {
+       "type": "integer",
+       "description": "Standard 5. 1-100. Bei einem ausdrücklichen 'alle zeigen'-Wunsch des Nutzers zuerst rückfragen, ob wirklich alle (potenziell vielen) Treffer gezeigt werden sollen — erst nach Bestätigung limit=100 setzen (technische Obergrenze). Lehnt der Nutzer ab oder nennt eine Zahl, diese Zahl bzw. den Standardwert verwenden. Enthält das Ergebnis more_available=true, im Antworttext explizit erwähnen, dass weitere, nicht angezeigte Treffer existieren."
+      }
+     },
+     "required": [
+      "query"
+     ]
+    }
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "name": "search_emails",
+    "description": "Durchsucht die E-Mails aller Postfächer des Haushalts. Spam ist ausgeschlossen, außer category='spam' wird ausdrücklich gewünscht. Für Fragen wie 'Habe ich eine Mail von der Sparkasse?' oder 'Zeig mir die letzten Mails'. Liefert das Werkzeug einen Fehler (z.B. search_unavailable), sage dem Nutzer, dass die Suche gerade nicht verfügbar ist — behaupte nie, es gäbe nichts. Enthält das Ergebnis index_backlog (Index unvollständig), erwähne das bei leerem oder kleinem Ergebnis.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "query": {
+       "type": "string",
+       "description": "Vom Nutzer genannte konkrete Suchbegriffe unverändert übernehmen — NICHT paraphrasieren oder durch eigene Umschreibungen ersetzen. Gibt es gar kein Inhaltskriterium (z.B. bei 'zeig mir die letzten ...'), leer lassen statt eines erfundenen Suchtexts."
+      },
+      "date_from": {
+       "type": "string",
+       "description": "YYYY-MM-DD (optional)"
+      },
+      "date_to": {
+       "type": "string",
+       "description": "YYYY-MM-DD (optional)"
+      },
+      "sender": {
+       "type": "string",
+       "description": "Absender, Name oder Adresse (Teilstring, optional)"
+      },
+      "recipient": {
+       "type": "string",
+       "description": "Empfänger, Name oder Adresse (Teilstring, optional)"
+      },
+      "category": {
+       "type": "string",
+       "description": "Kategorie: important (Wichtig), notification (Benachrichtigung, automatische Mitteilungen), promotion (Werbung, Newsletter), social, spam (optional)"
+      },
+      "has_attachments": {
+       "type": "boolean",
+       "description": "Nur Mails mit (true) bzw. ohne (false) Anhänge"
+      },
+      "sort_mode": {
+       "type": "string",
+       "enum": [
+        "relevance",
+        "recency"
+       ],
+       "description": "recency setzen bei rein zeitlichen Anfragen ('die letzten...', 'neueste...', 'zuletzt...') — Treffer werden dann nach Datum absteigend statt nach Relevanz sortiert. Sonst relevance (Standard)."
+      },
+      "limit": {
+       "type": "integer",
+       "description": "Standard 5. 1-100. Bei einem ausdrücklichen 'alle zeigen'-Wunsch des Nutzers zuerst rückfragen, ob wirklich alle (potenziell vielen) Treffer gezeigt werden sollen — erst nach Bestätigung limit=100 setzen (technische Obergrenze). Lehnt der Nutzer ab oder nennt eine Zahl, diese Zahl bzw. den Standardwert verwenden. Enthält das Ergebnis more_available=true, im Antworttext explizit erwähnen, dass weitere, nicht angezeigte Treffer existieren."
+      }
+     },
+     "required": [
+      "query"
+     ]
+    }
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "name": "search_images",
+    "description": "Durchsucht die Bilder-Sammlung (Fotos). Ergebnisse erscheinen immer als Kachel-Raster, unabhängig davon ob die Anfrage 'zeige mir' enthält. Liefert das Werkzeug einen Fehler (z.B. search_unavailable), sage dem Nutzer, dass die Suche gerade nicht verfügbar ist — behaupte nie, es gäbe nichts. Enthält das Ergebnis index_backlog (Index unvollständig), erwähne das bei leerem oder kleinem Ergebnis.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "location": {
+       "type": "string",
+       "description": "Vom Nutzer genannter Ort (Stadt, Land, Bezirk), z.B. 'Tokyo' oder 'Japan' — wird gegen strukturierte Geodaten gematcht, nicht gegen die Bildbeschreibung. Unverändert übernehmen, nicht übersetzen. Leer lassen, wenn kein Ortskriterium genannt wurde."
+      },
+      "query": {
+       "type": "string",
+       "description": "Vom Nutzer genanntes Motiv/Inhaltskriterium (z.B. 'Sonnenuntergang') unverändert übernehmen — NICHT paraphrasieren. Gibt es kein Inhaltskriterium (z.B. bei 'zeig mir die letzten Bilder' oder einer reinen Ortssuche), leer lassen."
+      },
+      "date_from": {
+       "type": "string",
+       "description": "YYYY-MM-DD (optional)"
+      },
+      "date_to": {
+       "type": "string",
+       "description": "YYYY-MM-DD (optional)"
+      },
+      "sort_mode": {
+       "type": "string",
+       "enum": [
+        "relevance",
+        "recency"
+       ],
+       "description": "recency setzen bei rein zeitlichen Anfragen ('die letzten...', 'neueste...', 'zuletzt...') — Treffer werden dann nach Datum absteigend statt nach Relevanz sortiert. Sonst relevance (Standard)."
+      },
+      "limit": {
+       "type": "integer",
+       "description": "Ohne Angabe wird die vom Nutzer konfigurierte Standardanzahl verwendet (System-Standard 5). 1-100. Bei einem ausdrücklichen 'alle zeigen'-Wunsch des Nutzers zuerst rückfragen, ob wirklich alle (potenziell vielen) Treffer gezeigt werden sollen — erst nach Bestätigung limit=100 setzen (technische Obergrenze). Lehnt der Nutzer ab oder nennt eine Zahl, diese Zahl bzw. den Standardwert verwenden. Enthält das Ergebnis more_available=true, im Antworttext explizit erwähnen, dass weitere, nicht angezeigte Treffer existieren."
+      }
+     },
+     "required": []
+    }
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "name": "get_source_details",
+    "description": "Holt Details zu einer Quelle (Dokument, Mail oder Bild) anhand ihrer source_id aus einem Suchergebnis: Metadaten, strukturierte Daten (z.B. Rechnungspositionen), Seitenliste und Text. Lange Texte werden gekürzt (text_truncated, pages_not_delivered) — dann mit pages (z.B. '7' oder '7-9') gezielt Seiten nachladen. Mails werden vollständig aus dem Archiv gelesen. Liefert das Werkzeug einen Fehler (z.B. search_unavailable), sage dem Nutzer, dass die Suche gerade nicht verfügbar ist — behaupte nie, es gäbe nichts. Enthält das Ergebnis index_backlog (Index unvollständig), erwähne das bei leerem oder kleinem Ergebnis.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "source_id": {
+       "type": "string",
+       "description": "source_id aus einem Suchergebnis (12 Zeichen)"
+      },
+      "pages": {
+       "type": "string",
+       "description": "Seite oder Bereich, z.B. '7' oder '7-9' (optional)"
+      }
+     },
+     "required": [
+      "source_id"
+     ]
+    }
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "name": "query_bookings",
+    "description": "Exakte Abfrage der Kontobuchungen (Beträge mit Vorzeichen: Ausgang negativ). Für Fragen wie 'Was haben wir 2024 an Strom bezahlt?'. Dubletten sind standardmäßig ausgeschlossen. Liefert das Werkzeug einen Fehler (z.B. search_unavailable), sage dem Nutzer, dass die Suche gerade nicht verfügbar ist — behaupte nie, es gäbe nichts. Enthält das Ergebnis index_backlog (Index unvollständig), erwähne das bei leerem oder kleinem Ergebnis.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "mode": {
+       "type": "string",
+       "enum": [
+        "list",
+        "summary"
+       ],
+       "description": "list = einzelne Einträge (mit source_id des Dokuments), summary = exakt berechnete Auswertung (Summe, Anzahl, Durchschnitt je Währung) über ALLE passenden Daten. Für Beträge, Summen und Anzahlen immer summary verwenden, nie selbst rechnen."
+      },
+      "date_from": {
+       "type": "string",
+       "description": "YYYY-MM-DD (optional)"
+      },
+      "date_to": {
+       "type": "string",
+       "description": "YYYY-MM-DD (optional)"
+      },
+      "direction": {
+       "type": "string",
+       "description": "credit (Eingang) | debit (Ausgang); leer = beide"
+      },
+      "counterparty": {
+       "type": "string",
+       "description": "Gegenpartei (Teilstring)"
+      },
+      "purpose": {
+       "type": "string",
+       "description": "Verwendungszweck (Teilstring)"
+      },
+      "amount_min": {
+       "type": "number",
+       "description": "Mindestbetrag (Betrag ohne Vorzeichen)"
+      },
+      "amount_max": {
+       "type": "number",
+       "description": "Höchstbetrag (Betrag ohne Vorzeichen)"
+      },
+      "account": {
+       "type": "string",
+       "description": "IBAN oder Bank (Teilstring)"
+      },
+      "include_duplicates": {
+       "type": "boolean",
+       "description": "Dubletten mitzählen (Standard false)"
+      },
+      "group_by": {
+       "type": "string",
+       "description": "Nur bei mode=summary: gruppieren nach month, year, counterparty"
+      },
+      "limit": {
+       "type": "integer",
+       "description": "Nur mode=list, Standard 20. 1-100. Bei einem ausdrücklichen 'alle zeigen'-Wunsch des Nutzers zuerst rückfragen, ob wirklich alle (potenziell vielen) Treffer gezeigt werden sollen — erst nach Bestätigung limit=100 setzen (technische Obergrenze). Lehnt der Nutzer ab oder nennt eine Zahl, diese Zahl bzw. den Standardwert verwenden. Enthält das Ergebnis more_available=true, im Antworttext explizit erwähnen, dass weitere, nicht angezeigte Treffer existieren."
+      }
+     },
+     "required": []
+    }
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "name": "query_statements",
+    "description": "Abfrage der Kontoauszüge (Zeitraum, Anfangs- und Endsaldo je Auszug). Liefert das Werkzeug einen Fehler (z.B. search_unavailable), sage dem Nutzer, dass die Suche gerade nicht verfügbar ist — behaupte nie, es gäbe nichts. Enthält das Ergebnis index_backlog (Index unvollständig), erwähne das bei leerem oder kleinem Ergebnis.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "mode": {
+       "type": "string",
+       "enum": [
+        "list",
+        "summary"
+       ],
+       "description": "list = einzelne Einträge (mit source_id des Dokuments), summary = exakt berechnete Auswertung (Summe, Anzahl, Durchschnitt je Währung) über ALLE passenden Daten. Für Beträge, Summen und Anzahlen immer summary verwenden, nie selbst rechnen."
+      },
+      "date_from": {
+       "type": "string",
+       "description": "YYYY-MM-DD (optional)"
+      },
+      "date_to": {
+       "type": "string",
+       "description": "YYYY-MM-DD (optional)"
+      },
+      "account": {
+       "type": "string",
+       "description": "IBAN oder Bank (Teilstring)"
+      },
+      "group_by": {
+       "type": "string",
+       "description": "Nur bei mode=summary: gruppieren nach month, year, account"
+      },
+      "limit": {
+       "type": "integer",
+       "description": "Nur mode=list, Standard 20. 1-100. Bei einem ausdrücklichen 'alle zeigen'-Wunsch des Nutzers zuerst rückfragen, ob wirklich alle (potenziell vielen) Treffer gezeigt werden sollen — erst nach Bestätigung limit=100 setzen (technische Obergrenze). Lehnt der Nutzer ab oder nennt eine Zahl, diese Zahl bzw. den Standardwert verwenden. Enthält das Ergebnis more_available=true, im Antworttext explizit erwähnen, dass weitere, nicht angezeigte Treffer existieren."
+      }
+     },
+     "required": []
+    }
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "name": "query_invoices",
+    "description": "Exakte Abfrage der Rechnungen (mit Positionen), z.B. 'Wie viele Rechnungen von Vodafone gab es letztes Jahr?' oder 'Welche Rechnungen enthalten Druckerpatronen?'. Liefert das Werkzeug einen Fehler (z.B. search_unavailable), sage dem Nutzer, dass die Suche gerade nicht verfügbar ist — behaupte nie, es gäbe nichts. Enthält das Ergebnis index_backlog (Index unvollständig), erwähne das bei leerem oder kleinem Ergebnis.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "mode": {
+       "type": "string",
+       "enum": [
+        "list",
+        "summary"
+       ],
+       "description": "list = einzelne Einträge (mit source_id des Dokuments), summary = exakt berechnete Auswertung (Summe, Anzahl, Durchschnitt je Währung) über ALLE passenden Daten. Für Beträge, Summen und Anzahlen immer summary verwenden, nie selbst rechnen."
+      },
+      "date_from": {
+       "type": "string",
+       "description": "YYYY-MM-DD (optional)"
+      },
+      "date_to": {
+       "type": "string",
+       "description": "YYYY-MM-DD (optional)"
+      },
+      "sender": {
+       "type": "string",
+       "description": "Absender (Teilstring)"
+      },
+      "item": {
+       "type": "string",
+       "description": "Text einer Rechnungsposition (Teilstring)"
+      },
+      "amount_min": {
+       "type": "number",
+       "description": "Mindest-Bruttobetrag"
+      },
+      "amount_max": {
+       "type": "number",
+       "description": "Höchst-Bruttobetrag"
+      },
+      "group_by": {
+       "type": "string",
+       "description": "Nur bei mode=summary: gruppieren nach month, year, sender"
+      },
+      "limit": {
+       "type": "integer",
+       "description": "Nur mode=list, Standard 20. 1-100. Bei einem ausdrücklichen 'alle zeigen'-Wunsch des Nutzers zuerst rückfragen, ob wirklich alle (potenziell vielen) Treffer gezeigt werden sollen — erst nach Bestätigung limit=100 setzen (technische Obergrenze). Lehnt der Nutzer ab oder nennt eine Zahl, diese Zahl bzw. den Standardwert verwenden. Enthält das Ergebnis more_available=true, im Antworttext explizit erwähnen, dass weitere, nicht angezeigte Treffer existieren."
+      }
+     },
+     "required": []
+    }
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "name": "query_contracts",
+    "description": "Abfrage der Verträge; standardmäßig nur heute laufende. Auswertung z.B. der monatlichen Kosten (nur Verträge mit Betrag, without_amount nennt die Verträge ohne Betrag). Liefert das Werkzeug einen Fehler (z.B. search_unavailable), sage dem Nutzer, dass die Suche gerade nicht verfügbar ist — behaupte nie, es gäbe nichts. Enthält das Ergebnis index_backlog (Index unvollständig), erwähne das bei leerem oder kleinem Ergebnis.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "mode": {
+       "type": "string",
+       "enum": [
+        "list",
+        "summary"
+       ],
+       "description": "list = einzelne Einträge (mit source_id des Dokuments), summary = exakt berechnete Auswertung (Summe, Anzahl, Durchschnitt je Währung) über ALLE passenden Daten. Für Beträge, Summen und Anzahlen immer summary verwenden, nie selbst rechnen."
+      },
+      "contract_type": {
+       "type": "string",
+       "description": "Vertragsart (Teilstring)"
+      },
+      "partner": {
+       "type": "string",
+       "description": "Vertragspartner (Teilstring)"
+      },
+      "running_on": {
+       "type": "string",
+       "description": "YYYY-MM-DD: Verträge, die an diesem Tag laufen (Standard heute)"
+      },
+      "include_expired": {
+       "type": "boolean",
+       "description": "Auch abgelaufene Verträge (Standard false)"
+      },
+      "start_from": {
+       "type": "string",
+       "description": "Vertragsbeginn ab YYYY-MM-DD"
+      },
+      "start_to": {
+       "type": "string",
+       "description": "Vertragsbeginn bis YYYY-MM-DD"
+      },
+      "end_from": {
+       "type": "string",
+       "description": "Vertragsende ab YYYY-MM-DD"
+      },
+      "end_to": {
+       "type": "string",
+       "description": "Vertragsende bis YYYY-MM-DD"
+      },
+      "group_by": {
+       "type": "string",
+       "description": "Nur bei mode=summary: gruppieren nach contract_type, partner"
+      },
+      "limit": {
+       "type": "integer",
+       "description": "Nur mode=list, Standard 20. 1-100. Bei einem ausdrücklichen 'alle zeigen'-Wunsch des Nutzers zuerst rückfragen, ob wirklich alle (potenziell vielen) Treffer gezeigt werden sollen — erst nach Bestätigung limit=100 setzen (technische Obergrenze). Lehnt der Nutzer ab oder nennt eine Zahl, diese Zahl bzw. den Standardwert verwenden. Enthält das Ergebnis more_available=true, im Antworttext explizit erwähnen, dass weitere, nicht angezeigte Treffer existieren."
+      }
+     },
+     "required": []
+    }
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "name": "query_securities",
+    "description": "Abfrage der Wertpapierabrechnungen (Käufe, Verkäufe mit Menge, Kurs und Betrag). Liefert das Werkzeug einen Fehler (z.B. search_unavailable), sage dem Nutzer, dass die Suche gerade nicht verfügbar ist — behaupte nie, es gäbe nichts. Enthält das Ergebnis index_backlog (Index unvollständig), erwähne das bei leerem oder kleinem Ergebnis.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "mode": {
+       "type": "string",
+       "enum": [
+        "list",
+        "summary"
+       ],
+       "description": "list = einzelne Einträge (mit source_id des Dokuments), summary = exakt berechnete Auswertung (Summe, Anzahl, Durchschnitt je Währung) über ALLE passenden Daten. Für Beträge, Summen und Anzahlen immer summary verwenden, nie selbst rechnen."
+      },
+      "date_from": {
+       "type": "string",
+       "description": "YYYY-MM-DD (optional)"
+      },
+      "date_to": {
+       "type": "string",
+       "description": "YYYY-MM-DD (optional)"
+      },
+      "security": {
+       "type": "string",
+       "description": "Wertpapier, Name oder ISIN (Teilstring)"
+      },
+      "transaction_type": {
+       "type": "string",
+       "description": "Art, z.B. Kauf oder Verkauf"
+      },
+      "depot": {
+       "type": "string",
+       "description": "Depotnummer oder Bank (Teilstring)"
+      },
+      "group_by": {
+       "type": "string",
+       "description": "Nur bei mode=summary: gruppieren nach month, year, security"
+      },
+      "limit": {
+       "type": "integer",
+       "description": "Nur mode=list, Standard 20. 1-100. Bei einem ausdrücklichen 'alle zeigen'-Wunsch des Nutzers zuerst rückfragen, ob wirklich alle (potenziell vielen) Treffer gezeigt werden sollen — erst nach Bestätigung limit=100 setzen (technische Obergrenze). Lehnt der Nutzer ab oder nennt eine Zahl, diese Zahl bzw. den Standardwert verwenden. Enthält das Ergebnis more_available=true, im Antworttext explizit erwähnen, dass weitere, nicht angezeigte Treffer existieren."
+      }
+     },
+     "required": []
+    }
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "name": "query_documents",
+    "description": "Exakte Zählung und Liste von Dokumenten nach Typ, Zeitraum, Absender, Empfänger, Schlagwörtern (ohne Inhaltssuche), z.B. 'Wie viele Rechnungen von Vodafone gab es 2024?'. Liefert das Werkzeug einen Fehler (z.B. search_unavailable), sage dem Nutzer, dass die Suche gerade nicht verfügbar ist — behaupte nie, es gäbe nichts. Enthält das Ergebnis index_backlog (Index unvollständig), erwähne das bei leerem oder kleinem Ergebnis.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "mode": {
+       "type": "string",
+       "enum": [
+        "list",
+        "summary"
+       ],
+       "description": "list = einzelne Einträge (mit source_id des Dokuments), summary = exakt berechnete Auswertung (Summe, Anzahl, Durchschnitt je Währung) über ALLE passenden Daten. Für Beträge, Summen und Anzahlen immer summary verwenden, nie selbst rechnen."
+      },
+      "doc_type": {
+       "type": "string",
+       "description": "Invoice | BankStatement | SecuritySettlement | Contract | Document | alle"
+      },
+      "date_from": {
+       "type": "string",
+       "description": "YYYY-MM-DD (optional)"
+      },
+      "date_to": {
+       "type": "string",
+       "description": "YYYY-MM-DD (optional)"
+      },
+      "sender": {
+       "type": "string",
+       "description": "Absender (Teilstring)"
+      },
+      "recipient": {
+       "type": "string",
+       "description": "Empfänger (Teilstring)"
+      },
+      "tags": {
+       "type": "string",
+       "description": "Schlagwörter, kommagetrennt"
+      },
+      "group_by": {
+       "type": "string",
+       "description": "Nur bei mode=summary: gruppieren nach type, month, year, sender"
+      },
+      "limit": {
+       "type": "integer",
+       "description": "Nur mode=list, Standard 20. 1-100. Bei einem ausdrücklichen 'alle zeigen'-Wunsch des Nutzers zuerst rückfragen, ob wirklich alle (potenziell vielen) Treffer gezeigt werden sollen — erst nach Bestätigung limit=100 setzen (technische Obergrenze). Lehnt der Nutzer ab oder nennt eine Zahl, diese Zahl bzw. den Standardwert verwenden. Enthält das Ergebnis more_available=true, im Antworttext explizit erwähnen, dass weitere, nicht angezeigte Treffer existieren."
+      }
+     },
+     "required": []
+    }
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "name": "wiki_search",
+    "description": "Sucht im Wiki des Haushalts (zusammengefasstes Wissen über Personen, Organisationen, Verträge, Konten und Depots, Wertpapiere, Orte und Themen). Nutze das Wiki ZUERST bei Fragen nach diesen Dingen, bevor du das Archiv durchsuchst. Findet Titel, Aliase (auch in Originalschrift), Kennungen (ISIN, WKN, IBAN, Konto-/Depot-/Vertragsnummer) und Volltext; keine Tippfehler-Toleranz. Mehrere Wörter müssen alle vorkommen (beliebige Reihenfolge). Ohne Suchbegriff mit type werden alle Seiten dieses Typs aufgelistet. Suchregeln: Suchbegriffe NICHT übersetzen, das Wiki ist deutsch (nie \"heat pump\", sondern \"Wärmepumpe\"); nimm kurze, markante Begriffe (Name, Organisation, Kennung) statt ganzer Sätze; bei 0 Treffern suche genau einmal erneut mit einem kürzeren bzw. anderen Begriff; enthält das Ergebnis partial_matches, sind es Teiltreffer (nicht alle Wörter gefunden, siehe missing_words): prüfe sie erst mit wiki_read_page, bevor du sie als Antwort nutzt. Liefert Seiten-ID, Typ, Titel, Ausschnitt und url; den Inhalt liest du mit wiki_read_page. Enthält das Ergebnis more_available=true, erwähne weitere, nicht gezeigte Treffer. Jede Aussage hat einen Zustand: fact (gesichert), synthesis (Ableitung aus mehreren Quellen), interpretation, hypothesis (Vermutung), open_question (unklar), contradiction (Widerspruch), outdated (veraltet). Gib hypothesis, interpretation und open_question NIE als Fakt aus, sondern als Vermutung bzw. 'unklar'. Kennzeichne synthesis als Ableitung, wenn es für die Antwort wichtig ist. Bei contradiction nenne beide Angaben. Bei outdated nenne den aktuellen Wert; den früheren nur bei Fragen nach der Entwicklung ('früher', 'wie hat sich ... entwickelt') oder auf Nachfrage. Das Wiki ist eine LLM-Zusammenfassung: Für exakte Beträge, Summen und Anzahlen sind die query_*-Werkzeuge maßgeblich; wichtige Details prüfst du in der Quelle mit get_source_details (source_id = Quell-ID der Aussage). Liefert das Werkzeug den Fehler wiki_unavailable, sage dem Nutzer, dass das Wiki gerade nicht verfügbar ist — behaupte nie, es gäbe nichts. Enthält das Ergebnis wiki_backlog (Wiki unvollständig), wiki_empty (Wiki wird noch aufgebaut) oder backlog_unknown, erwähne das bei leerem oder dünnem Ergebnis und weiche auf die Archivsuche (search_documents, search_emails, query_*) aus. In der WebApp nennst du die genutzten Wiki-Seiten als Link [Titel](/wiki/<seiten-id>) — nur Seiten, die ein Wiki-Werkzeug in diesem Gespräch geliefert hat, nie erfundene IDs.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "query": {
+       "type": "string",
+       "description": "Suchbegriff, mindestens 2 Zeichen, deutsch und unübersetzt, kurz (optional, wenn type gesetzt ist)"
+      },
+      "type": {
+       "type": "string",
+       "enum": [
+        "person",
+        "organization",
+        "contract",
+        "account",
+        "security",
+        "place",
+        "topic"
+       ],
+       "description": "Seitentyp: Personen, Organisationen, Verträge, Konten/Depots, Wertpapiere, Orte, Themen (optional)"
+      },
+      "limit": {
+       "type": "integer",
+       "description": "1-50, Standard 10"
+      }
+     },
+     "required": []
+    }
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "name": "wiki_read_page",
+    "description": "Liest eine Wiki-Seite anhand ihrer Seiten-ID (aus wiki_search oder aus einem Seitenlink): Kopf, Abschnitte, Aussagen mit Zustand und Quell-IDs, Seitenlinks und 'linked_from'. Seitenlinks folgst du mit einem weiteren wiki_read_page-Aufruf mit der target_id; Quell-IDs einer Aussage mit get_source_details. Ist die Seite gekürzt (truncated=true), lade den passenden Abschnitt gezielt mit dem Parameter section nach (Namen stehen in sections). Jede Aussage hat einen Zustand: fact (gesichert), synthesis (Ableitung aus mehreren Quellen), interpretation, hypothesis (Vermutung), open_question (unklar), contradiction (Widerspruch), outdated (veraltet). Gib hypothesis, interpretation und open_question NIE als Fakt aus, sondern als Vermutung bzw. 'unklar'. Kennzeichne synthesis als Ableitung, wenn es für die Antwort wichtig ist. Bei contradiction nenne beide Angaben. Bei outdated nenne den aktuellen Wert; den früheren nur bei Fragen nach der Entwicklung ('früher', 'wie hat sich ... entwickelt') oder auf Nachfrage. Das Wiki ist eine LLM-Zusammenfassung: Für exakte Beträge, Summen und Anzahlen sind die query_*-Werkzeuge maßgeblich; wichtige Details prüfst du in der Quelle mit get_source_details (source_id = Quell-ID der Aussage). Liefert das Werkzeug den Fehler wiki_unavailable, sage dem Nutzer, dass das Wiki gerade nicht verfügbar ist — behaupte nie, es gäbe nichts. Enthält das Ergebnis wiki_backlog (Wiki unvollständig), wiki_empty (Wiki wird noch aufgebaut) oder backlog_unknown, erwähne das bei leerem oder dünnem Ergebnis und weiche auf die Archivsuche (search_documents, search_emails, query_*) aus. In der WebApp nennst du die genutzten Wiki-Seiten als Link [Titel](/wiki/<seiten-id>) — nur Seiten, die ein Wiki-Werkzeug in diesem Gespräch geliefert hat, nie erfundene IDs.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "page_id": {
+       "type": "string",
+       "description": "Seiten-ID, z.B. p-ab12cd34ef"
+      },
+      "section": {
+       "type": "string",
+       "description": "Abschnittsüberschrift aus der Abschnittsliste (optional)"
+      }
+     },
+     "required": [
+      "page_id"
+     ]
+    }
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "name": "remember",
+    "description": "Speichert dauerhaft eine Information über den Nutzer (Fakt oder Präferenz).",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "key": {
+       "type": "string",
+       "description": "Kurzer Bezeichner, z.B. 'lieblingsfarbe'"
+      },
+      "value": {
+       "type": "string",
+       "description": "Wert, z.B. 'blau'"
+      }
+     },
+     "required": [
+      "key",
+      "value"
+     ]
+    }
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "name": "recall",
+    "description": "Sucht semantisch in vergangenen Gesprächen.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "query": {
+       "type": "string"
+      },
+      "limit": {
+       "type": "integer",
+       "description": "Default 5"
+      }
+     },
+     "required": [
+      "query"
+     ]
+    }
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "name": "home_assistant",
+    "description": "Steuert Home-Assistant-Geräte. Nur verwenden, wenn der Nutzer explizit etwas im Smart Home tun möchte (Licht, Heizung, ...).",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "command": {
+       "type": "string",
+       "description": "Natürlich-sprachlicher Befehl, z.B. 'Wohnzimmerlicht einschalten'"
+      }
+     },
+     "required": [
+      "command"
+     ]
+    }
+   }
+  }
+ ]
+}
