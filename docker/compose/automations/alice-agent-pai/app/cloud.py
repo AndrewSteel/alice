@@ -23,22 +23,31 @@ DESCRIPTION = ("Cloud-Recherche: ermittelt den aktuellen Kurs EINER ISIN im Inte
                "weitergegeben, nie Mengen, Beträge oder Namen. Den Wert berechnest du danach lokal (calculate_value).")
 
 
+async def _stop(proc) -> None:
+    if proc is not None and proc.returncode is None:
+        proc.kill()
+        await proc.wait()
+
+
 async def research_price(isin: str, s: Settings, trace: Trace) -> dict:
     isin = (isin or "").strip().upper()
     if not ISIN.match(isin):
         return {"error": "invalid_parameter", "message": "Die ISIN ist ungültig (12 Zeichen erwartet)."}
     prompt = PROMPT.format(isin=isin)
+    proc = None
     try:
         proc = await asyncio.create_subprocess_exec(
             s.claude_bin, "-p", prompt, "--allowedTools", "WebSearch",
             stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
         out, _ = await asyncio.wait_for(proc.communicate(), s.cloud_timeout)
     except (OSError, asyncio.TimeoutError) as exc:
-        if isinstance(exc, asyncio.TimeoutError):
-            proc.kill()
+        await _stop(proc)
         trace.cloud(prompt, False, exc.__class__.__name__)
         return {"error": "price_unavailable", "isin": isin,
                 "message": "Der aktuelle Kurs konnte nicht ermittelt werden. Nenne nur den Bestand, erfinde keinen Wert."}
+    except asyncio.CancelledError:      # the whole request ran out of time: do not leave `claude` running
+        await _stop(proc)
+        raise
     text = out.decode("utf-8", "replace")
     m = PRICE.search(text)
     if proc.returncode != 0 or not m:

@@ -5,10 +5,14 @@ A catalog is a JSON file::
     {"version": 1, "questions": [
       {"id": "d1", "category": "dokument", "question": "...",
        "core": ["12,50", ["Strom", "Energie"]],     # every item must appear; a list = any of its alternatives
-       "sources": ["Stromrechnung 2024"]}           # at least one must be named (answer text or source list)
+       "sources": ["Stromrechnung 2024"]}           # at least one must be named IN THE ANSWER TEXT
     ]}
 
-Scoring is purely rule based (keywords/numbers), no LLM judge: reproducible and testable.
+Scoring is purely rule based (keywords/numbers), no LLM judge: reproducible and testable. Two separate values,
+the same rule for every target:
+  content: every core item stands in the answer text (only this one counts for the hurdle of the spike)
+  source:  an expected source (title, id or wiki link) is named IN THE ANSWER TEXT. Source lists, tool results and
+           preview cards a target delivers on the side never count (reported only).
 """
 from __future__ import annotations
 
@@ -18,7 +22,8 @@ from dataclasses import dataclass, field
 
 CATEGORIES = ("dokument", "mehrschrittig", "mail", "wiki")
 REASON_CORE_MISSING = "Kernaussage fehlt"
-REASON_SOURCE_MISSING = "Quelle fehlt"
+REASON_SOURCE_MISSING = "Quelle nicht genannt"
+REASON_OK = "Kernaussage und Quelle im Antworttext"
 REASON_ERROR = "Fehler/Zeitüberschreitung"
 
 
@@ -38,12 +43,14 @@ class Question:
 @dataclass
 class Answer:
     text: str = ""
-    sources: list[str] = field(default_factory=list)  # ids and titles delivered by the target
+    sources: list[str] = field(default_factory=list)      # delivered on the side; informational, never scored
+    tool_calls: list = field(default_factory=list)        # as far as the target delivers them
 
 
 @dataclass
 class Verdict:
-    correct: bool
+    content: bool   # core statement in the answer text
+    source: bool    # expected source named in the answer text
     reason: str
 
 
@@ -114,12 +121,12 @@ def _has(haystack: str, needle: str) -> bool:
 
 
 def score(q: Question, ans: Answer) -> Verdict:
+    """Content and source are judged independently, both on the answer text only."""
     text = normalize(ans.text)
-    core_ok = all(any(_has(text, alt) for alt in alts) for alts in q.core)
-    delivered = " | ".join([text, *(normalize(s) for s in ans.sources)])
-    source_ok = any(_has(delivered, s) for s in q.sources)
-    if not core_ok:
-        return Verdict(False, REASON_CORE_MISSING)
-    if not source_ok:
-        return Verdict(False, REASON_SOURCE_MISSING)
-    return Verdict(True, "Kernaussage und Quelle vorhanden")
+    content = all(any(_has(text, alt) for alt in alts) for alts in q.core)
+    source = any(_has(text, s) for s in q.sources)
+    if not content:
+        reason = REASON_CORE_MISSING + ("" if source else "; " + REASON_SOURCE_MISSING)
+    else:
+        reason = REASON_OK if source else REASON_SOURCE_MISSING
+    return Verdict(content, source, reason)

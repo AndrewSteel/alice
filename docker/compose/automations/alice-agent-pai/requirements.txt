@@ -4,3 +4,4 @@ uvicorn[standard]>=0.29,<1.0
 httpx>=0.27,<0.29
 # opentelemetry-api 1.46.0 breaks fastapi 0.165 native telemetry (get_logger signature): every request fails with 500
 opentelemetry-api>=1.30,<1.46
+tzdata>=2024.1

@@ -129,8 +129,9 @@ Thumbs.db
 # LLM gateway caller keys (local reference only; template: clients.example)
 docker/compose/automations/alice-llm-gateway/clients
 
-# Agent spike (PROJ-133): real question catalog stays local (also keep it outside the repo), Node dependencies
+# Agent spike (PROJ-133): real question catalog and result files (private data) stay local, Node dependencies
 docker/compose/automations/alice-agent-eval/catalog.local.json
 docker/compose/automations/alice-agent-eval/catalogs/
+docker/compose/automations/alice-agent-eval/results/
 docker/compose/automations/alice-agent-*/.env
 docker/compose/automations/*/node_modules/

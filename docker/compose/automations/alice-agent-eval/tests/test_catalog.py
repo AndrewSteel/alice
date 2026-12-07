@@ -1,5 +1,3 @@
-import json
-
 import pytest
 
 from app.catalog import (Answer, CatalogError, REASON_CORE_MISSING, REASON_SOURCE_MISSING, load_catalog, normalize,
@@ -55,33 +53,41 @@ def test_unreadable_files(tmp_path):
         load_catalog(str(f))
 
 
-def test_core_and_source_correct():
+def test_core_and_source_in_answer_text():
     v = score(parse_one(), Answer("Die Rechnung A betraegt 123,45 EUR."))
-    assert v.correct
+    assert (v.content, v.source) == (True, True)
 
 
-def test_source_missing_when_only_core_present():  # AK-5
+def test_source_not_named_when_only_core_present():
     v = score(parse_one(), Answer("Der Betrag ist 123,45 EUR."))
-    assert (v.correct, v.reason) == (False, REASON_SOURCE_MISSING)
+    assert (v.content, v.source, v.reason) == (True, False, REASON_SOURCE_MISSING)
 
 
-def test_core_missing_when_only_source_present():  # AK-5
+def test_core_missing_when_only_source_present():
     v = score(parse_one(), Answer("Laut Rechnung A ist es guenstig."))
-    assert (v.correct, v.reason) == (False, REASON_CORE_MISSING)
+    assert (v.content, v.source) == (False, True) and v.reason == REASON_CORE_MISSING
 
 
-def test_source_may_come_from_the_delivered_source_list():
-    v = score(parse_one(), Answer("123,45 EUR", sources=["doc1", "Rechnung A"]))
-    assert v.correct
+def test_source_lists_tool_results_and_cards_never_count():  # AK-5
+    ans = Answer("123,45 EUR", sources=["doc1", "Rechnung A"],
+                 tool_calls=[{"name": "search_documents", "result": {"title": "Rechnung A"}}])
+    v = score(parse_one(), ans)
+    assert (v.content, v.source) == (True, False)
+
+
+def test_wiki_link_in_the_text_names_the_source():
+    one = parse_one(core=["Beispiel"], sources=["wiki-mietwohnung"])
+    v = score(one, Answer("Frau Beispiel, siehe [Mietwohnung](/wiki/wiki-mietwohnung)."))
+    assert (v.content, v.source) == (True, True)
 
 
 def test_alternatives_and_all_items_required():
     one = parse_one(core=[["drei Monate", "3 Monate"], "Monatsende"])
-    assert score(one, Answer("3 Monate zum Monatsende, Rechnung A")).correct
-    assert not score(one, Answer("3 Monate, Rechnung A")).correct
+    assert score(one, Answer("3 Monate zum Monatsende, Rechnung A")).content
+    assert not score(one, Answer("3 Monate, Rechnung A")).content
 
 
 def test_number_formats_match():
     assert normalize("1.234,50 EUR") == normalize("1234.50 eur")
     one = parse_one(core=["1.250,00"])
-    assert score(one, Answer("Betrag: 1250.00 EUR (Rechnung A)")).correct
+    assert score(one, Answer("Betrag: 1250.00 EUR (Rechnung A)")).content
