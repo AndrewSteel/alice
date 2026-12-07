@@ -51,7 +51,10 @@ Ein vollständiger Neuaufbau aller Daten aus den Originalen ist ausdrücklich ak
 | P1 | Wiki-Ansicht in der WebApp (PROJ-131) | 4.3 | Deployed |
 | P1 | Wiki-Tool für den Agenten (PROJ-132) | 4.3 | Deployed |
 | P1 | Spike Agent-Framework — Pydantic AI gegen die Chat-Version, Aufwand beider Wege, DMS-Testkatalog (PROJ-133) | 4.4 | Deployed |
-| P1 | Agent-Kern auf neuem Framework — ersetzt die Tool-Schleife in `alice-chat-stream` (PROJ-134) | 4.4 | Roadmap |
+| P1 | Agent-Kern ausbauen — Tool-Registry mit MCP-Anbindung, robuste Tool-Schleife, Antwortregeln, HA-Tool ohne n8n (PROJ-134) | 4.4 | Planned |
+| P1 | Planung und Sub-Agents (PROJ-148) | 4.4 | Roadmap |
+| P2 | Ausführungsprotokoll mit Admin-Ansicht (PROJ-149) | 4.4 | Roadmap |
+| P2 | Home Assistant über MCP — Sensoren, Verlauf, Automationen (PROJ-150) | 4.4 | Roadmap |
 | P1 | Agent-Schritte im Chat sichtbar (PROJ-135) | 4.4 | Roadmap |
 | P1 | Cloud-Recherche — Recherche-Sub-Agent, austauschbarer Provider, Start mit `claude -p` (PROJ-136) | 4.4 | Roadmap |
 | P2 | Cloud-Provider per API mit Budget-Stopp, Freigabe für `haushalt` (PROJ-137) | 4.4 | Roadmap |
@@ -108,7 +111,7 @@ Unterphasen: **4.1** ETL-Kern · **4.2** Mail und Bilder · **4.3** RAG und Wiki
 - Keine Bearbeitung des Wikis in der WebApp; keine nach Rolle gefilterten Wiki-Sichten
 - Keine Rechte je Dokumenttyp oder Postfach mehr; keine Rolle `child`
 - Keine Migration der alten Weaviate-/Redis-Daten (außer Ortsangaben von Bildern)
-- Keine neuen Funktionen für HA-Steuerung, Sprache, Kalender, Listen, Timer — nur Anbindung an das neue Agent-Framework
+- Keine neuen Funktionen für HA-Steuerung, Sprache, Kalender, Listen, Timer — nur Anbindung an den ausgebauten Agenten. Ausnahme: Home Assistant über MCP (PROJ-150: Sensorabfragen, Verlauf, Automationen; aufgenommen 2026-12-07); der HA-Schnellpfad bleibt unverändert
 - Kein PROJ-45 Display Registry, kein PROJ-59 Finanzanalyse, kein PROJ-58 Sprache-vs-TV-Trennung
 
 ---
