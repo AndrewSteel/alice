@@ -1,141 +1,153 @@
 # PROJ-133: Spike Agent-Framework
 
-**Erstellt:** 2026-11-24
+**Erstellt:** 2026-11-24 · **Überarbeitet:** 2026-12-07
 **Phase:** 4.4
 
 <!-- Der Status steht nur in features/INDEX.md. Diese Datei schreibt nur der Mensch (/write-spec, /refine). -->
 
-> **Voraussetzung vor `/to-factory` (Mensch):** `.factory/setup.json` um einen Node/TypeScript-Check ergänzen — DeepSeek Harness ist als erster Prototyp gesetzt, die Factory darf die Datei nicht ändern.
+> **Zweite Runde (2026-12-07).** Die erste Runde ist gebaut und deployt. Ihre Messläufe sind nicht verwertbar (`design.md`, „Befunde zur Messung“): Die Prototypen hatten nicht die produktiven Tools, die Quellen wurden ungleich bewertet. Diese Fassung ist vollständig; die Factory baut den Unterschied zum vorhandenen Stand. DeepSeek Harness ist ausgeschieden.
 
 ## Abhängigkeiten
 - Benötigt: PROJ-128 (Such-Tools als Service, `alice-search-tools`) — Dokument-, Mail- und Bildsuche, Details, strukturierte Abfragen
 - Benötigt: PROJ-132 (Wiki-Tool, `alice-wiki-view`) — Wiki lesen, suchen, Links folgen
-- Nutzt: `alice-calendar` (Kalender-Tool, für das Szenario Tool-Erweiterung), `alice-llm-gateway` (produktives LLM), `alice-chat-stream` (Ausgangswert)
-- Liefert für: PROJ-134 (Agent-Kern auf neuem Framework) — mit der Entscheidung aus diesem Spike erfolgt der Übergang Alt → Neu dort sofort; PROJ-136 (Cloud-Recherche) — Cloud-Sub-Agent-Muster
+- Nutzt: `alice-calendar`, `alice-llm-gateway` (produktives LLM), `alice-chat-stream` (Ausgangswert und Vergleichsgegenstand)
+- Liefert für: PROJ-134 (Agent-Kern) — Weg A (Chat ausbauen) oder Weg B (Umzug auf Pydantic AI); PROJ-136 (Cloud-Recherche) — Cloud-Sub-Agent-Muster
 
 ## Ziel
-Entscheiden, auf welchem Agent-Framework der neue Agent-Kern (PROJ-134) gebaut wird — so nah an der späteren Produktivbasis wie möglich: mit den produktiven Tools und gegen das produktive LLM, verglichen mit dem heutigen System.
+Entscheiden, wie der neue Agent-Kern (PROJ-134) entsteht:
+- **Weg A:** die bestehende Chat-Version (`alice-chat-stream`) ausbauen, oder
+- **Weg B:** auf Pydantic AI umziehen.
 
-Das Framework muss zwei Dinge können, sonst ist es ungeeignet, unabhängig von der Antwortqualität:
-1. **Tool-Erweiterbarkeit:** weitere lokale Datenbestände (Kalender, künftige Quellen) lassen sich als Tools anbinden, ohne den Agent-Kern umzubauen.
-2. **Cloud-LLM als Sub-Agent:** Der lokale Agent kann einen Cloud-Sub-Agenten einsetzen — für reine Internet-Recherche und hybrid, um eine lokale Anfrage mit externen Daten zu ergänzen. Private Daten (DMS, Mail, Wiki, Bilder, Kalender und weitere lokale Bestände) bleiben dabei lokal; die Cloud bekommt nur die für die externe Abfrage nötigen Angaben.
+Grundlage sind eine faire Messung der Antwortqualität (gleiche Tools, gleiches LLM, gleiche Bewertung), die zwei Szenarien Kalender und Depotwert und eine Aufwandsschätzung für beide Wege.
+
+Das Ziel-System muss zwei Dinge können, sonst ist es ungeeignet:
+1. **Tool-Erweiterbarkeit:** weitere lokale Datenbestände lassen sich als Tools anbinden, ohne den Agent-Kern umzubauen.
+2. **Cloud-LLM als Sub-Agent:** für reine Internet-Recherche und hybrid, um eine lokale Anfrage mit externen Daten zu ergänzen. Private Daten (DMS, Mail, Wiki, Bilder, Kalender und weitere lokale Bestände) bleiben lokal; die Cloud bekommt nur die für die externe Abfrage nötigen Angaben.
 
 ## User Stories
-- Als Admin möchte ich die Agent-Framework-Kandidaten anhand fester Kriterien verglichen sehen, damit die Wahl nachvollziehbar ist und nicht auf Bauchgefühl beruht.
-- Als Admin möchte ich die zwei aussichtsreichsten Kandidaten als Prototypen mit den echten Tools gegen das produktive LLM messen und mit dem heutigen System vergleichen, damit die Entscheidung auf dem Verhalten unter Produktivbedingungen beruht.
-- Als Admin möchte ich sehen, dass ein Prototyp neue lokale Tools einfach aufnimmt und einen Cloud-Sub-Agenten ohne Abfluss privater Daten nutzt, damit das gewählte Framework die nächsten Ausbaustufen trägt.
-- Als Admin möchte ich einen wiederverwendbaren Testkatalog mit Mess-Skript, damit ich die Antwortqualität jetzt und später (PROJ-134 ff.) gleich messen kann.
+- Als Admin möchte ich den Pydantic-AI-Prototyp und die heutige Chat-Version unter gleichen Bedingungen messen, damit ich keinem verzerrten Ergebnis folge.
+- Als Admin möchte ich wissen, was es kostet, der heutigen Chat-Version die fehlenden Fähigkeiten zu geben, und was es kostet, ihren Funktionsumfang auf Pydantic AI nachzubauen, damit ich zwischen beiden Wegen entscheiden kann.
+- Als Admin möchte ich sehen, dass der Prototyp einen Cloud-Sub-Agenten ohne Abfluss privater Daten nutzt und Kalenderfragen richtig beantwortet.
+- Als Admin möchte ich Antworten und Tool-Aufrufe je Messfrage nachlesen können, damit ich Fehlbewertungen erkenne.
 
 ## Umfang
 
-### Stufe 1 — Papier-Bewertung
-- Kandidaten: DeepSeek Harness (Favorit), Pydantic AI, LangGraph, OpenAI Agents SDK, smolagents. Lösungen auf Basis von n8n sind ausgeschlossen.
-- Bewertungsmatrix je Kandidat gegen diese Kriterien:
-  - **K.-o.:** Tool-Erweiterbarkeit (neues Tool ohne Umbau des Agent-Kerns); Cloud-LLM als Sub-Agent des lokalen Agenten mit kontrollierbarer Datenweitergabe
-  - mehrschrittige Planung, Sub-Agents, Tools über MCP oder Python
-  - SSE-Streaming zur WebApp, Sessions/Gedächtnis
-  - Modellwahl je Aufgabe/Sub-Agent; lokales LLM über OpenAI-kompatible API hinter `alice-llm-gateway`
-  - i18n der Ausgaben (Sprache des Nutzers)
-  - Ausführungs-Logs/Tracing: Sitzungsprotokoll, was getan wird/wurde, aktueller Kontext, aufgerufene Tools mit Ein- und Ausgaben
-  - Lizenz, Reifegrad, Wartungsaktivität, Passung zum Stack (Python/FastAPI)
-- SSE, Sessions/Gedächtnis, Modellwahl, i18n und Ausführungs-Logs werden nur auf Papier bewertet; die K.-o.-Kriterien zusätzlich praktisch (Stufe 2).
-- **Auswahl der Prototypen (ohne Zwischenhalt):** erster Prototyp DeepSeek Harness; fällt es bei einem K.-o.-Kriterium durch oder ist es nicht lauffähig, rückt der nächstbeste Kandidat nach. Zweiter Prototyp: der bestbewertete andere Kandidat der Matrix. Die Auswahl wird im Bericht begründet.
+### Bewertungsmatrix und Aufwandsschätzung
+- Die Matrix aus der ersten Runde bleibt (fünf Kandidaten, K.-o.-Kriterien und übrige Kriterien) und bekommt zusätzlich die Spalte **`alice-chat-stream` (Ist)**, bewertet nach denselben Kriterien und am Code belegt.
+- Kriterien: K.-o. Tool-Erweiterbarkeit; K.-o. Cloud-LLM als Sub-Agent mit kontrollierbarer Datenweitergabe; mehrschrittige Planung, Sub-Agents, Tools über MCP oder Python; SSE-Streaming, Sessions/Gedächtnis; Modellwahl je Aufgabe, lokales LLM über OpenAI-kompatible API; i18n der Ausgaben; Ausführungs-Logs/Tracing (Sitzungsprotokoll, Kontext, Tool-Aufrufe mit Ein- und Ausgaben); Lizenz; Reifegrad und Wartung; Passung zum Stack.
+- **Aufwand Weg A (Chat ausbauen):** für jedes Kriterium, in dem die Chat-Version hinter Pydantic AI liegt.
+- **Aufwand Weg B (Umzug auf Pydantic AI):** für jede Funktion, die die Chat-Version heute hat (u. a. SSE zur WebApp, Sessions und Gedächtnis, Sprache und Rechte des Nutzers, Home-Assistant-Schnellpfad und -Tool, Kalender-, Listen- und Timer-Antworten, Voice-Anbindung, Admin-Endpunkte, Metriken).
+- **Größenstufen** (geänderte plus neue Codezeilen ohne Tests): klein bis 200, mittel bis 1.000, groß darüber. Keine Angabe in Tagen.
 
-### Stufe 2 — Zwei Prototypen
-- Beide Prototypen setzen dieselben Szenarien um und laufen durch dasselbe Mess-Skript.
-- Sie nutzen die produktiven Tools aus PROJ-128 und PROJ-132 unverändert.
-- **Katalog-Szenario:** Fragen aus dem Testkatalog beantworten, mit Quellenangabe.
-- **Szenario Tool-Erweiterung:** ein weiteres vorhandenes lokales Tool anbinden — Kalender über `alice-calendar`. Dokumentiert wird, was dafür nötig war (Umfang, ob der Agent-Kern angefasst wurde).
-- **Hybrid-Szenario Wertpapier:** Auf eine Frage wie „Was ist mein Depot bei Bank X aktuell wert?“ ermittelt der lokale Agent den Bestand aus dem DMS (Wertpapierabrechnungen), übergibt dem Cloud-Sub-Agenten **nur die ISIN** zur Abfrage des aktuellen Kurses und berechnet den Wert lokal. Bestandsmengen, Beträge, Namen und Dokumentinhalte gehen nicht an den Cloud-Sub-Agenten.
-- **Cloud-Zugang:** wie in PROJ-136 vorgesehen über `claude -p`; in der Factory nur als Fake.
-- Jeder Prototyp protokolliert je Anfrage die Tool-Aufrufe (Name, Argumente, Ergebnis) und die Aufrufe an den Cloud-Sub-Agenten.
+### Prototyp Pydantic AI
+- Er nutzt **dieselben Tools wie die Chat-Version** für einen Nutzer der Rolle `haushalt`: gleiche Namen, Parameter und Beschreibungen, einschließlich aller strukturierten Abfragen (Buchungen, Kontoauszüge, Rechnungen, Verträge, Wertpapiere, Dokumente), Bildsuche, Wiki und Kalender-Lesen.
+- Er kennt das aktuelle Datum, den Wochentag und die Zeitzone.
+- Zu große Tool-Ergebnisse führen nicht zum Abbruch der Anfrage.
+- **Hybrid-Szenario Depotwert:** Bestand lokal aus den Wertpapierabrechnungen, aktueller Kurs je Wertpapier vom Cloud-Sub-Agenten (`claude -p`), dem **nur die ISIN** übergeben wird, Berechnung lokal. Schritt- und Zeitlimit des Agenten reichen für ein Depot mit mehreren Wertpapieren.
+- Er protokolliert je Anfrage Tool-Aufrufe (Name, Argumente, Ergebnis) und Cloud-Aufrufe.
+- Der DeepSeek-Harness-Prototyp aus der ersten Runde wird aus dem Repo entfernt.
 
 ### Testkatalog und Mess-Skript
-- **Im Repo:** Katalogformat, Mess-Skript und ein kleiner synthetischer Beispiel-Korpus (ca. 5–8 erfundene Dokumente mit Beispielfragen in allen Kategorien), damit das Mess-Skript Ende-zu-Ende testbar ist.
-- **Nur lokal, nicht im Repo:** der echte Katalog mit ~30 Fragen, Soll-Antworten und Quellen in einer gitignorierten Datei im selben Format; schreibt der Mensch.
-- **Kategorien je Frage:** `dokument` (Einzelfakt aus einem Dokument), `mehrschrittig` (mehrere Quellen oder Aggregation), `mail`, `wiki`. Bildfragen gehören nicht in den Katalog. Verteilung legt der Mensch fest (Richtwert: etwa ein Drittel mehrschrittig).
-- **Bewertung je Frage:** erwartete Kernaussage plus mindestens eine erwartete Quelle. Korrekt = Antwort enthält die Kernaussage und nennt die Quelle. Prüfung regelbasiert (Schlüsselwörter/Zahlen), kein LLM-as-Judge.
-- **Ausgabe:** je Frage korrekt/falsch mit Grund (Kernaussage fehlt / Quelle fehlt), Antwortzeit; Gesamtquote, Quote je Kategorie, Antwortzeit (Median, Maximum).
-- **Ziele des Mess-Skripts:** jeder Prototyp und das heutige System (`alice-chat-stream`, `POST /api/stream/chat`, als Ausgangswert der PRD-Metrik).
-- Zielwert laut PRD (Metrik DMS-Antwortqualität): Gesamtquote ≥ 80 % korrekt mit Quellenangabe.
+- Katalogformat und Beispiel-Korpus bleiben; der echte Katalog (30 Fragen, Kategorien `dokument`, `mehrschrittig`, `mail`, `wiki`) liegt nur lokal und bleibt unverändert.
+- **Zwei getrennte Werte, für alle Ziele nach derselben Regel:**
+  - **Inhaltsquote:** die Kernaussage steht im Antworttext. Nur sie zählt für die Hürde.
+  - **Quellenquote:** eine erwartete Quelle ist **im Antworttext** genannt (Titel, ID oder Wiki-Link). Mitgelieferte Quellenlisten, Tool-Ergebnisse oder Vorschaukarten zählen bei keinem Ziel. Wird nur berichtet.
+- Ausgabe je Frage und gesamt, je Kategorie, Antwortzeit (Median, Maximum); Mittel über mehrere Läufe je Ziel.
+- Die Ergebnisdateien enthalten je Frage auch Antworttext, Tool-Aufrufe (soweit das Ziel sie liefert) und Fehlertext. Sie enthalten private Daten und werden nie committet.
+- Ziele: Pydantic-AI-Prototyp und `alice-chat-stream`. Die Chat-Version wird für die Messung nicht verändert.
 
 ### Betrieb für den Messlauf
-- Jeder Prototyp läuft als eigener Container im Docker-Netz neben dem bestehenden System, ohne nginx-Route und ohne Zugang aus der WebApp.
-- Die Prototyp-Container laufen nicht dauerhaft; der Mensch startet sie nur für Messläufe (z. B. über ein Compose-Profil).
-- Jeder Prototyp hat einen internen Endpunkt: Frage rein → Antwort, Quellen und Tool-Aufrufe raus.
-- Die Prototypen rufen die Tools mit einem konfigurierten Nutzer der Rolle `haushalt` oder `admin` auf.
-- Jeder Prototyp hat einen eigenen Client-Key am `alice-llm-gateway`.
-- Die Prototypen bleiben nach der Entscheidung als Referenz im Repo; PROJ-134 entfernt sie.
+- Eigener Container im Docker-Netz, ohne nginx-Route und ohne Zugang aus der WebApp, nur für Messläufe gestartet (Compose-Profil).
+- Interner Endpunkt: Frage rein → Antwort, Quellen, Tool-Aufrufe raus. Tool-Aufrufe mit einem konfigurierten Nutzer der Rolle `haushalt` oder `admin`. Eigener Client-Key am `alice-llm-gateway`.
+- Der Prototyp bleibt nach der Entscheidung bis PROJ-134 im Repo.
 
-### Go/No-Go
-- **Go für einen Kandidaten**, wenn
-  1. beide Szenarien (Tool-Erweiterung, Hybrid-Wertpapier) im Live-Test funktionieren,
-  2. die Gesamtquote ≥ 80 % ist und
-  3. die Gesamtquote mindestens 10 Prozentpunkte über dem Ausgangswert von `alice-chat-stream` liegt. Erreicht schon der Ausgangswert ≥ 80 %, gilt nur diese Bedingung.
-- Die Antwortzeit wird gemessen und berichtet, aber ohne harte Schwelle; der Mensch bewertet sie bei der Entscheidung.
-- **Beide Go:** die höhere Gesamtquote entscheidet; liegen beide innerhalb von 5 Prozentpunkten, entscheiden die Papier-Kriterien (Reifegrad, Wartung, Passung zum Stack).
-- **Beide No-Go:** Der Mensch wählt zwischen (a) Prototyp für den drittbesten Kandidaten der Matrix (neues Feature) und (b) `/refine PROJ-134` auf eine Verbesserung der bestehenden Tool-Schleife.
-- **Wer entscheidet:** der Mensch, anhand des Berichts der Factory (Matrix, Prototyp-Doku, Testergebnisse mit Mocks) und der eigenen Messläufe. Die Entscheidung wird im `design.md` von PROJ-133 dokumentiert.
+### Hürde und Entscheidung
+- Jedes Ziel wird **dreimal** gemessen; verglichen wird das Mittel.
+- **Pydantic AI nimmt die Hürde**, wenn
+  1. die Inhaltsquote mindestens 80 % beträgt,
+  2. sie höchstens 5 Prozentpunkte unter der Inhaltsquote der Chat-Version liegt und
+  3. beide Szenarien (Kalender, Depotwert) im Live-Test bestanden sind.
+- **Hürde genommen:** Der Mensch wählt Weg A oder Weg B anhand der Aufwandsschätzung. Quellenquote und Antwortzeit bewertet er mit, ohne feste Schwelle.
+- **Hürde nicht genommen:** Weg A.
+- Die Entscheidung wird mit Begründung im `design.md` dokumentiert; danach `/refine PROJ-134`.
 
 ## Außerhalb des Umfangs
-- Prototypen für mehr als zwei Kandidaten (die übrigen nur Papier-Bewertung)
-- Messung mit gemocktem LLM als Entscheidungsgrundlage
-- Praktischer Nachweis von SSE-Streaming, Sessions/Gedächtnis, Modellwahl je Sub-Agent, i18n und Ausführungs-Logs (nur Papier)
-- Bildfragen im Testkatalog
-- Anbindung der Prototypen an WebApp, Voice oder nginx
-- Migration von `alice-chat-stream` (PROJ-134)
-- Produktive Cloud-Recherche mit Freigabe pro Anfrage und Protokoll aller Cloud-Aufrufe (PROJ-136); Budget-Stopp (PROJ-137)
-- Echte Katalogfragen oder personenbezogene Daten im Repo
+- DeepSeek Harness (ausgeschieden) und ein Prototyp für LangGraph oder weitere Kandidaten
+- Änderungen an der produktiven Chat-Version (Weg A wird nur geschätzt, nicht gebaut)
+- Umzug oder Migration auf Pydantic AI (PROJ-134)
+- Behebung der fehlerhaften Wertpapierdaten (doppelte Abrechnungen, Vorzeichenfehler) — PROJ-147
+- Bewertung, ob der berechnete Depotwert sachlich richtig ist
+- Abschließende Messung der PRD-Metrik „korrekt mit Quellenangabe“; verlässliche Quellenangabe ist ein Kriterium für PROJ-134
+- Praktischer Nachweis von SSE-Streaming, Sessions/Gedächtnis, Modellwahl je Sub-Agent, i18n und Ausführungs-Logs im Prototyp (nur Papier und Aufwandsschätzung)
+- Produktive Cloud-Recherche mit Freigabe und Protokoll (PROJ-136), Budget-Stopp (PROJ-137)
+- Bildfragen im Testkatalog; Anbindung des Prototyps an WebApp, Voice oder nginx
+- Echte Katalogfragen, Messergebnisse mit Antworttexten oder personenbezogene Daten im Repo
 
 ## Akzeptanzkriterien
 
-### Papier-Bewertung
-- [ ] AK-1: Angenommen die fünf Kandidaten, wenn die Papier-Bewertung abgeschlossen ist, dann liegt eine Bewertungsmatrix vor, die jeden Kandidaten gegen jedes Kriterium aus „Stufe 1“ bewertet (mit Begründung je Zelle) und die K.-o.-Kriterien als erfüllt/nicht erfüllt ausweist.
-- [ ] AK-2: Angenommen die Matrix, wenn die Prototyp-Kandidaten ausgewählt werden, dann ist DeepSeek Harness der erste (oder es ist begründet, warum es bei einem K.-o.-Kriterium durchfällt bzw. nicht lauffähig ist, und der Nachrücker ist benannt), und der zweite ist der bestbewertete andere Kandidat, mit Begründung.
+### Matrix und Aufwand
+- [ ] AK-1: Angenommen die Bewertungsmatrix, wenn sie überarbeitet ist, dann enthält sie zusätzlich zu den fünf Kandidaten die Spalte `alice-chat-stream` (Ist) mit Bewertung und Begründung je Kriterium, die Begründung nennt die belegende Stelle im Code.
+- [ ] AK-2: Angenommen der Stand der ersten Runde, wenn die zweite Runde gebaut ist, dann sind Container-Verzeichnis, Tests und Stack-Eintrag des DeepSeek-Harness-Prototyps aus dem Repo entfernt, alle Checks sind grün, und der Bericht begründet das Ausscheiden.
+- [ ] AK-20: Angenommen jedes Kriterium, in dem die Chat-Version in der Matrix hinter Pydantic AI liegt, wenn die Aufwandsschätzung Weg A vorliegt, dann steht je Kriterium: was fehlt, was zu bauen ist, Größenstufe, betroffene Dateien, ungefährer Codeumfang und Risiko.
+- [ ] AK-21: Angenommen der Funktionsumfang der Chat-Version, wenn die Aufwandsschätzung Weg B vorliegt, dann steht für jede Funktion (aus dem Code ermittelt, mindestens die im Umfang genannten): übernehmbar, neu anzubinden oder neu zu bauen, mit Größenstufe, betroffenen Dateien und Risiko.
+- [ ] AK-22: Angenommen beide Schätzungen, wenn der Bericht erstellt ist, dann enthält er eine Gegenüberstellung (Summe je Größenstufe, größte Risiken, was nach jedem Weg weiterhin fehlt) und eine begründete Empfehlung.
 
-### Mess-Skript und Katalog
+### Mess-Skript
 - [ ] AK-3: Angenommen das Katalogformat, wenn eine Frage ohne Kernaussage, ohne erwartete Quelle oder mit unbekannter Kategorie geladen wird, dann bricht das Mess-Skript mit einer verständlichen Meldung ab, die die Frage benennt.
-- [ ] AK-4: Angenommen der synthetische Beispiel-Korpus und ein gemockter Ziel-Endpunkt, wenn das Mess-Skript läuft, dann gibt es je Frage korrekt/falsch mit Grund und Antwortzeit aus, dazu Gesamtquote, Quote je Kategorie (`dokument`, `mehrschrittig`, `mail`, `wiki`) und Antwortzeit (Median, Maximum).
-- [ ] AK-5: Angenommen eine Antwort, die die Kernaussage enthält, aber keine erwartete Quelle nennt, wenn das Mess-Skript sie bewertet, dann ist sie falsch mit Grund „Quelle fehlt“; umgekehrt (Quelle ohne Kernaussage) falsch mit Grund „Kernaussage fehlt“.
-- [ ] AK-6: Angenommen eine Katalogdatei außerhalb des Repos, wenn das Mess-Skript mit ihrem Pfad aufgerufen wird, dann misst es mit diesem Katalog; der vorgesehene lokale Ablageort des echten Katalogs ist per `.gitignore` ausgeschlossen.
-- [ ] AK-7: Angenommen ein gemockter `alice-chat-stream`-Endpunkt (SSE wie `POST /api/stream/chat`), wenn das Mess-Skript ihn als Ziel misst, dann liest es die vollständige gestreamte Antwort und bewertet sie wie die der Prototypen.
-- [ ] AK-8: Angenommen ein Ziel, das bei einer Frage nicht antwortet oder einen Fehler liefert, wenn das Mess-Skript läuft, dann wird diese Frage als falsch mit Grund „Fehler/Zeitüberschreitung“ gewertet und der Lauf mit den übrigen Fragen fortgesetzt.
+- [ ] AK-4: Angenommen der Beispiel-Korpus und ein gemocktes Ziel, wenn das Mess-Skript läuft, dann gibt es je Frage Inhalt richtig/falsch und Quelle genannt/nicht genannt mit Antwortzeit aus, dazu Inhaltsquote und Quellenquote gesamt und je Kategorie sowie Median und Maximum der Antwortzeit.
+- [ ] AK-5: Angenommen eine Antwort mit Kernaussage, deren erwartete Quelle nur in der mitgelieferten Quellenliste, in Tool-Ergebnissen oder Vorschaukarten steht, wenn sie bewertet wird, dann zählt der Inhalt als richtig und die Quelle als nicht genannt — bei Prototyp und Chat-Stream gleich.
+- [ ] AK-6: Angenommen eine Katalogdatei außerhalb des Repos, wenn das Mess-Skript mit ihrem Pfad aufgerufen wird, dann misst es mit diesem Katalog; die vorgesehenen lokalen Ablageorte für Katalog und Ergebnisdateien sind per `.gitignore` ausgeschlossen.
+- [ ] AK-7: Angenommen ein gemockter `alice-chat-stream`-Endpunkt (SSE), wenn das Mess-Skript ihn misst, dann liest es die vollständige gestreamte Antwort (ohne Denktext) und bewertet sie nach denselben Regeln wie den Prototyp.
+- [ ] AK-8: Angenommen ein Ziel, das bei einer Frage nicht antwortet oder einen Fehler liefert, wenn das Mess-Skript läuft, dann zählt diese Frage in beiden Quoten als falsch, der Fehlertext steht in der Ergebnisdatei, und der Lauf geht weiter.
+- [ ] AK-23: Angenommen ein Lauf mit Ergebnisdatei, wenn die Datei gelesen wird, dann enthält sie je Frage den Antworttext, die Tool-Aufrufe (soweit das Ziel sie liefert) und gegebenenfalls den Fehlertext.
+- [ ] AK-24: Angenommen mehrere Ergebnisdateien desselben Ziels, wenn die Zusammenfassung aufgerufen wird, dann gibt sie das Mittel von Inhaltsquote und Quellenquote (gesamt und je Kategorie) aus.
 
-### Prototypen (Factory, mit Mocks)
-- [ ] AK-9: Angenommen beide Prototypen mit gemocktem LLM (OpenAI-kompatibler Fake) und gemockten Tools, wenn sie die Beispielfragen beantworten, dann rufen sie die Tools aus PROJ-128/PROJ-132 mit deren unveränderter Schnittstelle auf und liefern Antwort, Quellen und Tool-Aufrufe in einem Format, das das Mess-Skript auswerten kann.
-- [ ] AK-10: Angenommen beide Prototypen, wenn ihr interner Endpunkt aufgerufen wird, dann enthält die Antwort je Tool-Aufruf Name, Argumente und Ergebnis.
-- [ ] AK-11: Angenommen beide Prototypen mit gemocktem `alice-calendar`, wenn eine Kalenderfrage gestellt wird, dann rufen sie das Kalender-Tool auf; die Prototyp-Doku beschreibt je Prototyp, welche Dateien für die Anbindung geändert/neu angelegt wurden und ob der Agent-Kern angefasst werden musste.
-- [ ] AK-12: Angenommen beide Prototypen mit gemocktem LLM, gemockten Tools (Wertpapierabrechnung mit ISIN, Stückzahl, Betrag) und einem Fake-Cloud-Sub-Agenten (Fake-`claude`-Binary), wenn die Depotwert-Frage gestellt wird, dann erhält der Cloud-Sub-Agent die ISIN, die Antwort enthält den aus Stückzahl × Fake-Kurs lokal berechneten Wert, und der protokollierte Aufruf an den Cloud-Sub-Agenten enthält weder Stückzahl, Beträge, Namen noch Dokumentinhalte.
-- [ ] AK-13: Angenommen beide Prototyp-Container, wenn sie mit den Wegwerf-Diensten gestartet werden, dann werden sie gesund (Healthcheck), haben keine nginx-Route und starten nicht ohne das vorgesehene Compose-Profil.
-- [ ] AK-14: Angenommen die Prototypen, wenn sie konfiguriert werden, dann kommen LLM-Endpunkt, Client-Key, Tool-Dienste, Tool-Nutzer und Cloud-Zugang aus Umgebungsvariablen (Platzhalter in `.env.example`), nicht aus dem Code.
+### Prototyp (Factory, mit Mocks)
+- [ ] AK-9: Angenommen die Tools, die `alice-chat-stream` einem Nutzer der Rolle `haushalt` aus PROJ-128, PROJ-132 und dem Kalender (lesend) anbietet, wenn die Tools des Prototyps damit verglichen werden, dann stimmen Namen, Parameter und Beschreibungen überein; ein automatischer Test schlägt fehl, sobald sie voneinander abweichen.
+- [ ] AK-10: Angenommen der Prototyp, wenn sein interner Endpunkt aufgerufen wird, dann enthält die Antwort je Tool-Aufruf Name, Argumente und Ergebnis.
+- [ ] AK-11: Angenommen gemocktes `alice-calendar`, wenn eine Kalenderfrage gestellt wird, dann ruft der Prototyp das Kalender-Tool mit einem gültigen Zeitraum-Wert auf.
+- [ ] AK-25: Angenommen eine feste Testuhr, wenn eine Anfrage an das LLM geht, dann enthält der Kontext das Datum, den Wochentag und die Zeitzone dieser Uhr.
+- [ ] AK-12: Angenommen gemocktes LLM, gemockte Tools mit mehreren Wertpapieren (eines ohne ermittelbaren Kurs) und Fake-`claude`, wenn die Depotwert-Frage gestellt wird, dann nennt die Antwort je Wertpapier mit Kurs Stückzahl, Kurs und Wert sowie die Summe, benennt das Wertpapier ohne Kurs ohne Schätzung, weist darauf hin, dass der Bestand aus den Abrechnungen berechnet ist und abweichen kann, und jeder Cloud-Aufruf enthält nur eine ISIN.
+- [ ] AK-26: Angenommen ein Fake-LLM, das zu große Anfragen mit einem Kontextfehler ablehnt, und ein Tool, das ein sehr großes Ergebnis liefert, wenn die Frage gestellt wird, dann endet die Anfrage mit einer Antwort statt mit einem Fehler, und die Antwort behauptet keine Vollständigkeit, die nicht gegeben ist.
+- [ ] AK-13: Angenommen der Prototyp-Container, wenn er mit den Wegwerf-Diensten gestartet wird, dann wird er gesund, hat keine nginx-Route und startet nicht ohne das Compose-Profil.
+- [ ] AK-14: Angenommen der Prototyp, wenn er konfiguriert wird, dann kommen LLM-Endpunkt, Modell, Client-Key, Tool-Dienste, Tool-Nutzer, Cloud-Zugang und Limits aus Umgebungsvariablen (Platzhalter in `.env.example`).
+- [ ] AK-27: Angenommen die Dienst-Adressen und der Modellname in der `.env.example` des Prototyps, wenn sie mit den Ports der Nachbardienste und der Modellangabe der Chat-Vorlage im Repo verglichen werden, dann stimmen sie überein (automatischer Test).
 
 ### Bericht und Live-Tests
-- [ ] AK-15: Angenommen der abgeschlossene Bau, wenn der PR erstellt wird, dann enthält `design.md` den Bericht: Matrix, Prototyp-Auswahl, Prototyp-Doku (inkl. Tool-Erweiterung und Hybrid-Szenario), Mock-Testergebnisse und eine Anleitung für die Messläufe (Prototypen starten, Mess-Skript gegen Prototypen und `alice-chat-stream`, Prototypen stoppen).
-- [ ] AK-16 (Live-Test nach Deploy, Mensch): Angenommen der echte Katalog und das produktive LLM, wenn das Mess-Skript gegen `alice-chat-stream` läuft, dann liegt der Ausgangswert (Gesamtquote, Quoten je Kategorie, Antwortzeiten) vor und ist in `design.md` dokumentiert.
-- [ ] AK-17 (Live-Test nach Deploy, Mensch): Angenommen der echte Katalog und das produktive LLM, wenn das Mess-Skript gegen beide Prototypen läuft, dann liegt je Prototyp das Ergebnis vor und ist in `design.md` dokumentiert.
-- [ ] AK-18 (Live-Test nach Deploy, Mensch): Angenommen beide Prototypen mit `alice-calendar` und `claude -p`, wenn die Kalenderfrage und die Depotwert-Frage gestellt werden, dann funktionieren beide Szenarien, und im Protokoll des Cloud-Aufrufs steht nur die ISIN.
-- [ ] AK-19 (Mensch): Angenommen die Ergebnisse aus AK-16 bis AK-18, wenn die Go/No-Go-Regeln angewendet werden, dann ist die Entscheidung (gewähltes Framework oder No-Go-Weg a/b) mit Begründung in `design.md` dokumentiert.
+- [ ] AK-15: Angenommen der abgeschlossene Bau, wenn der PR erstellt wird, dann enthält `design.md` Matrix, Aufwandsschätzung, Mock-Testergebnisse, Messanleitung (drei Läufe je Ziel, Mittel, Prototyp starten und stoppen) und die Deploy-Schritte inklusive Aufräumen des ausgeschiedenen Prototyps (Container, Image, Gateway-Client, lokale Konfiguration); die Ergebnisse der ersten Runde bleiben als nicht verwertbar gekennzeichnet erhalten.
+- [ ] AK-16 (Live-Test nach Deploy, Mensch): Angenommen der echte Katalog und das produktive LLM, wenn `alice-chat-stream` dreimal gemessen wird, dann liegen Mittel von Inhaltsquote, Quellenquote und Antwortzeiten vor.
+- [ ] AK-17 (Live-Test nach Deploy, Mensch): Angenommen dieselben Bedingungen, wenn der Pydantic-AI-Prototyp dreimal gemessen wird, dann liegen dieselben Werte vor.
+- [ ] AK-18 (Live-Test nach Deploy, Mensch): Angenommen `alice-calendar` und `claude -p`, wenn nach den Terminen von morgen, übermorgen und nächster Woche sowie nach dem Depotwert gefragt wird, dann nennen die Kalenderantworten die Termine des richtigen Zeitraums, und die Depotantwort erfüllt innerhalb von 5 Minuten die Punkte aus AK-12.
+- [ ] AK-19 (Mensch): Angenommen die Ergebnisse aus AK-16 bis AK-18 und die Aufwandsschätzung, wenn die Hürde angewendet ist, dann ist die Entscheidung (Weg A oder Weg B) mit Begründung in `design.md` dokumentiert.
 
 ## Edge Cases
-- EC-1: Kein Prototyp erreicht Go → Mensch wählt No-Go-Weg (a) oder (b), siehe Go/No-Go.
-- EC-2: DeepSeek Harness (Developer Preview) bricht durch Breaking Changes oder ist nicht lauffähig → nächstbester Kandidat der Matrix rückt nach, begründet im Bericht.
-- EC-3: Das heutige System erreicht bereits ≥ 80 % → Go nur bei ≥ 10 Prozentpunkten Vorsprung vor dem Ausgangswert.
-- EC-4: Ein Tool-Dienst (`alice-search-tools`, `alice-wiki-view`, `alice-calendar`) ist während des Messlaufs nicht erreichbar → betroffene Fragen werden falsch mit Grund gewertet; der Mensch wiederholt den Lauf, bevor er entscheidet.
-- EC-5: Das LLM ist durch den Chat oder die nächtlichen ETL-Läufe belegt → Messläufe nur zu Zeiten ohne Chat-Nutzung und außerhalb der nächtlichen Läufe; Antwortzeiten sonst nicht vergleichbar.
-- EC-6: Der Cloud-Sub-Agent antwortet nicht oder liefert keinen Kurs → der Prototyp nennt den Bestand aus dem DMS und sagt, dass der aktuelle Kurs nicht ermittelt werden konnte; er erfindet keinen Wert.
-- EC-7: Im DMS gibt es zu einer Bank mehrere Wertpapiere → je ISIN ein Kurs, der Gesamtwert ist die lokale Summe; die Cloud sieht nur die ISINs.
+- EC-1: Pydantic AI nimmt die Hürde nicht → Weg A.
+- EC-3: Beide Ziele liegen unter 80 % → Weg A; der Bericht der Messläufe nennt die Fragen, an denen beide scheitern.
+- EC-4: Ein Tool-Dienst ist während des Messlaufs nicht erreichbar → betroffene Fragen zählen als falsch; der Mensch wiederholt den Lauf, bevor er mittelt.
+- EC-5: Das LLM ist durch Chat oder Hintergrundverarbeitung belegt → Messläufe nur ohne Chat-Nutzung und bei angehaltener Hintergrundverarbeitung.
+- EC-6: Der Cloud-Sub-Agent antwortet nicht oder liefert keinen Kurs → das Wertpapier wird ohne Wert genannt; es wird nichts geschätzt.
+- EC-7: Mehrere Wertpapiere → je ISIN ein Kurs, die Summe wird lokal gebildet; die Cloud sieht nur ISINs.
+- EC-8: Das Depot-Szenario erreicht das Schritt- oder Zeitlimit → die Antwort sagt, was ermittelt wurde und was fehlt; nie eine leere Antwort.
+- EC-9: Die Chat-Version ändert ihre Tools nach dem Bau → der Vergleichstest aus AK-9 schlägt fehl; vor einem Messlauf muss der Stand wieder gleich sein.
 
 ## Technische Anforderungen
-- Lokales LLM über die OpenAI-kompatible API hinter `alice-llm-gateway`; neue LLM-Aufrufer müssen den Thinking-Modus bewusst steuern (Standard ist an und blockiert sonst den Chat).
-- Neuer Client-Key am Gateway je Prototyp; das Gateway liest Clients nur beim Start (Deploy-Schritt: Gateway neu starten).
-- Prototypen nur im Docker-Netz, kein nginx, keine WebApp-Anbindung, kein Dauerbetrieb.
-- Die Factory spricht nie das produktive LLM, das echte `claude` oder produktive Tool-Dienste an: LLM per OpenAI-kompatiblem Fake-Server, Cloud per Fake-`claude`-Binary, Tools per Mock.
-- Node/TypeScript-Runtime für den DeepSeek-Harness-Prototyp; der Node-Check in `.factory/setup.json` wird vom Menschen vor der Übergabe gesetzt.
+- Lokales LLM über die OpenAI-kompatible API hinter `alice-llm-gateway`, dasselbe Modell wie die Chat-Version; Thinking-Modus bewusst steuern und in der Messanleitung angeben, mit welcher Einstellung beide Ziele laufen.
+- Prototyp nur im Docker-Netz, kein nginx, keine WebApp-Anbindung, kein Dauerbetrieb.
+- Die Factory spricht nie das produktive LLM, das echte `claude` oder produktive Tool-Dienste an.
 
 ## Offene Fragen
 _Keine._
 
 ## Product Decisions
+- **Zweite Runde nach nicht verwertbarer Messung:** Die Prototypen hatten nicht die produktiven Tools, die Quellen wurden ungleich bewertet. Gleiche Tools werden jetzt per automatischem Test erzwungen (2026-12-07)
+- **DeepSeek Harness ausgeschieden und aus dem Repo entfernt:** kein Qualitätsvorsprung, langsamer, Depot-Szenario ohne Antwort, auf Papier bei Reife und Stack-Passung am schwächsten (2026-12-07)
+- **Chat-Version als eigene Spalte in der Matrix, Aufwand in beide Richtungen:** Der Chat erfüllt viele Kriterien nicht, der Prototyp hat dafür den Funktionsumfang des Chats nicht; nur eine Richtung zu schätzen wäre verzerrt. Größenstufen statt Tage (2026-12-07)
+- **Quote ist eine Hürde, nicht die Entscheidung:** mindestens 80 % und höchstens 5 Punkte unter dem Chat, Mittel aus 3 Läufen (Streuung einzelner Läufe 10–13 Punkte). Ersetzt die Regel „10 Punkte besser“, die bei hohem Ausgangswert unerreichbar ist; LangGraph als Nachrücker entfällt (2026-12-07)
+- **Inhalt und Quelle getrennt bewertet, Quelle nur im Antworttext:** gleiche Regel für alle Ziele ohne Umbau des produktiven Chats; nur die Inhaltsquote zählt für die Hürde, verlässliche Quellenangabe wird Kriterium für PROJ-134 (2026-12-07)
+- **Depot-Szenario prüft den Mechanismus:** Die Wertpapierdaten sind fehlerhaft (PROJ-147), ein richtiger Gesamtwert ist derzeit nicht ableitbar (2026-12-07)
+
+### Erste Runde (die Entscheidungen zu DeepSeek Harness, Quellenbewertung und Go/No-Go sind durch die obigen ersetzt)
+
 - Testkatalog-Format, Mess-Skript und synthetischer Beispiel-Korpus im Repo; echter Katalog nur lokal (gitignoriert); regelbasierte Bewertung (Kernaussage + Quelle), kein LLM-as-Judge: Repo ist öffentlich, Factory muss das Skript testen können, Bewertung soll reproduzierbar sein (2026-11-24)
 - Zweistufig: Papier-Bewertung aller Kandidaten, Prototypen für die zwei besten (DeepSeek Harness + beste Alternative): fairer Vergleich unter gleichen Bedingungen mit geprüfter Rückfalloption, ohne fünf Prototypen (2026-11-24)
 - Prototypen nur mit den neuen, produktiven Tools (PROJ-128, PROJ-132): Wer mit den alten Tools am besten abschneidet, muss mit den neuen nicht am besten umgehen (2026-11-24)

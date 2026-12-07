@@ -1,6 +1,6 @@
 # Features
 
-Nächste freie ID: PROJ-147
+Nächste freie ID: PROJ-148
 
 Ablage wie im Starter Kit der Software Factory: pro Feature ein Ordner `features/PROJ-X-<name>/` mit `spec.md` (WAS, vom Menschen), `design.md` (WIE, Factory) und `qa-report.md` (Testbericht, Factory).
 
@@ -41,7 +41,7 @@ Status: `Roadmap` → `Planned` (Spec fertig) → `Architected` → `In Progress
 | PROJ-130 | 4.3 | Wiki-Lint nächtlich — Widersprüche, verwaiste Seiten, fehlende/kaputte Links finden und beheben | Deployed | features/PROJ-130-wiki-lint/ |
 | PROJ-131 | 4.3 | Wiki-Ansicht in der WebApp — nur lesen, Navigation über Links, Suche, Sprung zur Quell-Markdown bzw. zum Original; für `haushalt`/`admin` | Deployed | features/PROJ-131-wiki-ansicht/ |
 | PROJ-132 | 4.3 | Wiki-Tool für den Agenten — Wiki-Seiten lesen, suchen und Links folgen, zusätzlich zum RAG | Deployed | features/PROJ-132-wiki-tool/ |
-| PROJ-133 | 4.4 | Spike Agent-Framework — DeepSeek Harness (Favorit) vs. Alternativen (z. B. Pydantic AI, LangGraph, OpenAI Agents SDK, smolagents), Prototyp, DMS-Testkatalog (~30 Fragen) mit Mess-Skript, Go/No-Go; K.-o.: Tool-Erweiterbarkeit und Cloud-LLM als Sub-Agent (Hybrid-Szenario Wertpapier); Ausgangs- und Vergleichsmessung gegen das produktive LLM macht der Mensch | Deployed | features/PROJ-133-spike-agent-framework/ |
+| PROJ-133 | 4.4 | Spike Agent-Framework, zweite Runde — Pydantic AI gegen die heutige Chat-Version mit gleichen Tools und gleicher Bewertung, Bewertungsmatrix inkl. Chat-Spalte und Aufwandsschätzung für beide Wege (Chat ausbauen / Umzug), Entscheidung durch den Menschen; DeepSeek Harness ausgeschieden | Planned | features/PROJ-133-spike-agent-framework/ |
 | PROJ-134 | 4.4 | Agent-Kern auf neuem Framework — ersetzt die Tool-Schleife in `alice-chat-stream`: mehrschrittige Planung, SSE, Sessions, Gedächtnis; HA-Schnellpfad, Kalender, Listen, Timer und Memory angebunden; HA-Tool ohne n8n-Webhook | Roadmap | |
 | PROJ-135 | 4.4 | Agent-Schritte im Chat sichtbar — Plan, Tool-Aufrufe und Kennzeichnung bei Cloud-Nutzung | Roadmap | |
 | PROJ-136 | 4.4 | Cloud-Recherche — Recherche-Sub-Agent mit Websuche über austauschbaren Cloud-Provider, Start mit `claude -p` nur für Admin-Anfragen; Datenschutzgrenze mit Freigabe pro Anfrage, Protokoll aller Cloud-Aufrufe; per Sprache Kurzantwort mit Hinweis auf die WebApp; ersetzt PROJ-90 | Roadmap | |
@@ -55,6 +55,7 @@ Status: `Roadmap` → `Planned` (Spec fertig) → `Architected` → `In Progress
 | PROJ-144 | 4.5 | Sprachausgabe auf Phonon 40m Multilingual — Piper TTS (`wyoming-piper`, nur Deutsch) im Speech-Gateway durch Phonon 40m Multilingual ersetzen (WebApp-Voice und Voice PE) | Deployed | features/PROJ-144-sprachausgabe-phonon/ |
 | PROJ-145 | 4.6 | Mail-Übersicht in der WebApp — Mails mit ihrer Kategorie (Wichtig/Werbung/Social/Spam) im Überblick, filtern nach Kategorie und Postfach, in Anlehnung an die ETL-Status-Ansicht (PROJ-122); Abhängigkeit von PROJ-123; aufgenommen 2026-12-04 | Roadmap | |
 | PROJ-146 | 4.6 | Wiki-Nachlauf mit Bestand — Quellen erneut gegen das gefüllte Wiki einspielen, damit die Zuordnung nicht mehr von der Reihenfolge abhängt (Rechnung vor Organisationsseite, Hotel vor Reise-Thema, zweites Thema zur selben Reise); als Prüfgrundlage dienen auch die bisherigen Ereignisse der Quelle (`alice.source_events`, `wiki_ingest`, z. B. „keine wiki-relevanten Aussagen“) und die Lint-Befunde; einmal vollständig nach dem ersten kompletten Durchlauf, danach regelmäßig gezielt (z. B. monatlich: Quellen ohne Aussagen, Quellen älter als betroffene Seiten, Seiten mit Lint-Befund); Abhängigkeit von PROJ-129, PROJ-130; aufgenommen 2026-12-04 | Roadmap | |
+| PROJ-147 | 4.6 | Wertpapierdaten bereinigen — doppelte Abrechnungen (derselbe Verkauf mehrfach) und Vorzeichenfehler in den strukturierten Wertpapierdaten erkennen und beheben, damit Bestand und Summen je Wertpapier verlässlich sind; Abhängigkeit von PROJ-118, PROJ-119; aufgenommen 2026-12-07 | Roadmap | |
 
 ## Bau-Reihenfolge Phase 4
 
