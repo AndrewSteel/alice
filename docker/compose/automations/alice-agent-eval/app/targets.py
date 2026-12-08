@@ -1,4 +1,4 @@
-"""Targets of the measurement: a prototype endpoint (POST /ask) or alice-chat-stream (SSE, POST /api/stream/chat)."""
+"""Target of the measurement: alice-chat-stream (SSE, POST /api/stream/chat)."""
 from __future__ import annotations
 
 import json
@@ -11,37 +11,6 @@ from .catalog import Answer
 
 class TargetError(Exception):
     pass
-
-
-class PrototypeTarget:
-    """Internal endpoint of the prototypes: {"question"} -> {"answer", "sources", "tool_calls", ...}."""
-
-    def __init__(self, url: str, timeout: float, client: httpx.Client | None = None):
-        self.url = url.rstrip("/") + "/ask"
-        self.timeout = timeout
-        self.http = client or httpx.Client()
-
-    def ask(self, question: str) -> Answer:
-        try:
-            r = self.http.post(self.url, json={"question": question}, timeout=self.timeout)
-        except httpx.HTTPError as exc:
-            raise TargetError(f"{exc.__class__.__name__}: {exc}") from exc
-        if r.status_code >= 400:
-            raise TargetError(f"HTTP {r.status_code}")
-        try:
-            body = r.json()
-        except ValueError as exc:
-            raise TargetError("Antwort ist kein JSON") from exc
-        if not isinstance(body, dict) or not isinstance(body.get("answer"), str):
-            raise TargetError("Antwort ohne Feld 'answer'")
-        sources: list[str] = []
-        for s in body.get("sources") or []:
-            if isinstance(s, dict):
-                sources += [str(s[k]) for k in ("id", "title") if s.get(k)]
-            elif isinstance(s, str):
-                sources.append(s)
-        calls = [c for c in body.get("tool_calls") or [] if isinstance(c, dict)]
-        return Answer(body["answer"], sources, calls)
 
 
 class ChatStreamTarget:

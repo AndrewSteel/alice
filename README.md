@@ -96,10 +96,9 @@ slot) and the allocator cap on `weaviate-transformers` are what make it fit;
 
 | Service                 | Purpose                                                                                     |
 | ----------------------- | ------------------------------------------------------------------------------------------- |
-| `alice-chat-stream`     | Primary chat endpoint: FastAPI/SSE streaming, JWT RS256 verification, vision_results events |
+| `alice-chat-stream`     | Primary chat endpoint: FastAPI/SSE streaming, JWT RS256 verification, vision_results events; declarative tool registry, MCP servers by configuration, home_assistant tool without n8n (PROJ-134) |
 | `alice-search-tools`    | Archive tools (PROJ-128, read-only, no n8n): document/mail/image search over the RAG index, details by source id, exact structured queries on PostgreSQL, thumbnails by source id (`GET /api/search/thumbnail/{id}`, JWT + role admin/haushalt) |
-| `alice-agent-pai` | Agent-framework spike prototype (PROJ-133, Pydantic AI): internal `POST /ask`, compose profile `agent-spike` only, no nginx route; removed by PROJ-134 |
-| `alice-agent-eval`      | Measurement script and question-catalog format of the agent spike (PROJ-133): scores prototypes and `alice-chat-stream` rule-based |
+| `alice-agent-eval`      | Measurement script and question-catalog format (PROJ-133): scores `alice-chat-stream` rule-based |
 | `alice-auth`            | JWT issuance (RS256), bcrypt password verification, OTP email                               |
 | `alice-speech-gateway`  | Wyoming + WebSocket speech bridge: Whisper STT, TTS via alice-tts, Speaker-ID embedding     |
 | `alice-ha-sync`         | HA entity sync: conversation-filter, area registry, value placeholder expansion             |

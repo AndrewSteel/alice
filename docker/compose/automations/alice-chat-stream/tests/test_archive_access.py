@@ -24,7 +24,7 @@ ARCHIVE = {"search_documents", "search_emails", "search_images", "get_source_det
 @pytest.fixture(autouse=True)
 def urls(monkeypatch):
     monkeypatch.setattr(tools, "ARCHIVE_TOOLS_URL", "http://alice-search-tools:8023")
-    monkeypatch.setattr(tools, "N8N_TOOL_HA_URL", "http://n8n/webhook/ha")
+    monkeypatch.setattr(tools.ha_tool.ha_path, "HA_TOKEN", "test-token")   # PROJ-134: HA configured
 
 
 def _names(schema):
@@ -63,7 +63,7 @@ def test_archive_tool_runs_with_access(monkeypatch, name):
 
 def test_home_assistant_unaffected_for_guest(monkeypatch):
     ha = AsyncMock(return_value={"success": True})
-    monkeypatch.setattr(tools, "_call_n8n_ha", ha)
+    monkeypatch.setattr(tools.ha_tool, "execute", ha)
     res = asyncio.run(tools.execute_tool("home_assistant", {"command": "Licht an"}, "u", None))
     assert res == {"success": True}
 

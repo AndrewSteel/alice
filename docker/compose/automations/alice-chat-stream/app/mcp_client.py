@@ -1,0 +1,322 @@
+"""
+PROJ-134: MCP servers as tool sources (network only: MCP "Streamable HTTP" transport, JSON-RPC over POST).
+
+Configuration: env MCP_SERVERS = JSON list, one object per server:
+  {"name": "ha", "url": "http://ha-mcp:8080/mcp", "token_env": "MCP_HA_TOKEN",
+   "roles": ["admin"], "tools": ["get_state"]}
+  - name      server name; part of the tool name on a collision and of the status text
+  - url       MCP endpoint
+  - token_env NAME of the environment variable holding the bearer token (optional). The token itself never
+              appears in the repo, a log line, a tool result or the stream.
+  - roles     roles that may use the server's tools; missing or empty = only `admin`
+  - tools     optional restriction to these tool names (the server's own names)
+
+The tools of a server are listed per request (cached briefly), only for a user whose role is allowed. An
+unreachable server contributes no tools (short negative cache, so a down server does not slow every request) and
+is picked up again as soon as it answers — no restart. Calls obey the same rules as own tools: timeout, result
+truncation and status text happen in streaming.py.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import re
+import time
+from dataclasses import dataclass, field
+from typing import Any
+
+logger = logging.getLogger("alice-chat-stream.mcp")
+
+PROTOCOL_VERSION = "2025-03-26"
+LIST_TTL_SECONDS = float(os.environ.get("MCP_LIST_TTL_SECONDS", "60"))
+FAILURE_TTL_SECONDS = float(os.environ.get("MCP_FAILURE_TTL_SECONDS", "15"))
+LIST_TIMEOUT_SECONDS = float(os.environ.get("MCP_LIST_TIMEOUT_SECONDS", "5"))
+_NAME_RE = re.compile(r"[^a-zA-Z0-9_-]+")
+
+
+class McpError(Exception):
+    pass
+
+
+@dataclass
+class ServerConfig:
+    name: str
+    url: str
+    token_env: str = ""
+    roles: frozenset = frozenset({"admin"})
+    tools: frozenset | None = None
+
+    def token(self) -> str:
+        return os.environ.get(self.token_env, "").strip() if self.token_env else ""
+
+
+@dataclass
+class _Server:
+    cfg: ServerConfig
+    session_id: str | None = None
+    tools: list[dict] = field(default_factory=list)     # [{"name", "description", "inputSchema"}] (server names)
+    fetched_at: float = 0.0
+    failed_at: float = 0.0
+    listed: bool = False
+    init_done: bool = False
+
+
+def parse_config(raw: str) -> list[ServerConfig]:
+    """MCP_SERVERS → server entries. A broken configuration fails at startup with a clear message."""
+    raw = (raw or "").strip()
+    if not raw:
+        return []
+    try:
+        entries = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"MCP_SERVERS is not valid JSON: {exc.msg}") from None
+    if not isinstance(entries, list):
+        raise ValueError("MCP_SERVERS must be a JSON list")
+    out: list[ServerConfig] = []
+    for i, e in enumerate(entries):
+        if not isinstance(e, dict) or not str(e.get("name") or "").strip() or not str(e.get("url") or "").strip():
+            raise ValueError(f"MCP_SERVERS[{i}]: name and url are required")
+        name = _NAME_RE.sub("_", str(e["name"]).strip())
+        if any(c.name == name for c in out):
+            raise ValueError(f"MCP_SERVERS: server name {name!r} is used twice")
+        roles = frozenset(str(r) for r in (e.get("roles") or [])) or frozenset({"admin"})
+        tools = e.get("tools")
+        out.append(ServerConfig(
+            name=name, url=str(e["url"]).strip(), token_env=str(e.get("token_env") or "").strip(), roles=roles,
+            tools=frozenset(str(t) for t in tools) if isinstance(tools, list) and tools else None))
+    return out
+
+
+def _parse_body(resp: Any, req_id: int | None) -> dict:
+    """JSON-RPC message from a JSON or an SSE response."""
+    ctype = str((getattr(resp, "headers", None) or {}).get("content-type", "")).lower()
+    if "text/event-stream" in ctype:
+        for line in str(resp.text).splitlines():
+            if line.startswith("data:"):
+                try:
+                    msg = json.loads(line[5:].strip())
+                except ValueError:
+                    continue
+                if isinstance(msg, dict) and (req_id is None or msg.get("id") == req_id):
+                    return msg
+        raise McpError("no response message in event stream")
+    msg = resp.json()
+    if not isinstance(msg, dict):
+        raise McpError("invalid response")
+    return msg
+
+
+class McpManager:
+    def __init__(self, configs: list[ServerConfig]) -> None:
+        self.servers = {c.name: _Server(c) for c in configs}
+        self._next_id = 0
+
+    @property
+    def enabled(self) -> bool:
+        return bool(self.servers)
+
+    # -- transport -------------------------------------------------------------------------------------------
+    def _headers(self, srv: _Server) -> dict[str, str]:
+        h = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
+        if srv.cfg.token():
+            h["Authorization"] = f"Bearer {srv.cfg.token()}"
+        if srv.session_id:
+            h["Mcp-Session-Id"] = srv.session_id
+            h["MCP-Protocol-Version"] = PROTOCOL_VERSION
+        return h
+
+    async def _rpc(self, client: Any, srv: _Server, method: str, params: dict | None, timeout: float,
+                   notify: bool = False) -> dict:
+        body: dict[str, Any] = {"jsonrpc": "2.0", "method": method}
+        if params is not None:
+            body["params"] = params
+        req_id = None
+        if not notify:
+            self._next_id += 1
+            req_id = self._next_id
+            body["id"] = req_id
+        resp = await client.post(srv.cfg.url, json=body, headers=self._headers(srv), timeout=timeout)
+        if resp.status_code == 404 and srv.session_id and method != "initialize":
+            srv.session_id = None          # session expired on the server: caller re-initialises
+            raise McpError("session expired")
+        if resp.status_code >= 400:
+            raise McpError(f"HTTP {resp.status_code}")
+        if notify:
+            return {}
+        msg = _parse_body(resp, req_id)
+        if msg.get("error"):
+            raise McpError(str((msg["error"] or {}).get("message") or "error")[:200])
+        return msg.get("result") or {}
+
+    async def _initialize(self, client: Any, srv: _Server, timeout: float) -> None:
+        srv.session_id = None
+        body = {"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {
+            "protocolVersion": PROTOCOL_VERSION, "capabilities": {},
+            "clientInfo": {"name": "alice-chat-stream", "version": "1"}}}
+        resp = await client.post(srv.cfg.url, json=body, headers=self._headers(srv), timeout=timeout)
+        if resp.status_code >= 400:
+            raise McpError(f"HTTP {resp.status_code}")
+        msg = _parse_body(resp, 0)
+        if msg.get("error"):
+            raise McpError("initialize failed")
+        hdrs = getattr(resp, "headers", None) or {}
+        srv.session_id = hdrs.get("mcp-session-id") or hdrs.get("Mcp-Session-Id") or None
+        await self._rpc(client, srv, "notifications/initialized", None, timeout, notify=True)
+
+    async def _request(self, client: Any, srv: _Server, method: str, params: dict, timeout: float) -> dict:
+        """One request; initialises on first use and once more after an expired session."""
+        for attempt in (0, 1):
+            try:
+                if not srv.init_done:
+                    await self._initialize(client, srv, timeout)
+                    srv.init_done = True
+                return await self._rpc(client, srv, method, params, timeout)
+            except McpError as exc:
+                if str(exc) == "session expired" and attempt == 0:
+                    srv.init_done = False
+                    continue
+                raise
+        raise McpError("unreachable")
+
+    # -- tool list -------------------------------------------------------------------------------------------
+    async def _refresh(self, client: Any, srv: _Server) -> None:
+        now = time.monotonic()
+        if srv.listed and now - srv.fetched_at < LIST_TTL_SECONDS:
+            return
+        if not srv.listed and srv.failed_at and now - srv.failed_at < FAILURE_TTL_SECONDS:
+            return
+        try:
+            tools: list[dict] = []
+            cursor = None
+            for _ in range(10):
+                result = await self._request(client, srv, "tools/list", {"cursor": cursor} if cursor else {},
+                                             LIST_TIMEOUT_SECONDS)
+                tools.extend(t for t in result.get("tools") or [] if isinstance(t, dict))
+                cursor = result.get("nextCursor")
+                if not cursor:
+                    break
+            srv.tools, srv.fetched_at, srv.listed, srv.failed_at = tools, now, True, 0.0
+        except Exception as exc:
+            srv.failed_at = now
+            srv.init_done = False
+            if srv.listed:
+                logger.warning("MCP server %s unreachable, tools withdrawn: %s", srv.cfg.name, type(exc).__name__)
+            else:
+                logger.warning("MCP server %s unreachable: %s", srv.cfg.name, type(exc).__name__)
+            srv.tools, srv.listed = [], False
+
+    def _allowed(self, srv: _Server, role: str | None) -> bool:
+        return bool(role) and role in srv.cfg.roles
+
+    async def view(self, client: Any, role: str | None, own_names: set[str]) -> "McpView":
+        """Tools of all reachable servers the role may use, for ONE request. The exposed names depend on the role
+        (a collision only exists between the servers the role may use), so the mapping lives per request."""
+        if not self.enabled:
+            return McpView(self, role, [], {})
+        usable: list[tuple[_Server, dict]] = []
+        for srv in self.servers.values():
+            if not self._allowed(srv, role):
+                continue
+            await self._refresh(client, srv)
+            for t in srv.tools:
+                name = str(t.get("name") or "")
+                params = t.get("inputSchema")
+                if not name or not isinstance(params, dict) or params.get("type", "object") != "object" \
+                        or not isinstance(params.get("properties", {}), dict):
+                    logger.warning("MCP server %s: tool %r skipped (invalid parameter description)",
+                                   srv.cfg.name, name)
+                    continue
+                if srv.cfg.tools is not None and name not in srv.cfg.tools:
+                    continue
+                usable.append((srv, t))
+        counts: dict[str, int] = {}
+        for _, t in usable:
+            counts[t["name"]] = counts.get(t["name"], 0) + 1
+        mapping: dict[str, tuple[str, str]] = {}
+        out: list[dict] = []
+        for srv, t in usable:
+            name = t["name"]
+            exposed = name if name not in own_names and counts[name] == 1 \
+                else f"{srv.cfg.name}__{_NAME_RE.sub('_', name)}"
+            if exposed in own_names or exposed in mapping:
+                logger.warning("MCP tool %r of %s skipped: name %r is taken", name, srv.cfg.name, exposed)
+                continue
+            mapping[exposed] = (srv.cfg.name, name)
+            params = dict(t["inputSchema"])
+            params.setdefault("type", "object")
+            params.setdefault("properties", {})
+            out.append({"type": "function", "function": {
+                "name": exposed, "description": str(t.get("description") or ""), "parameters": params}})
+        return McpView(self, role, out, mapping)
+
+    async def _call(self, client: Any, target: tuple[str, str], exposed: str, args: dict, role: str | None,
+                    timeout: float) -> dict:
+        """Run a tool; the role is checked again, a rejected call never reaches the server (AK-6)."""
+        srv = self.servers[target[0]]
+        if not self._allowed(srv, role):
+            return {"error": "access_denied", "message": "Keine Berechtigung für dieses Werkzeug."}
+        if srv.cfg.tools is not None and target[1] not in srv.cfg.tools:
+            return {"error": "access_denied", "message": "Dieses Werkzeug ist nicht freigegeben."}
+        try:
+            result = await self._request(client, srv, "tools/call", {"name": target[1], "arguments": args}, timeout)
+        except Exception as exc:
+            srv.failed_at, srv.listed, srv.tools = time.monotonic(), False, []
+            srv.init_done = False
+            logger.warning("MCP call %s on %s failed: %s", target[1], srv.cfg.name, type(exc).__name__)
+            return {"error": "mcp_unavailable", "tool": exposed,
+                    "message": f"Der MCP-Server {srv.cfg.name} ist gerade nicht erreichbar."}
+        return _to_result(result, exposed)
+
+
+class McpView:
+    """The MCP tools one request sees."""
+
+    def __init__(self, mgr: McpManager, role: str | None, schemas: list[dict],
+                 mapping: dict[str, tuple[str, str]]) -> None:
+        self._mgr, self._role, self.schemas, self._mapping = mgr, role, schemas, mapping
+
+    def owns(self, exposed: str) -> bool:
+        return exposed in self._mapping
+
+    def status(self, exposed: str, lang: str) -> str:
+        server, tool = self._mapping[exposed]
+        return status_text(server, tool, lang)
+
+    async def call(self, client: Any, exposed: str, args: dict, timeout: float) -> dict:
+        return await self._mgr._call(client, self._mapping[exposed], exposed, args, self._role, timeout)
+
+
+def _to_result(result: dict, exposed: str) -> dict:
+    texts = [str(c.get("text") or "") for c in result.get("content") or []
+             if isinstance(c, dict) and c.get("type") == "text"]
+    text = "\n".join(t for t in texts if t)
+    if result.get("isError"):
+        return {"error": "mcp_tool_error", "tool": exposed, "message": text[:1000] or "Das Werkzeug meldete einen Fehler."}
+    out: dict[str, Any] = {}
+    if result.get("structuredContent") is not None:
+        out["result"] = result["structuredContent"]
+    if text or not out:
+        out["content"] = text
+    return out
+
+
+# ---------------------------------------------------------------------------
+_manager: McpManager | None = None
+
+
+def manager() -> McpManager:
+    global _manager
+    if _manager is None:
+        _manager = McpManager(parse_config(os.environ.get("MCP_SERVERS", "")))
+    return _manager
+
+
+def set_manager(m: McpManager | None) -> None:
+    """Tests, and a restart-free reconfiguration hook."""
+    global _manager
+    _manager = m
+
+
+def status_text(server: str, tool: str, lang: str) -> str:
+    return f"Calling {tool} ({server})…" if lang == "en" else f"Rufe {tool} auf ({server})…"

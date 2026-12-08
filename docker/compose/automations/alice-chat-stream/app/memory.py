@@ -29,6 +29,8 @@ WEAVIATE_URL = os.environ.get("WEAVIATE_URL", "http://weaviate:8080").rstrip("/"
 OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://llama-3090:11434").rstrip("/")
 OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "qwen3.5:27b-q4_K_M")
 OLLAMA_API_KEY = os.environ.get("OLLAMA_API_KEY", "").strip()
+# PROJ-134: model per task; unset = OLLAMA_MODEL (nothing changes without new settings)
+TITLE_MODEL = os.environ.get("LLM_MODEL_TITLE", "").strip() or OLLAMA_MODEL
 
 
 def _llm_headers() -> dict[str, str]:
@@ -79,6 +81,34 @@ def _llm_instruction_for(sprache: str | None) -> str:
     """
     code = sprache if sprache in _LLM_INSTRUCTION_BY_CODE else LANGUAGE_ALIASES.get(sprache or "")
     return _LLM_INSTRUCTION_BY_CODE.get(code, _LLM_INSTRUCTION_BY_CODE[_DEFAULT_LANGUAGE_CODE])
+
+def language_code(sprache: str | None) -> str:
+    """ISO code of a stored `sprache` value (unknown/missing: the default language)."""
+    code = sprache if sprache in _LLM_INSTRUCTION_BY_CODE else LANGUAGE_ALIASES.get(sprache or "")
+    return code if code in _LLM_INSTRUCTION_BY_CODE else _DEFAULT_LANGUAGE_CODE
+
+
+# PROJ-134: answer rules for documents, mails, images and wiki — only with archive access, in the user's language.
+_ANSWER_RULES = {
+    "de": [
+        "Antwortregeln für Dokumente, E-Mails, Bilder und Wiki:",
+        "- Aussagen dazu machst du nur auf Grundlage von Werkzeugergebnissen. Rate nie und ergänze nichts aus "
+        "eigenem Wissen.",
+        "- Nenne im Antworttext die Quelle: Titel des Dokuments, der E-Mail oder der Wiki-Seite.",
+        "- Summen, Beträge und Anzahlen holst du über die exakten Abfragen (query_*, mode='summary'), du rechnest "
+        "sie nicht selbst.",
+        "- Ist ein Werkzeugergebnis gekürzt (truncated=true), behaupte keine Vollständigkeit.",
+    ],
+    "en": [
+        "Answer rules for documents, e-mails, images and wiki:",
+        "- Statements about them rest only on tool results. Never guess and add nothing from your own knowledge.",
+        "- Name the source in the answer text: title of the document, e-mail or wiki page.",
+        "- Get sums, amounts and counts from the exact queries (query_*, mode='summary'); do not calculate "
+        "them yourself.",
+        "- If a tool result is truncated (truncated=true), do not claim completeness.",
+    ],
+}
+
 
 LOCAL_TZ = ZoneInfo("Europe/Berlin")
 _WEEKDAYS_DE = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"]
@@ -260,6 +290,7 @@ def build_system_prompt(
     ]
     if archive_access:
         lines += archive_tool_lines + wiki_tool_lines + common_tool_lines + [""] + archive_rule_lines
+        lines += [""] + _ANSWER_RULES.get(language_code(sprache), _ANSWER_RULES["de"])
     else:
         lines += common_tool_lines + [""] + no_archive_lines
     lines += ["", _current_datetime_line()]
@@ -546,7 +577,7 @@ async def _generate_title(session_id: str, user_message: str, llm_response: str)
                 f"{OLLAMA_URL}/v1/chat/completions",
                 headers=_llm_headers(),
                 json={
-                    "model": OLLAMA_MODEL,
+                    "model": TITLE_MODEL,
                     "messages": [{"role": "user", "content": prompt}],
                     "stream": False,
                     "chat_template_kwargs": {"enable_thinking": False},

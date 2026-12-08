@@ -28,7 +28,7 @@ from typing import Any, AsyncIterator
 
 import httpx
 
-from . import calendar_replies, calendar_tools, lists_replies, lists_tools, metrics, tools
+from . import calendar_replies, calendar_tools, lists_replies, lists_tools, mcp_client, metrics, tools
 
 logger = logging.getLogger("alice-chat-stream.streaming")
 
@@ -37,6 +37,8 @@ OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://llama-3090:11434").rstrip("/")
 OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "qwen3.5:27b-q4_K_M")
 OLLAMA_API_KEY = os.environ.get("OLLAMA_API_KEY", "").strip()
 OLLAMA_TIMEOUT_SECONDS = float(os.environ.get("OLLAMA_TIMEOUT_SECONDS", "120"))
+# PROJ-134: model per task; unset = OLLAMA_MODEL (nothing changes without new settings)
+CHAT_MODEL = os.environ.get("LLM_MODEL_CHAT", "").strip() or OLLAMA_MODEL
 
 CHAT_COMPLETIONS_URL = f"{OLLAMA_URL}/v1/chat/completions"
 
@@ -59,7 +61,12 @@ OLLAMA_THINK = os.environ.get("OLLAMA_THINK", "true").strip().lower() not in (
     "",
 )
 
-MAX_TOOL_ROUNDS = 4
+# PROJ-134: configurable (default 4 as before) — after this many tool rounds one last round without tools answers
+MAX_TOOL_ROUNDS = int(os.environ.get("TOOL_MAX_ROUNDS", "4"))
+# PROJ-134: a tool result above this many characters is cut before it goes to the LLM
+TOOL_RESULT_MAX_CHARS = int(os.environ.get("TOOL_RESULT_MAX_CHARS", "12000"))
+# Client-side timeout of one MCP tool call (same setting as the own tools)
+TOOL_TIMEOUT_SECONDS = float(os.environ.get("TOOL_TIMEOUT_SECONDS", "40"))
 # Appended in the last round (no tools offered). Internal instruction, so
 # English; the reply language follows the conversation.
 FINAL_ROUND_HINT = (
@@ -87,6 +94,56 @@ def _is_degenerate(text: str) -> bool:
         return False
     tail = complete[-REPEAT_SENTENCE_LIMIT:]
     return all(t == tail[0] for t in tail)
+
+# PROJ-134: fixed notices (not written by the LLM) — appended to the answer, in the user's language. Voice: short,
+# no Markdown (it is read aloud).
+_INCOMPLETE_NOTICE = {
+    "de": ("Hinweis: Diese Antwort ist unvollständig, weil ein Abfrageergebnis zu groß war und gekürzt wurde.",
+           "Diese Antwort ist unvollständig, weil ein Ergebnis zu groß war."),
+    "en": ("Note: This answer is incomplete because a query result was too large and was truncated.",
+           "This answer is incomplete because a result was too large."),
+}
+_OVERFLOW_NOTICE = {
+    "de": ("Ich konnte die Anfrage nicht vollständig auswerten, weil die Datenmenge für das Sprachmodell zu groß wurde.",
+           "Das war zu viel Datenmenge für mich."),
+    "en": ("I could not fully process the request because the amount of data became too large for the language model.",
+           "That was too much data for me."),
+}
+_FOUND_LABEL = {"de": "Bisher ermittelt:", "en": "Found so far:"}
+_NOTHING_FOUND = {"de": "Bisher konnte ich nichts ermitteln.", "en": "I could not find anything so far."}
+_OVERFLOW_INCOMPLETE = {"de": "Die Antwort ist unvollständig.", "en": "This answer is incomplete."}
+_OVERFLOW_RE = re.compile(r"context|n_ctx|token|too (long|large|many)|exceed", re.IGNORECASE)
+
+
+def _notice(table: dict, lang: str, voice: bool) -> str:
+    texts = table.get(lang) or table["de"]
+    return texts[1] if voice else texts[0]
+
+
+def _is_context_overflow(status: int, body: str) -> bool:
+    """llama.cpp / OpenAI-compatible servers answer an oversized prompt with HTTP 400 (or 413) and a hint on
+    the context / token limit."""
+    return status in (400, 413) and bool(_OVERFLOW_RE.search(body or ""))
+
+
+def _limit_result(text: str) -> tuple[str, bool]:
+    """Cut a tool result to TOOL_RESULT_MAX_CHARS and mark it as cut (total length, shown length, note).
+    A result exactly at the limit stays as it is."""
+    if len(text) <= TOOL_RESULT_MAX_CHARS:
+        return text, False
+    shown = text[:TOOL_RESULT_MAX_CHARS]
+    return json.dumps({
+        "truncated": True, "total_chars": len(text), "shown_chars": len(shown),
+        "note": "Result truncated, the data below is incomplete. Do not claim completeness; "
+                "narrow the query (filters, date range, limit) if the missing part matters.",
+        "partial_result": shown,
+    }, ensure_ascii=False), True
+
+
+async def _no_lines():
+    return
+    yield  # pragma: no cover  (makes this an async generator)
+
 
 # Hard caps for user-visible tool status and summary strings.
 TOOL_STATUS_MAX_LEN = 80
@@ -348,6 +405,8 @@ async def stream_chat(
     lists: lists_tools.ListsTurn | None = None,
     archive_access: bool = False,
     strip_links: bool = False,
+    role: str | None = None,
+    lang: str = "de",
 ) -> AsyncIterator[tuple[bytes, dict]]:
     """
     Yields (sse_bytes, side_effect_dict). side_effect_dict carries data the
@@ -361,6 +420,8 @@ async def stream_chat(
     `archive_access` (PROJ-121): document / image / mail tools are offered
     and executed only when True (admin, haushalt).
     `strip_links` (PROJ-132): spoken answers (Voice PE) carry no URLs, a Markdown link is reduced to its text.
+    `role` (PROJ-134): role of the user; decides which MCP servers' tools are offered and callable.
+    `lang` (PROJ-134): language code of the user ("de"/"en") for fixed notices and MCP status texts.
     """
     # PROJ-121: archive tools only for admin / haushalt.
     base_tools = tools.tool_schema(archive_access)
@@ -378,12 +439,24 @@ async def stream_chat(
     # template and no question is pending (the voice session may end).
     template_terminal = False
     stripper = LinkStripper() if strip_links else None
+    voice = strip_links
+    truncated_any = False
+    overflow = False
+    found: list[str] = []
 
     async with httpx.AsyncClient(timeout=OLLAMA_TIMEOUT_SECONDS) as client:
+        # PROJ-134: tools of the MCP servers this role may use (no network without configured servers)
+        mcp = mcp_client.manager()
+        mcp_view = None
+        if mcp.enabled:
+            own = {t["function"]["name"] for t in base_tools} | {
+                t["function"]["name"] for t in calendar_tools.schema() + lists_tools.schema()}
+            mcp_view = await mcp.view(client, role, own)
+            base_tools = base_tools + mcp_view.schemas
         while rounds <= MAX_TOOL_ROUNDS:
             rounds += 1
             payload: dict[str, Any] = {
-                "model": OLLAMA_MODEL,
+                "model": CHAT_MODEL,
                 "messages": messages,
                 "stream": True,
                 # OpenAI streaming only returns usage if we ask for it.
@@ -430,10 +503,14 @@ async def stream_chat(
                     if resp.status_code != 200:
                         body = (await resp.aread()).decode("utf-8", errors="replace")[:500]
                         logger.error("LLM HTTP %s: %s", resp.status_code, body)
-                        yield (_sse({"type": "error", "message": f"LLM error {resp.status_code}"}), {})
-                        return
+                        # PROJ-134: context overflow after tool results ends with an answer, not an error
+                        if tool_call_log and _is_context_overflow(resp.status_code, body):
+                            overflow = True
+                        else:
+                            yield (_sse({"type": "error", "message": f"LLM error {resp.status_code}"}), {})
+                            return
 
-                    async for line in resp.aiter_lines():
+                    async for line in (_no_lines() if overflow else resp.aiter_lines()):
                         if not line:
                             continue
                         # llama.cpp streams SSE frames: "data: {json}" / "data: [DONE]".
@@ -506,6 +583,9 @@ async def stream_chat(
                 yield (_sse({"type": "error", "message": "Verbindungsfehler zum LLM."}), {})
                 return
 
+            if overflow:
+                break
+
             if stripper is not None:
                 tail = "" if suppress_text else stripper.flush()
                 if tail:
@@ -556,7 +636,14 @@ async def stream_chat(
                     args = {}
 
                 # PROJ-37: dynamic status text built from the tool arguments.
-                status_text = _build_tool_status(tool_name, args)
+                registry_status = tools.REGISTRY.status_text(tool_name, args) if not (
+                    mcp_view and mcp_view.owns(tool_name)) else None
+                if mcp_view and mcp_view.owns(tool_name):
+                    status_text = _truncate(mcp_view.status(tool_name, lang), TOOL_STATUS_MAX_LEN)
+                elif isinstance(registry_status, str):
+                    status_text = _truncate(registry_status, TOOL_STATUS_MAX_LEN)
+                else:
+                    status_text = _build_tool_status(tool_name, args)
                 query_hint = args.get("query") or args.get("command") or ""
                 yield (_sse({
                     "type": "tool_start",
@@ -580,6 +667,8 @@ async def stream_chat(
                     if reply is not None:
                         template_replies.append(reply)
                         round_terminal = round_terminal and lists_replies.is_terminal(result)
+                elif mcp_view and mcp_view.owns(tool_name):
+                    result = await mcp_view.call(client, tool_name, args, TOOL_TIMEOUT_SECONDS)
                 else:
                     result = await tools.execute_tool(tool_name, args, user_id, client,
                                                       archive_access=archive_access)
@@ -605,10 +694,12 @@ async def stream_chat(
                 result_for_llm = {k: v for k, v in result.items() if k not in _LLM_STRIP_KEYS}
 
                 # Pass the result back to Ollama
+                llm_content, was_cut = _limit_result(json.dumps(result_for_llm, ensure_ascii=False))
+                truncated_any = truncated_any or was_cut
                 tool_msg: dict[str, Any] = {
                     "role": "tool",
                     "name": tool_name,
-                    "content": json.dumps(result_for_llm, ensure_ascii=False),
+                    "content": llm_content,
                     # OpenAI format requires tool_call_id; _merge_tool_call_delta
                     # guarantees a non-empty id.
                     "tool_call_id": tc.get("id") or "call_0",
@@ -624,6 +715,7 @@ async def stream_chat(
                 summary = _build_tool_summary(tool_name, ok, result)
                 if summary:
                     end_evt["summary"] = summary
+                found.append(f"{tool_name}: {summary}" if summary else tool_name)
                 yield (_sse(end_evt), {})
 
                 # PROJ-132: the pages a wiki tool delivered may be linked in the answer (WebApp only)
@@ -654,6 +746,23 @@ async def stream_chat(
             # done was true alongside tool_calls — still loop so the model can
             # produce its final answer using the tool result.
             continue
+
+        # PROJ-134: fixed notices after the answer (never written by the LLM)
+        extra = ""
+        if overflow:
+            sep = "\n\n" if accumulated_text.strip() else ""
+            parts = [_notice(_OVERFLOW_NOTICE, lang, voice)]
+            if not voice:
+                parts.append(f"{_FOUND_LABEL.get(lang, _FOUND_LABEL['de'])} " + "; ".join(found)
+                             if found else _NOTHING_FOUND.get(lang, _NOTHING_FOUND["de"]))
+            parts.append(_OVERFLOW_INCOMPLETE.get(lang, _OVERFLOW_INCOMPLETE["de"]))
+            extra = sep + " ".join(parts)
+        elif truncated_any:
+            sep = "\n\n" if accumulated_text.strip() else ""
+            extra = sep + _notice(_INCOMPLETE_NOTICE, lang, voice)
+        if extra:
+            accumulated_text += extra
+            yield (_sse({"type": "token", "content": extra}), {})
 
         # End of while loop — emit the done event with side-effect payload
         side = {

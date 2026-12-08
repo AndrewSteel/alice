@@ -1,9 +1,8 @@
-"""Measurement script of the agent spike (PROJ-133).
+"""Measurement script of the agent core (PROJ-133, only the chat since PROJ-134).
 
-  python -m app.measure --target prototype --url http://alice-agent-pai:8071 --json-out results/pai-1.json
   CHAT_STREAM_TOKEN=<jwt> python -m app.measure --target chat-stream --url http://alice-chat-stream:8003 \
       --chat-path /stream/chat --catalog /path/outside/repo/catalog.json --json-out results/chat-1.json
-  python -m app.measure --summarize results/pai-1.json results/pai-2.json results/pai-3.json
+  python -m app.measure --summarize results/chat-1.json results/chat-2.json results/chat-3.json
 
 Per question two separate values, for every target by the same rule (see catalog.py):
 content right/wrong and source named/not named (in the answer text), plus the response time. Then both rates
@@ -23,7 +22,7 @@ import time
 from dataclasses import dataclass, field
 
 from .catalog import CATEGORIES, REASON_ERROR, Answer, CatalogError, Question, Verdict, load_catalog, score
-from .targets import ChatStreamTarget, PrototypeTarget, TargetError
+from .targets import ChatStreamTarget, TargetError
 
 DEFAULT_CATALOG = os.path.join(os.path.dirname(__file__), "..", "corpus", "catalog.example.json")
 
@@ -132,11 +131,11 @@ def summarize_files(paths: list[str], out=None) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    p = argparse.ArgumentParser(description="Measure answer quality of an agent target against a question catalog.")
+    p = argparse.ArgumentParser(description="Measure answer quality of alice-chat-stream against a question catalog.")
     p.add_argument("--summarize", nargs="+", metavar="RESULT.json",
                    help="print the mean over result files (per target) and exit")
     p.add_argument("--catalog", default=DEFAULT_CATALOG, help="catalog JSON (default: synthetic example corpus)")
-    p.add_argument("--target", choices=["prototype", "chat-stream"])
+    p.add_argument("--target", choices=["chat-stream"])
     p.add_argument("--url", help="base URL of the target")
     p.add_argument("--chat-path", default="/api/stream/chat",
                    help="chat-stream only: path (nginx: /api/stream/chat, container directly: /stream/chat)")
@@ -155,14 +154,11 @@ def main(argv: list[str] | None = None) -> int:
     except CatalogError as exc:
         print(f"Katalog ungültig – Messung abgebrochen: {exc}", file=sys.stderr)
         return 2
-    if args.target == "chat-stream":
-        token = os.environ.get("CHAT_STREAM_TOKEN", "")
-        if not token:
-            print("CHAT_STREAM_TOKEN (JWT eines Nutzers der Rolle haushalt/admin) fehlt.", file=sys.stderr)
-            return 2
-        target = ChatStreamTarget(args.url, token, args.timeout, path=args.chat_path)
-    else:
-        target = PrototypeTarget(args.url, args.timeout)
+    token = os.environ.get("CHAT_STREAM_TOKEN", "")
+    if not token:
+        print("CHAT_STREAM_TOKEN (JWT eines Nutzers der Rolle haushalt/admin) fehlt.", file=sys.stderr)
+        return 2
+    target = ChatStreamTarget(args.url, token, args.timeout, path=args.chat_path)
 
     results = run(questions, target)
     s = report(results)
