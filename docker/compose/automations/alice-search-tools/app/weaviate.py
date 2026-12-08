@@ -53,19 +53,50 @@ def fold(text: str) -> str:
     return "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c))
 
 
+_BACK = (("ae", "ä"), ("oe", "ö"), ("ue", "ü"), ("ss", "ß"))
+_MAX_FORMS = 12
+
+
+def word_forms(word: str) -> list[str]:
+    """Spellings of one word that may appear in the indexed text (the index text is not folded): as typed, folded,
+    umlaut/ß re-translated (ae->ä, ss->ß, ...) and e->é/è (all e, or one e at a time), capped."""
+    low = word.lower()
+    folded = fold(low)
+    back = folded
+    for plain, uml in _BACK:
+        back = back.replace(plain, uml)
+    out = [word, low, folded, back]
+    for acc in ("é", "è"):
+        out.append(folded.replace("e", acc))
+        out += [folded[:i] + acc + folded[i + 1:] for i, c in enumerate(folded) if c == "e"]
+    uniq: list[str] = []
+    for v in out:
+        if v and v not in uniq:
+            uniq.append(v)
+    return uniq[:_MAX_FORMS]
+
+
 def query_variants(query: str) -> list[str]:
-    """The query as typed plus its accent-folded form (and the ae/oe/ue spelling of umlauts), without duplicates."""
+    """The query as typed plus accent variants in both directions (folded, ae/oe/ue/ss -> ä/ö/ü/ß, e -> é/è),
+    without duplicates."""
     out = [query]
     for v in (fold(query), fold(query.lower().replace("ä", "ae").replace("ö", "oe").replace("ü", "ue"))):
         if v and v not in out:
             out.append(v)
-    return out
+    for form in word_forms(query):
+        if form not in out:
+            out.append(form)
+    return out[:_MAX_FORMS]
 
 
 def like_words(path: str, term: str):
-    """Substring on a word-tokenized property: every word of `term` (split like the tokenizer does) as `*word*`."""
+    """Substring on a word-tokenized property: every word of `term` (split like the tokenizer does) as `*word*`,
+    each word in all its accent spellings (OR), so Zaehler/Zähler and Cafe/Café match both ways."""
     words = re.findall(r"\w+", term.lower()) or [term.strip().lower()]
-    nodes = [(path, "Like", f"*{w}*") for w in words]
+    nodes = []
+    for w in words:
+        likes = [(path, "Like", f"*{f.lower()}*") for f in word_forms(w)]
+        nodes.append(likes[0] if len(likes) == 1 else ("or", likes))
     return all_of(nodes)
 
 
