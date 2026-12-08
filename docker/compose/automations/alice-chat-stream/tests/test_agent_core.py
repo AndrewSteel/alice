@@ -322,3 +322,18 @@ def test_answer_rules_only_with_archive_access():
 def test_no_n8n_ha_setting_left():
     for f in list((APP / "app").glob("*.py")) + [APP / ".env.example", APP / "compose.yml"]:
         assert "N8N_TOOL_HA_URL" not in f.read_text(), f
+
+
+# ---------------------------------------------------------------------------
+# Regression (deploy 2026-12-08): `lang` re-assigned inside event_generator made
+# it a local there → UnboundLocalError on every LLM_ONLY chat.
+# ---------------------------------------------------------------------------
+def test_event_generator_does_not_shadow_endpoint_variables():
+    import symtable
+
+    top = symtable.symtable((APP / "app" / "main.py").read_text(), "main.py", "exec")
+    endpoint = next(c for c in top.get_children() if c.get_name() == "stream_chat_endpoint")
+    gen = next(c for c in endpoint.get_children() if c.get_name() == "event_generator")
+    outer = {s.get_name() for s in endpoint.get_symbols() if s.is_assigned()}
+    inner = {s.get_name() for s in gen.get_symbols() if s.is_local() and s.is_assigned()}
+    assert outer & inner - {"exc"} == set()

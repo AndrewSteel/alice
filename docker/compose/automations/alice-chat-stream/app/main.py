@@ -595,10 +595,10 @@ async def stream_chat_endpoint(
                 # No lists access (role / service down) and nothing else to answer
                 # with: decline from the template, never via a free LLM answer.
                 reason = (lists_turn.reason if lists_turn is not None else None) or "lists_unavailable"
-                lang = (profile.get("preferences") or {}).get("sprache") or "de"
+                reply_lang = (profile.get("preferences") or {}).get("sprache") or "de"
                 text = lists_replies.compose(
                     {"error": "forbidden" if reason == "forbidden" else "lists_unavailable"},
-                    lang, calendar_tools.channel_for(source),
+                    reply_lang, calendar_tools.channel_for(source),
                 )
                 final_text = text
                 yield f'data: {{"type":"token","content":{json.dumps(text, ensure_ascii=False)}}}\n\n'.encode("utf-8")
