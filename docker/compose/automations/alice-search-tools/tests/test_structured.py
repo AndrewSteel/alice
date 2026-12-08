@@ -213,3 +213,13 @@ async def test_statement_overlap_is_not_a_filter_error_and_weaviate_down(app, da
     assert (await app.call("query_bookings", user, {}))["error"] == "search_unavailable"
     r = await app.call("query_bookings", user, {"include_spam_attachments": True})
     assert "error" not in r
+
+
+async def test_summary_carries_evidence_documents(app, data, user):
+    """PROJ-151 AK-9: a sum names the documents behind it (at most 10) and their total."""
+    await bookings(data)
+    r = await app.call("query_bookings", user, {"mode": "summary", "counterparty": "stadtwerke", "account": "DE001"})
+    assert {e["source_id"] for e in r["evidence"]} == {"sta000000001", "sta000000002"}
+    assert r["evidence_total"] == 2 and all("title" in e for e in r["evidence"])
+    r = await app.call("query_bookings", user, {"mode": "summary", "counterparty": "gibtesnicht"})
+    assert "evidence" not in r

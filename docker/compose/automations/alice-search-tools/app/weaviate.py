@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 
 import httpx
 
@@ -43,6 +44,22 @@ def all_of(nodes: list):
     if not nodes:
         return None
     return nodes[0] if len(nodes) == 1 else ("and", nodes)
+
+
+def fold(text: str) -> str:
+    """PROJ-151: lower case without accents/umlauts ("Café-Treffen" -> "cafe-treffen", "ß" -> "ss"), so a search
+    term matches the same word written with or without accent."""
+    text = text.lower().replace("ß", "ss")
+    return "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c))
+
+
+def query_variants(query: str) -> list[str]:
+    """The query as typed plus its accent-folded form (and the ae/oe/ue spelling of umlauts), without duplicates."""
+    out = [query]
+    for v in (fold(query), fold(query.lower().replace("ä", "ae").replace("ö", "oe").replace("ü", "ue"))):
+        if v and v not in out:
+            out.append(v)
+    return out
 
 
 def like_words(path: str, term: str):

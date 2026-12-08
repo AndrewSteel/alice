@@ -94,7 +94,10 @@ _ANSWER_RULES = {
         "Antwortregeln für Dokumente, E-Mails, Bilder und Wiki:",
         "- Aussagen dazu machst du nur auf Grundlage von Werkzeugergebnissen. Rate nie und ergänze nichts aus "
         "eigenem Wissen.",
-        "- Nenne im Antworttext die Quelle: Titel des Dokuments, der E-Mail oder der Wiki-Seite.",
+        "- Jeder Treffer trägt eine Kennung (ref, z. B. S1). Markiere die Quelle jeder Aussage direkt dahinter in "
+        "eckigen Klammern, z. B. [S1]. Schreibe keine eigene Quellenzeile; das System fügt sie an.",
+        "- Sage „nichts gefunden“ erst, wenn Mails, Dokumente und Wiki durchsucht wurden. Nenne dann, wo gesucht "
+        "wurde, und keine Beträge oder Daten.",
         "- Summen, Beträge und Anzahlen holst du über die exakten Abfragen (query_*, mode='summary'), du rechnest "
         "sie nicht selbst.",
         "- Ist ein Werkzeugergebnis gekürzt (truncated=true), behaupte keine Vollständigkeit.",
@@ -102,7 +105,10 @@ _ANSWER_RULES = {
     "en": [
         "Answer rules for documents, e-mails, images and wiki:",
         "- Statements about them rest only on tool results. Never guess and add nothing from your own knowledge.",
-        "- Name the source in the answer text: title of the document, e-mail or wiki page.",
+        "- Every hit carries an identifier (ref, e.g. S1). Mark the source of each statement right after it in "
+        "square brackets, e.g. [S1]. Do not write your own sources line; the system appends it.",
+        "- Say \"nothing found\" only after mails, documents and wiki were searched. Then state where you searched, "
+        "and name no amounts or dates.",
         "- Get sums, amounts and counts from the exact queries (query_*, mode='summary'); do not calculate "
         "them yourself.",
         "- If a tool result is truncated (truncated=true), do not claim completeness.",

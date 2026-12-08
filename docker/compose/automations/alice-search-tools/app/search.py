@@ -9,7 +9,7 @@ import time
 from datetime import date
 
 from . import params as P
-from .weaviate import all_of, like_words
+from .weaviate import all_of, fold, like_words, query_variants
 
 HEAD_LABELS = ("Typ:", "Absender:", "Empfänger:", "Von:", "Kategorie:", "Ort:")
 COMMON = ["source_id", "chunk_kind", "chunk_index", "page_type", "page", "page_number", "text", "title", "parents"]
@@ -114,10 +114,22 @@ class Searcher:
             e["head" if r.get("chunk_kind") == "head" else "first"] = r
         return out
 
+    async def _rows(self, kind: str, flt, query: str, window: int) -> list[dict]:
+        """PROJ-151: hybrid search with the query as typed and with its accent-folded spelling; one chunk keeps
+        its best score. A single variant (no accents in the query) costs one request as before."""
+        merged: dict[tuple, dict] = {}
+        for variant in query_variants(query):
+            rows = await self.w.get(self.s.collections[kind], PROPS[kind], flt=flt, query=variant, limit=window)
+            for r in rows:
+                key = (r["source_id"], r.get("chunk_kind"), r.get("chunk_index"))
+                if key not in merged or r["_score"] > merged[key]["_score"]:
+                    merged[key] = r
+        return sorted(merged.values(), key=lambda r: -r["_score"])[:window]
+
     async def _grouped(self, kind: str, flt, query: str, limit: int, include_spam: bool) -> tuple[list[dict], bool]:
         window = max(60, limit * self.s.passages * 4)
         for _ in range(3):
-            rows = await self.w.get(self.s.collections[kind], PROPS[kind], flt=flt, query=query, limit=window)
+            rows = await self._rows(kind, flt, query, window)
             groups = await self._keep(kind, self._group(rows), include_spam=include_spam)
             if len(groups) > limit:
                 return groups, True
@@ -231,7 +243,7 @@ class Searcher:
             cat,
             ("date", "GreaterThanEqual", P.utc(d_from)) if d_from else None,
             ("date", "LessThan", P.utc_next(d_to)) if d_to else None,
-            ("or", [like_words("from_name", sender), like_words("from_address", sender)]) if sender else None,
+            _sender_filter(sender) if sender else None,
             ("or", [like_words(p, recipient) for p in ("to_names", "to_addresses", "cc_names", "cc_addresses")])
             if recipient else None,
             ("has_attachments", "Equal", has_att) if has_att is not None else None,
@@ -323,6 +335,19 @@ class Searcher:
         if backlog:
             out["index_backlog"] = backlog
         return out
+
+
+FORWARD_WORDS = ("fwd", "fw", "wg", "weitergeleitet", "forwarded")
+
+
+def _sender_filter(sender: str):
+    """PROJ-151: a forwarded mail has the forwarding person as sender. So the sender also matches mails whose
+    subject marks a forward (Fwd:/Fw:/WG:) and whose text names the original sender."""
+    nodes = []
+    for term in dict.fromkeys([sender, fold(sender)]):
+        nodes += [like_words("from_name", term), like_words("from_address", term),
+                  ("and", [("or", [like_words("title", w) for w in FORWARD_WORDS]), like_words("text", term)])]
+    return ("or", nodes)
 
 
 def _zip(names, addresses) -> list[dict]:
