@@ -72,7 +72,8 @@ def test_every_archive_tool_goes_to_the_new_service(monkeypatch):
     tool_msgs = [m for p in _FakeLLMClient.payloads for m in p["messages"] if m.get("role") == "tool"]
     assert any('"sum": "-150.30"' in m["content"] for m in tool_msgs)
     assert any("Kündigungsfrist drei Monate" in m["content"] for m in tool_msgs)
-    assert _tokens([e for e, _ in events]) == "Fertig."
+    # PROJ-151: the system appends the sources line (fallback: strongest hits)
+    assert _tokens([e for e, _ in events]).startswith("Fertig.\n\nQuellen: Mietvertrag")
 
 
 def test_vision_results_event_has_source_id_and_page(monkeypatch):

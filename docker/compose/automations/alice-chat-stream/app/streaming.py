@@ -28,7 +28,7 @@ from typing import Any, AsyncIterator
 
 import httpx
 
-from . import calendar_replies, calendar_tools, lists_replies, lists_tools, mcp_client, metrics, tools
+from . import answer_quality, calendar_replies, calendar_tools, lists_replies, lists_tools, mcp_client, metrics, tools
 
 logger = logging.getLogger("alice-chat-stream.streaming")
 
@@ -443,6 +443,14 @@ async def stream_chat(
     truncated_any = False
     overflow = False
     found: list[str] = []
+    # PROJ-151: search duty for questions about own data, references/sources of the hits
+    force_search = archive_access and not (
+        (lists is not None and lists.halt_tools) or (calendar is not None and calendar.halt_tools)
+    ) and answer_quality.needs_search(user_message)
+    search_state = answer_quality.SearchState({t["function"]["name"] for t in base_tools})
+    book = answer_quality.SourceBook()
+    markers = answer_quality.MarkerFilter()
+    terms = answer_quality.user_terms(user_message) if archive_access else []
 
     async with httpx.AsyncClient(timeout=OLLAMA_TIMEOUT_SECONDS) as client:
         # PROJ-134: tools of the MCP servers this role may use (no network without configured servers)
@@ -472,6 +480,15 @@ async def stream_chat(
             # Without tools alone the model still wrote <tool_call> markup as plain
             # text, so it is also told explicitly (user role: Qwen templates only
             # accept a system message at the start).
+            # PROJ-151: a question about own data starts with a search (and goes on searching the other stores
+            # while nothing was found), enforced by tool_choice, not only by the prompt.
+            if force_search and tool_choice != "required" and rounds <= MAX_TOOL_ROUNDS:
+                available = {t["function"]["name"] for t in base_tools}
+                names = (search_state.first_round_tools(available) if rounds == 1
+                         else search_state.missing_tools(available))
+                if names:
+                    round_tool_list = [t for t in base_tools if t["function"]["name"] in names]
+                    tool_choice = "required"
             if rounds > MAX_TOOL_ROUNDS:
                 round_tool_list, tool_choice = [], None
                 payload["messages"] = messages + [{"role": "user", "content": FINAL_ROUND_HINT}]
@@ -553,6 +570,8 @@ async def stream_chat(
                             yield (_sse({"type": "thinking", "content": thinking}), {})
 
                         content = "" if suppress_text else (delta.get("content") or "")
+                        if content:
+                            content = markers.feed(content)
                         if content and stripper is not None:
                             content = stripper.feed(content)
                         if content:
@@ -586,6 +605,14 @@ async def stream_chat(
             if overflow:
                 break
 
+            if not suppress_text:
+                held = markers.flush()
+                if held and stripper is not None:
+                    held = stripper.feed(held)
+                if held:
+                    assistant_chunk_text += held
+                    accumulated_text += held
+                    yield (_sse({"type": "token", "content": held}), {})
             if stripper is not None:
                 tail = "" if suppress_text else stripper.flush()
                 if tail:
@@ -672,6 +699,17 @@ async def stream_chat(
                 else:
                     result = await tools.execute_tool(tool_name, args, user_id, client,
                                                       archive_access=archive_access)
+                if tool_name in answer_quality.SOURCE_TOOLS and "error" not in result:
+                    # PROJ-151: also search with the user's own terms when the LLM paraphrased them
+                    if (tool_name in answer_quality.TEXT_SEARCH_TOOLS and
+                            answer_quality.terms_missing(str(args.get("query") or ""), terms)):
+                        extra_result = await tools.execute_tool(
+                            tool_name, {"query": " ".join(terms)}, user_id, client, archive_access=archive_access)
+                        if "error" not in extra_result:
+                            result = answer_quality.merge_results(result, extra_result)
+                    book.annotate(result)
+                if tool_name in answer_quality.SOURCE_TOOLS:
+                    search_state.record(tool_name, result)
                 ok = "error" not in result
                 outcome = (
                     "timeout" if result.get("error") == "timeout"
@@ -760,6 +798,13 @@ async def stream_chat(
         elif truncated_any:
             sep = "\n\n" if accumulated_text.strip() else ""
             extra = sep + _notice(_INCOMPLETE_NOTICE, lang, voice)
+        # PROJ-151: sources line made by the system (not for speech): the references the LLM marked, else
+        # the strongest hits of the tools used
+        if not voice and book.by_ref:
+            refs = [r for r in markers.used if r in book.by_ref] or book.top()
+            line = book.line(refs, lang, links=True)
+            if line:
+                extra += ("\n\n" if (accumulated_text + extra).strip() else "") + line
         if extra:
             accumulated_text += extra
             yield (_sse({"type": "token", "content": extra}), {})

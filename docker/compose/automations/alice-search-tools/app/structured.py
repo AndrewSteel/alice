@@ -13,6 +13,7 @@ from .errors import InvalidParameter
 from .search import backlog_note, _esc
 
 MODES = ("list", "summary")
+EVIDENCE_MAX = 10  # PROJ-151: documents named as evidence of a sum / count
 TYPE_ALIASES = {"kauf": "buy", "purchase": "buy", "verkauf": "sell", "sale": "sell",
                 "dividende": "dividend", "ausschüttung": "distribution"}
 DIRECTIONS = {"credit": "credit", "eingang": "credit", "gutschrift": "credit", "in": "credit",
@@ -99,10 +100,24 @@ class Structured:
             if not rows:
                 out["totals"] = []
                 out["note"] = "Keine passenden Daten: Summe 0, Anzahl 0."
+            else:
+                out.update(await self._evidence(base, where, order, q.vals))
         backlog = backlog_note(await self.store.backlog("database", ["document"]), "Datenbank unvollständig")
         if backlog:
             out["database_backlog"] = backlog
         return out
+
+    async def _evidence(self, base: str, where: str, order: str, vals: list) -> dict:
+        """PROJ-151: the documents behind a sum / count (title and source id, at most EVIDENCE_MAX) and their
+        total number, so the answer can name its sources."""
+        total = await self.store.fetchval(f"SELECT count(DISTINCT d.id) {base} WHERE {where}", *vals)
+        rows = await self.store.fetch(
+            f"SELECT d.id AS source_id, d.title {base} WHERE {where} ORDER BY {order} LIMIT {EVIDENCE_MAX * 8}", *vals)
+        seen: dict[str, str | None] = {}
+        for r in rows:
+            seen.setdefault(r["source_id"], r["title"])
+        return {"evidence": [{"source_id": k, "title": v} for k, v in list(seen.items())[:EVIDENCE_MAX]],
+                "evidence_total": int(total or 0)}
 
     # ------------------------------------------------------------ bookings
     async def bookings(self, user_id: str, args: dict) -> dict:
@@ -301,6 +316,8 @@ class Structured:
         out = {"kind": "document", "mode": "summary", "group_by": P.text(args, "group_by") or "none",
                "groups": [plain({("group" if k == "grp" else k): v for k, v in dict(r).items()}) for r in rows],
                "total": sum(r["count"] for r in rows)}
+        if rows:
+            out.update(await self._evidence(base, q.where(), "d.document_date DESC NULLS LAST, d.id", q.vals))
         backlog = backlog_note(await self.store.backlog("database", ["document"]), "Datenbank unvollständig")
         if backlog:
             out["database_backlog"] = backlog

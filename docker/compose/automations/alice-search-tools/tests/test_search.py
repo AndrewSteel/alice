@@ -292,3 +292,28 @@ async def test_database_down_is_an_error_for_search(app, data, weaviate, user, m
     weaviate.add("document", "doc000000001", "x", ["Katze"])
     r = await app.call("search_documents", user, {"query": "Katze"})
     assert r["error"] == "search_unavailable"
+
+
+async def test_accent_and_umlaut_insensitive_search(app, data, weaviate, user):
+    """PROJ-151 AK-15: 'Café-Treffen' finds 'Cafe Treffen'; 'Zählerausbau' finds 'Zaehlerausbau'."""
+    await add_mail(data, weaviate, "mail00000001", "Cafe Treffen am Freitag", ["Bis Freitag im Cafe"])
+    await add_mail(data, weaviate, "mail00000002", "Zaehlerausbau", ["Der Zaehlerausbau ist erledigt"])
+    r = await app.call("search_emails", user, {"query": "Café-Treffen"})
+    assert [h["source_id"] for h in r["results"]] == ["mail00000001"]
+    r = await app.call("search_emails", user, {"query": "Zählerausbau"})
+    assert [h["source_id"] for h in r["results"]] == ["mail00000002"]
+    r = await app.call("search_emails", user, {"query": "Cafe Treffen"})  # unchanged without accents
+    assert [h["source_id"] for h in r["results"]] == ["mail00000001"]
+
+
+async def test_sender_filter_finds_forwarded_mail(app, data, weaviate, user):
+    """PROJ-151 AK-16: a forwarded mail (sender = the forwarder) is found by the original sender; a direct mail too."""
+    await add_mail(data, weaviate, "mail00000001", "Fwd: Ihre Rechnung von Stadtwerke",
+                   ["Von: Stadtwerke Rechnung 12,00 EUR"], sender=("Ich", "ich@home.org"))
+    await add_mail(data, weaviate, "mail00000002", "Ihre Rechnung", ["Rechnung 20 EUR"],
+                   sender=("Stadtwerke", "info@stadtwerke.de"))
+    await add_mail(data, weaviate, "mail00000003", "Rechnung Hallo", ["Rechnung von Stadtwerke"],
+                   sender=("Ich", "ich@home.org"))  # no forward marker: stays excluded
+    for q in ({"query": "Rechnung"}, {}):
+        r = await app.call("search_emails", user, {**q, "sender": "Stadtwerke"})
+        assert {h["source_id"] for h in r["results"]} == {"mail00000001", "mail00000002"}, q
