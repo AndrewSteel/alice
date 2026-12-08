@@ -1,6 +1,6 @@
 # Features
 
-Nächste freie ID: PROJ-151
+Nächste freie ID: PROJ-152
 
 Ablage wie im Starter Kit der Software Factory: pro Feature ein Ordner `features/PROJ-X-<name>/` mit `spec.md` (WAS, vom Menschen), `design.md` (WIE, Factory) und `qa-report.md` (Testbericht, Factory).
 
@@ -59,11 +59,12 @@ Status: `Roadmap` → `Planned` (Spec fertig) → `Architected` → `In Progress
 | PROJ-148 | 4.4 | Planung und Sub-Agents — Plan-Schritt für mehrschrittige Fragen, Teilaufgaben an eigene LLM-Läufe mit eigener Tool-Auswahl, Ergebnisse zusammenführen; Kalender-, Listen- und Voice-Verhalten unverändert; Ziel ≥ 80 % korrekt mit Quelle auf dem DMS-Testkatalog; Abhängigkeit von PROJ-134; ausgegliedert aus PROJ-134 am 2026-12-07 | Roadmap | |
 | PROJ-149 | 4.4 | Ausführungsprotokoll — je Anfrage Kontext, Tool-Aufrufe mit vollständigen Ein- und Ausgaben und Cloud-Prompts dauerhaft gespeichert, Ansicht im Admin-Dashboard, Regeln für Zugriff und Aufbewahrung (private Daten); Abhängigkeit von PROJ-134; ausgegliedert aus PROJ-134 am 2026-12-07 | Roadmap | |
 | PROJ-150 | 4.4 | Home Assistant über MCP — zusätzlich zum Schnellpfad (bleibt): Sensorabfragen, Auswertung historischer Sensordaten, Erstellen von Automationen über einen HA-MCP-Server; Rechte je Rolle, Bestätigung vor dem Anlegen einer Automation; Abhängigkeit von PROJ-134; aufgenommen 2026-12-07 | Roadmap | |
+| PROJ-151 | 4.4 | Antwortqualität des Chats — Suchpflicht bei Fragen zu eigenen Daten (im Zweifel suchen), Quellenzeile vom System (Markierung durch das LLM, Rückfall), Belege bei Summen, erst nach Mails/Dokumenten/Wiki „nichts gefunden“, Suche ohne Akzent-/Umlautunterschied, Absenderfilter für Weiterleitungen; Ziele Inhalt ≥ 90 %, Quelle ≥ 80 %, 0 erfundene Antworten; Abhängigkeit von PROJ-134; aufgenommen 2026-12-08 | Planned | features/PROJ-151-antwortqualitaet-chat/ |
 
 ## Bau-Reihenfolge Phase 4
 
 - **P0:** PROJ-121 → PROJ-115 → PROJ-116 → PROJ-117 → PROJ-118 → PROJ-119 → PROJ-120
-- **P1:** PROJ-122 (braucht PROJ-120) · PROJ-123 → PROJ-124 (braucht PROJ-117) · PROJ-125, PROJ-126 (brauchen PROJ-116) · PROJ-127 → PROJ-128 (brauchen PROJ-119) · PROJ-129 → PROJ-130, PROJ-131, PROJ-132 · PROJ-133 (braucht PROJ-128, PROJ-132) → PROJ-134 (braucht PROJ-133, PROJ-128) → PROJ-148, PROJ-149, PROJ-150, PROJ-136 · PROJ-135 (braucht PROJ-148)
+- **P1:** PROJ-122 (braucht PROJ-120) · PROJ-123 → PROJ-124 (braucht PROJ-117) · PROJ-125, PROJ-126 (brauchen PROJ-116) · PROJ-127 → PROJ-128 (brauchen PROJ-119) · PROJ-129 → PROJ-130, PROJ-131, PROJ-132 · PROJ-133 (braucht PROJ-128, PROJ-132) → PROJ-134 (braucht PROJ-133, PROJ-128) → PROJ-151 → PROJ-148 · PROJ-149, PROJ-150, PROJ-136 (brauchen PROJ-134) · PROJ-135 (braucht PROJ-148)
 - **P2:** PROJ-137 (braucht PROJ-136) · PROJ-138, PROJ-139, PROJ-140, PROJ-141 · PROJ-144 · PROJ-142 (braucht alle übrigen Features der Phasen 4.1–4.5)
 - **Phase 4.6 (Mail-Überblick und Wiki-Nachbesserung):** PROJ-145, PROJ-143 (beide brauchen PROJ-123) · `/refine PROJ-129` (Seitenlink nur, wenn Linktext zu Titel/Alias der Zielseite passt; Kandidatensuche findet Themen auch bei abweichendem Titel) und `/refine PROJ-130` (Zusammenführung von Themen-Dubletten) → PROJ-146. Start der Wiki-Nachbesserung erst, wenn der Bestand vollständig durchgelaufen ist (Bilder aus PROJ-125, Wiki-Bestand aus PROJ-129)
 
