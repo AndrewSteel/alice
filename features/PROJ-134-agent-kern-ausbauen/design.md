@@ -70,4 +70,35 @@ Ablauf je Teilbefehl (`ha_path.split_message`): `decide_path` (Weaviate, Schwell
 
 ## 8. Messwerte (AK-32 bis AK-34)
 
-Noch nicht gemessen (Live-Test durch den Menschen nach dem Deploy). Ausgangswerte: Inhalt 93,3 %, Quelle 32,2 %, Median 14,4 s, 2 von 90 Antworten ohne Tool-Aufruf mit Zahlen. Ziele: Inhalt ≥ 90 %, Quelle ≥ 57,8 %, Median ≤ 17,3 s, ≤ 1 Antwort ohne Tool-Aufruf mit konkreten Zahlen.
+Ausgangswerte: Inhalt 93,3 %, Quelle 32,2 %, Median 14,4 s, 2 von 90 Antworten ohne Tool-Aufruf mit Zahlen. Ziele: Inhalt ≥ 90 %, Quelle ≥ 57,8 %, Median ≤ 17,3 s, ≤ 1 Antwort ohne Tool-Aufruf mit konkreten Zahlen.
+
+Gemessen am 2026-12-08 nach dem Deploy (inkl. Hotfix `c554c47`), Katalog mit 30 Fragen, 3 Läufe mit `alice-agent-eval`. Messbedingungen wie im Spike: Thinking aus (`OLLAMA_THINK=false`), LLM-Hintergrunddienste angehalten (`alice-image-processing`, `dms-extractor-image`, `alice-document-classify`, `alice-mail-import`, `alice-wiki-ingest`), Modell unverändert (`qwen3.8-27b`, jetzt über `LLM_MODEL_CHAT`/`LLM_MODEL_TITLE`).
+
+| Kriterium | Ziel | Gemessen | Ergebnis |
+| --------- | ---- | -------- | -------- |
+| AK-32 Inhaltsquote | ≥ 90 % | 80,0 % (86,7 / 80,0 / 73,3) | ❌ |
+| AK-32 Quellenquote | ≥ 57,8 % | 32,2 % (36,7 / 33,3 / 26,7) | ❌ |
+| AK-32 Antwortzeit Median / Max | ≤ 17,3 s | 13,9 s / 37,1 s | ✅ |
+| AK-33 Antworten mit Zahlen ohne Tool-Aufruf | ≤ 1 von 90 | 3 von 90 | ❌ |
+| AK-34 HA-Befehl ohne n8n | Gerät schaltet, kein n8n-Aufruf | „Ich kann im Büro kaum noch die Tastatur erkennen, kannst du da was tun?“ → `LLM_ONLY`, `home_assistant` → `light/turn_on` direkt an HA (200), Licht an, kein n8n-Aufruf | ✅ |
+
+Je Kategorie (Inhalt / Quelle): dokument 83,3 / 45,8 %, mehrschrittig 96,7 / 0 %, mail 44,4 / 50,0 %, wiki 83,3 / 50,0 % (Spike: 100 / 41,7, 93,3 / 0, 83,3 / 50,0, 94,4 / 55,6 %).
+
+Befunde:
+
+1. **Erfundene Zahlen ohne Tool-Aufruf (AK-33):** dok-8 (Lauf 1), dok-1 (Lauf 2, frei erfundene Rechnung), dok-3 (Lauf 3). Die Antwortregeln (AK-26/27) stehen im Prompt, das Modell ruft trotzdem nicht immer ein Tool auf.
+2. **Mail-Fragen eingebrochen** (Inhalt 83 → 44 %): mail-2 und mail-3 in allen Läufen falsch, mail-1 und mail-5 meist; mail-5 wird mit dem Kalender statt der Mail beantwortet, mail-3 findet die Mail vom 27.10. nicht.
+3. **Quellenquote unverändert**, mehrschrittige Fragen nennen nie eine Quelle; die Antwortregeln wirken dort nicht.
+4. Kürzung großer Ergebnisse griff in 7 von 90 Antworten, davon nur eine falsch — nicht die Hauptursache. Langzeitgedächtnis leer, jede Frage in neuer Sitzung — keine Verfälschung über die Läufe; der Rückgang über die Läufe ist Streuung des LLM (eine Frage = 3,3 Prozentpunkte).
+5. Keine Fehler oder Abbrüche in den 90 Anfragen.
+
+**Entscheidung (2026-12-08, Mensch):** Deploy bleibt. AK-32 und AK-33 sind nicht erfüllt; die Qualitätsziele gehen in eine Folgearbeit (Spec offen).
+
+## 9. Deployment (2026-12-08)
+
+- Deployt von `dev` (Merge PR #60, `bf408b4`). Keine Migration, WebApp unverändert.
+- `.env` `alice-chat-stream`: `N8N_TOOL_HA_URL` entfernt, `LLM_MODEL_CHAT`/`LLM_MODEL_TITLE` gesetzt, `OLLAMA_MODEL` auskommentiert (nur noch Rückfallwert).
+- `alice-agent-pai`: Container war schon entfernt, Image gelöscht, Verzeichnis lokal und auf dem Server gelöscht, Gateway-Client `agent-pai` in `/srv/warm/llm-gateway/clients` entfernt und Gateway neu gestartet.
+- **Befund beim Deploy — 502 nach dem Rebuild:** nginx hatte die alte IP von `alice-chat-stream` gespeichert; WebApp-Chat und Dashboard (Admin-Endpunkte) lieferten 502. Behoben mit `nginx -s reload`. Nach jedem Rebuild eines Dienstes hinter nginx ist ein Reload nötig.
+- **Hotfix `c554c47` `fix(PROJ-134)`:** Jede Chat-Anfrage außerhalb des Schnellpfads brach mit „Interner Fehler beim Streaming“ ab (`UnboundLocalError: lang`). Ursache: Eine Zuweisung `lang = …` im Listen-Zweig von `event_generator` (PROJ-106) machte `lang` dort lokal; die neue Übergabe `lang=lang` an `stream_chat` lief ins Leere. Variable umbenannt (`reply_lang`), Regressionstest `test_event_generator_does_not_shadow_endpoint_variables`; 493 Tests grün.
+- **Nebenbefund Schnellpfad (nicht PROJ-134):** „Ich sitze im Büro im dunkeln, mach es mal heller.“ wurde vom Schnellpfad sicher erkannt, aber als `switch` ohne Raum („In welchem Raum möchtest du den Schalter steuern?“) — Bereich falsch, Raum „Büro“ übersehen.
