@@ -5,9 +5,11 @@ caller name and tier. A request body/header can never raise the tier.
 
 Clients file (one caller per line, `#` starts a comment):
 
-    <name> <tier> <key>
+    <name> <tier> <key> [reserve]
 
 `tier` is `interactive`; anything else (e.g. `background`) runs as background.
+The optional fourth word `reserve` (PROJ-154) lets that caller reserve the LLM
+for a whole request (only meaningful for interactive callers; alice-agent).
 """
 from __future__ import annotations
 
@@ -28,6 +30,8 @@ CLIENTS_FILE = os.environ.get("CLIENTS_FILE", "/run/secrets/llm_gateway_clients"
 # the callers' own timeouts stay authoritative.
 UPSTREAM_READ_TIMEOUT = float(os.environ.get("UPSTREAM_READ_TIMEOUT_SECONDS", "900"))
 UPSTREAM_CONNECT_TIMEOUT = float(os.environ.get("UPSTREAM_CONNECT_TIMEOUT_SECONDS", "10"))
+# PROJ-154: a reservation the owner never ends is dropped after this many seconds.
+RESERVATION_MAX_SECONDS = float(os.environ.get("RESERVATION_MAX_SECONDS", "300"))
 MAX_BODY_BYTES = int(os.environ.get("MAX_BODY_BYTES", str(50 * 1024 * 1024)))  # = nginx client_max_body_size
 
 
@@ -36,6 +40,7 @@ class Client:
     name: str
     tier: str
     key: str
+    reserve: bool = False
 
 
 def parse_clients(text: str) -> list[Client]:
@@ -45,14 +50,17 @@ def parse_clients(text: str) -> list[Client]:
         if not line:
             continue
         parts = line.split()
-        if len(parts) != 3:
-            raise ValueError(f"clients file line {lineno}: expected '<name> <tier> <key>'")
-        name, tier, key = parts
+        if len(parts) not in (3, 4) or (len(parts) == 4 and parts[3] != "reserve"):
+            raise ValueError(f"clients file line {lineno}: expected '<name> <tier> <key> [reserve]'")
+        name, tier, key = parts[:3]
+        reserve = len(parts) == 4
         if tier != INTERACTIVE:
             if tier != BACKGROUND:
                 logger.warning("clients file line %d: unknown tier %r -> background", lineno, tier)
             tier = BACKGROUND
-        clients.append(Client(name=name, tier=tier, key=key))
+        if reserve and tier != INTERACTIVE:
+            raise ValueError(f"clients file line {lineno}: only interactive callers may reserve")
+        clients.append(Client(name=name, tier=tier, key=key, reserve=reserve))
     if not clients:
         raise ValueError("clients file contains no callers")
     if len({c.key for c in clients}) != len(clients):

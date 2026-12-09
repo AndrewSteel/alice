@@ -11,7 +11,7 @@ from datetime import datetime
 from . import pages as P
 from .config import Settings
 from .ingest import BrokenPage, Ingest, SchemaMissing, SourceInput
-from .llm import InvalidAnswer, LlmClient, LlmError, LlmTimeout, LlmUnavailable
+from .llm import InvalidAnswer, LlmClient, LlmError, LlmTimeout, LlmUnavailable, Preempted
 from .registry import KINDS, RegistryClient, RegistryConflict, RegistryError, RegistryUnavailable
 from .store import SCHEMA_PATH, UNAVAILABLE, StageState, WikiStore
 
@@ -354,6 +354,11 @@ class Worker:
             res = await self.ingest.commit(src, plan, batch=self.s.batch_commits and bool(entry.get("backlog")))
         except SchemaMissing as exc:
             self.schema_reason = str(exc)
+            return await self._release(sid, token)
+        except Preempted:
+            # PROJ-154: aborted for a chat request: back without a failed attempt and without a pause
+            self.stats["preempted"] = self.stats.get("preempted", 0) + 1
+            logger.info("Wiki ingest of %s aborted for a chat request, handed back", sid)
             return await self._release(sid, token)
         except (RegistryUnavailable, LlmUnavailable) as exc:
             if isinstance(exc, LlmUnavailable):

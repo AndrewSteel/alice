@@ -17,6 +17,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import time
 from contextlib import asynccontextmanager, suppress
 
@@ -27,7 +28,7 @@ from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
 from . import config, metrics
-from .scheduler import BACKGROUND, TIERS, SlotScheduler
+from .scheduler import BACKGROUND, TIERS, Reservation, SlotScheduler
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
 logger = logging.getLogger("alice-llm-gateway")
@@ -52,6 +53,11 @@ _DROP_RESPONSE_HEADERS = {
     b"connection", b"keep-alive", b"transfer-encoding", b"te", b"trailer", b"upgrade",
     b"proxy-connection",
 }
+
+
+RESERVATION_HEADER = b"x-alice-reservation"
+_RESERVATION_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+PREEMPTED_CODE = "preempted_by_chat"
 
 
 class _State:
@@ -165,6 +171,70 @@ async def _forward(scope, send, body: bytes) -> tuple[str, int | None]:
     return ("ok" if response.status_code < 400 else "error"), response.status_code
 
 
+async def _send_preempted(send, streamed: bool, headers_sent: bool) -> None:
+    """Tell a background caller its request was aborted for a chat reservation (PROJ-154).
+    Before the response started: a JSON error of its own type. Mid-stream: an SSE error
+    frame, and the response is left unterminated so a truncated answer is never taken
+    for a complete one."""
+    message = "Request aborted: the LLM is reserved for a chat request"
+    if not headers_sent:
+        body = json.dumps({"error": {"code": PREEMPTED_CODE, "message": message, "type": "preempted"}}).encode()
+        await send({
+            "type": "http.response.start",
+            "status": 503,
+            "headers": [
+                (b"content-type", b"application/json"),
+                (b"content-length", str(len(body)).encode()),
+                (b"x-alice-preempted", b"1"),
+            ],
+        })
+        await send({"type": "http.response.body", "body": body, "more_body": False})
+    elif streamed:
+        frame = json.dumps({"error": {"code": PREEMPTED_CODE, "message": message, "type": "preempted"}})
+        await send({"type": "http.response.body", "body": f"data: {frame}\n\n".encode(), "more_body": True})
+
+
+def _reservation_id(scope) -> str | None:
+    for name, value in scope["headers"]:
+        if name == RESERVATION_HEADER:
+            rid = value.decode("latin-1").strip()
+            return rid if _RESERVATION_ID.match(rid) else None
+    return None
+
+
+def _log_reservation_end(res: Reservation, end: str) -> None:
+    metrics.RESERVATIONS_TOTAL.labels(end).inc()
+    metrics.RESERVATION_SECONDS.observe(res.duration)
+    logger.info(json.dumps({
+        "event": "llm_reservation_end",
+        "caller": res.owner,
+        "reservation": res.rid,
+        "duration_ms": round(res.duration * 1000),
+        "llm_calls": res.calls,
+        "end": end,
+    }))
+
+
+async def end_reservation(request):
+    """DELETE /v1/reservations/{id} — only callers with the `reserve` right (alice-agent)."""
+    token = _bearer(request.scope)
+    client = config.find_client(state.clients, token) if token else None
+    if client is None:
+        metrics.REJECTED_TOTAL.labels("unauthorized").inc()
+        return JSONResponse({"error": {"code": 401, "message": "Invalid API Key", "type": "authentication_error"}}, 401)
+    if not client.reserve:
+        metrics.REJECTED_TOTAL.labels("reserve_denied").inc()
+        logger.warning(json.dumps({"event": "llm_request_rejected", "reason": "reserve_denied", "caller": client.name}))
+        return JSONResponse({"error": {"code": 403, "message": "Not allowed to reserve", "type": "permission_error"}}, 403)
+    rid = request.path_params["rid"]
+    if not _RESERVATION_ID.match(rid):
+        return JSONResponse({"error": {"code": 400, "message": "Invalid reservation id", "type": "invalid_request_error"}}, 400)
+    res = state.scheduler.end(rid)
+    if res is not None:
+        _log_reservation_end(res, "reported")
+    return JSONResponse({"ended": res is not None})
+
+
 async def proxy(scope, receive, send, uses_slot: bool) -> None:
     path = scope["path"]
     token = _bearer(scope)
@@ -187,6 +257,18 @@ async def proxy(scope, receive, send, uses_slot: bool) -> None:
         return
 
     tier = client.tier
+    preempt: asyncio.Event | None = asyncio.Event() if (uses_slot and tier == BACKGROUND) else None
+    rid = _reservation_id(scope) if uses_slot else None
+    if rid is not None:
+        if not client.reserve:
+            # Only the key of alice-agent may reserve; for everybody else the header is void.
+            metrics.REJECTED_TOTAL.labels("reserve_denied").inc()
+            logger.warning(json.dumps({"event": "llm_request_rejected", "reason": "reserve_denied", "caller": client.name}))
+        else:
+            _, is_new, preempted = state.scheduler.reserve(rid, client.name)
+            if is_new:
+                logger.info(json.dumps({"event": "llm_reservation_start", "caller": client.name,
+                                        "reservation": rid, "preempted_running": preempted}))
     t_enqueue = time.monotonic()
     wait_s = 0.0
     upstream_s = 0.0
@@ -196,7 +278,7 @@ async def proxy(scope, receive, send, uses_slot: bool) -> None:
     disconnected = asyncio.create_task(_wait_disconnect(receive))
     try:
         if uses_slot:
-            acquire = asyncio.create_task(state.scheduler.acquire(tier))
+            acquire = asyncio.create_task(state.scheduler.acquire(tier, preempt))
             done, _ = await asyncio.wait({acquire, disconnected}, return_when=asyncio.FIRST_COMPLETED)
             if acquire not in done:
                 acquire.cancel()
@@ -213,20 +295,43 @@ async def proxy(scope, receive, send, uses_slot: bool) -> None:
             wait_s = time.monotonic() - t_enqueue
 
         t_start = time.monotonic()
-        forward = asyncio.create_task(_forward(scope, send, body))
-        done, _ = await asyncio.wait({forward, disconnected}, return_when=asyncio.FIRST_COMPLETED)
+        progress = {"started": False, "stream": False}
+
+        async def tracking_send(message):
+            if message["type"] == "http.response.start":
+                progress["started"] = True
+                progress["stream"] = any(
+                    k.lower() == b"content-type" and v.startswith(b"text/event-stream") for k, v in message["headers"]
+                )
+            await send(message)
+
+        forward = asyncio.create_task(_forward(scope, tracking_send, body))
+        watch = {forward, disconnected}
+        if preempt is not None:
+            preempted_wait = asyncio.create_task(preempt.wait())
+            watch.add(preempted_wait)
+        done, _ = await asyncio.wait(watch, return_when=asyncio.FIRST_COMPLETED)
+        if preempt is not None:
+            preempted_wait.cancel()
         if forward in done:
+            # finished first (EC-7): the caller gets the complete answer, never a cut one
             outcome, status = forward.result()
         else:
             forward.cancel()  # closes the upstream connection -> llama stops generating
             with suppress(asyncio.CancelledError):
                 await forward
-            outcome = "client_abort"
+            if disconnected in done:
+                outcome = "client_abort"
+            else:
+                outcome = "preempted"
+                await _send_preempted(send, progress["stream"], progress["started"])
         upstream_s = time.monotonic() - t_start
     finally:
         if holds_slot:
             state.scheduler.release()
         disconnected.cancel()
+        if outcome == "preempted":
+            metrics.PREEMPTED_TOTAL.labels(client.name).inc()
         if uses_slot:
             metrics.QUEUE_WAIT_SECONDS.labels(tier).observe(wait_s)
             metrics.UPSTREAM_SECONDS.labels(tier).observe(upstream_s)
@@ -258,6 +363,7 @@ async def health(request):
         "status": "ok",
         "upstream": upstream_ok,
         "slot_busy": state.scheduler.busy,
+        "reserved": state.scheduler.reserved,
         "queue": {t: state.scheduler.queue_length(t) for t in TIERS},
     })
 
@@ -270,7 +376,9 @@ async def get_metrics(request):
 async def lifespan(_app):
     state.clients = config.parse_clients(config.read_secret(config.CLIENTS_FILE))
     state.upstream_key = config.read_secret(config.UPSTREAM_KEY_FILE)
-    state.scheduler = SlotScheduler()
+    state.scheduler = SlotScheduler(
+        config.RESERVATION_MAX_SECONDS, on_expire=lambda res: _log_reservation_end(res, "timeout"),
+    )
     state.http = httpx.AsyncClient(timeout=httpx.Timeout(
         connect=config.UPSTREAM_CONNECT_TIMEOUT,
         read=config.UPSTREAM_READ_TIMEOUT,
@@ -279,6 +387,7 @@ async def lifespan(_app):
     ))
     for tier in TIERS:
         metrics.QUEUE_LENGTH.labels(tier).set_function(lambda t=tier: state.scheduler.queue_length(t))
+    metrics.RESERVATION_ACTIVE.set_function(lambda: len(state.scheduler._reservations))
     metrics.SLOT_BUSY.set_function(lambda: 1 if state.scheduler.busy else 0)
     logger.info(
         "gateway ready: upstream=%s callers=%s",
@@ -288,11 +397,16 @@ async def lifespan(_app):
     try:
         yield
     finally:
+        state.scheduler.close()
         await state.http.aclose()
 
 
 _routes = Starlette(
-    routes=[Route("/health", health), Route("/metrics", get_metrics)],
+    routes=[
+        Route("/health", health),
+        Route("/metrics", get_metrics),
+        Route("/v1/reservations/{rid}", end_reservation, methods=["DELETE"]),
+    ],
     lifespan=lifespan,
 )
 

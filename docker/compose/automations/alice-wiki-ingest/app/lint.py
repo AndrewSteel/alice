@@ -19,7 +19,7 @@ from . import lintllm as L
 from . import pages as P
 from .config import Settings
 from .lintreport import Report, render
-from .llm import InvalidAnswer, LlmClient, LlmError, LlmTimeout, LlmUnavailable
+from .llm import InvalidAnswer, LlmClient, LlmError, LlmTimeout, LlmUnavailable, Preempted
 from .registry import RegistryConflict, RegistryUnavailable
 from .store import LINT_PATH, UNAVAILABLE, StageState, WikiStore
 
@@ -270,7 +270,15 @@ class Linter:
         done.add(seed)
         report.groups_checked += 1
         try:
-            answer = await self.llm.ask(system, L.render_group(members, graph, s.lint_max_statements))
+            prompt = L.render_group(members, graph, s.lint_max_statements)
+            while True:
+                try:
+                    answer = await self.llm.ask(system, prompt)
+                    break
+                except Preempted:
+                    # PROJ-154: aborted for a chat request. No failure, no pause: the next call waits in the
+                    # gateway until the chat has finished.
+                    logger.info("Wiki lint: group %s aborted for a chat request, asking again", seed)
             changes = L.check_answer(answer, work, s.language)
         except (LlmUnavailable, LlmTimeout) as exc:
             raise AbortLlm(str(exc)) from None

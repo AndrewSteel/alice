@@ -15,7 +15,7 @@ from zoneinfo import ZoneInfo
 from .classifier import Classifier, PermanentError
 from . import normalize
 from .config import Settings
-from .llm import InvalidAnswer, LlmError, LlmUnavailable
+from .llm import InvalidAnswer, LlmError, LlmUnavailable, Preempted
 from .registry import RegistryClient, RegistryConflict, RegistryError, RegistryUnavailable
 
 logger = logging.getLogger("alice-document-classify")
@@ -204,6 +204,10 @@ class Worker:
         mail = await self.mail_context(doc["frontmatter"].get("parents"))
         try:
             fields = await self.classifier.run(doc["frontmatter"], doc["content"], progress, mail)
+        except Preempted:
+            self.stats["preempted"] = self.stats.get("preempted", 0) + 1
+            logger.info("Classification of %s aborted for a chat request, handed back", sid)
+            return await self._release(sid, token)
         except LlmUnavailable as exc:
             self.llm_reason, self.llm_key_rejected = str(exc), exc.key_rejected
             if self.llm_paused_until <= time.monotonic():

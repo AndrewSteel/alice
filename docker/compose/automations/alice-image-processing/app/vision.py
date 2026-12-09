@@ -14,7 +14,7 @@ from dataclasses import dataclass
 
 import httpx
 
-from .errors import TransientError
+from .errors import Preempted, TransientError
 
 _THINK = re.compile(r"<think>.*?</think>", re.S | re.I)
 _FENCE = re.compile(r"^```(?:json)?\s*|\s*```$", re.I)
@@ -144,6 +144,16 @@ def clean_text(value: str) -> str:
     return "" if out.strip().lower() in ("", "-", "keiner", "kein text", "none", "null", "leer") else out
 
 
+def is_preempted(r: httpx.Response) -> bool:
+    """PROJ-154: the gateway aborted the request for a chat reservation (own error type, not an LLM failure)."""
+    if r.status_code != 503 or r.headers.get("x-alice-preempted") != "1":
+        return False
+    try:
+        return r.json()["error"]["type"] == "preempted"
+    except (ValueError, KeyError, TypeError):
+        return False
+
+
 class VisionClient:
     def __init__(self, base_url: str, key: str, model: str, timeout: float, max_tokens: int,
                  client: httpx.AsyncClient | None = None):
@@ -172,6 +182,8 @@ class VisionClient:
             raise VisionUnavailable(f"Zeitüberschreitung beim LLM-Gateway ({exc.__class__.__name__})") from exc
         except httpx.TransportError as exc:
             raise VisionUnavailable(f"LLM-Gateway nicht erreichbar ({exc.__class__.__name__})") from exc
+        if is_preempted(r):
+            raise Preempted("LLM-Gateway hat die Anfrage für den Chat abgebrochen")
         if r.status_code in (401, 403, 429) or r.status_code >= 500:
             raise VisionUnavailable(f"LLM-Gateway antwortet {r.status_code}")
         if r.status_code >= 400:

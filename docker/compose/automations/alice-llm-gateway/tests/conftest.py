@@ -14,7 +14,7 @@ from starlette.responses import JSONResponse, StreamingResponse
 from starlette.routing import Route
 
 UPSTREAM_KEY = "upstream-secret"
-KEYS = {"chat": "key-chat", "webui": "key-webui", "n8n": "key-n8n", "extractor": "key-extractor"}
+KEYS = {"chat": "key-chat", "webui": "key-webui", "n8n": "key-n8n", "extractor": "key-extractor", "agent": "key-agent"}
 
 _tmp = tempfile.mkdtemp()
 with open(os.path.join(_tmp, "llama_api_key"), "w") as fh:
@@ -26,6 +26,7 @@ with open(os.path.join(_tmp, "clients"), "w") as fh:
         f"webui interactive {KEYS['webui']}\n"
         f"n8n background {KEYS['n8n']}\n"
         f"extractor background {KEYS['extractor']}\n"
+        f"agent interactive {KEYS['agent']} reserve\n"
     )
 os.environ["UPSTREAM_KEY_FILE"] = os.path.join(_tmp, "llama_api_key")
 os.environ["CLIENTS_FILE"] = os.path.join(_tmp, "clients")

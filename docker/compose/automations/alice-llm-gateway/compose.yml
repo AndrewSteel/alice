@@ -18,7 +18,7 @@ services:
     env_file:
       - .env
     volumes:
-      # `<name> <tier> <key>` per caller — see clients.example
+      # `<name> <tier> <key> [reserve]` per caller — see clients.example
       - /srv/warm/llm-gateway/clients:/run/secrets/llm_gateway_clients:ro
       # The real llama-3090 bearer token (same file llama-3090 mounts).
       - /srv/warm/llama-3090/llama_api_key:/run/secrets/llama_api_key:ro

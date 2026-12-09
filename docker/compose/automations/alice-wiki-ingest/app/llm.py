@@ -17,6 +17,11 @@ class LlmUnavailable(Exception):
         self.key_rejected = key_rejected
 
 
+class Preempted(Exception):
+    """The gateway aborted the request for a chat reservation (PROJ-154): hand the work back without a
+    failed attempt and without a pause."""
+
+
 class LlmTimeout(Exception):
     """The call took longer than the time limit: a failed attempt with backoff (AK-41)."""
 
@@ -77,6 +82,8 @@ class LlmClient:
             raise LlmTimeout(f"Zeitüberschreitung beim LLM-Aufruf ({exc.__class__.__name__})") from exc
         except httpx.TransportError as exc:
             raise LlmUnavailable(f"LLM-Gateway nicht erreichbar ({exc.__class__.__name__})") from exc
+        if r.status_code == 503 and r.headers.get("x-alice-preempted") == "1":
+            raise Preempted("LLM-Gateway hat die Anfrage für den Chat abgebrochen")
         if r.status_code in (401, 403):
             raise LlmUnavailable(f"LLM-Gateway lehnt den Schlüssel ab ({r.status_code})", key_rejected=True)
         if r.status_code == 504:

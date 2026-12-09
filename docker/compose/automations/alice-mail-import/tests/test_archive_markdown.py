@@ -181,6 +181,21 @@ async def test_classify_errors(env):  # AK-31
     assert env.doc(sid) == before
 
 
+async def test_classify_preempted_three_times_no_failed_attempt(env):  # PROJ-154 AK-14
+    mb, src = await _import(env, mails.make("Angebot", msgid="<pre@example.invalid>"))
+    sid = src["id"]
+    env.gateway.preempt = 3
+    for _ in range(3):
+        await env.classify.step()
+        st = (await env.reg.get_source(sid))["stages"]["classify"]
+        assert st["state"] != "failed" and st["attempts"] == 0
+        assert env.classify.llm_paused_until == 0.0
+    await env.classify_all()
+    st = (await env.reg.get_source(sid))["stages"]["classify"]
+    assert st["state"] == "done" and st["attempts"] == 0
+    assert env.classify.stats["preempted"] == 3
+
+
 async def test_category_in_manual(env):  # AK-32, EC-11
     mb, src = await _import(env, mails.make("Wichtig?", msgid="<cat@example.invalid>"))
     sid = src["id"]

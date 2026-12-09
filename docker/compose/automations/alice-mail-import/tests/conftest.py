@@ -62,10 +62,15 @@ class FakeGateway:
         self.answers: list = []
         self.default = {"category": "Werbung", "summary": "Ein Angebot eines Händlers. Es gibt Rabatt."}
         self.down = False
+        self.preempt = 0  # PROJ-154: the next N calls are aborted by the gateway for a chat request
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         if self.down:
             raise httpx.ConnectError("gateway down", request=request)
+        if self.preempt > 0:
+            self.preempt -= 1
+            return httpx.Response(503, headers={"x-alice-preempted": "1"}, json={
+                "error": {"code": "preempted_by_chat", "message": "x", "type": "preempted"}})
         body = json.loads(request.content)
         self.requests.append({"body": body, "auth": request.headers.get("authorization")})
         content = self.answers.pop(0) if self.answers else self.default
