@@ -25,15 +25,13 @@ services:
       timeout: 3s
       retries: 10
     restart: unless-stopped
-    # alice-chat-stream: transitional alias after the rename (2026-12-09); remove once
-    # no .env or client uses the old name any more.
     networks:
       automation:
-        aliases: [alice-agent, alice-chat-stream]
+        aliases: [alice-agent]
       backend:
-        aliases: [alice-agent, alice-chat-stream]
+        aliases: [alice-agent]
       frontend:
-        aliases: [alice-agent, alice-chat-stream]
+        aliases: [alice-agent]
 
 networks:
   backend:
