@@ -4,7 +4,7 @@
 # Verifies Alice JWTs only (RS256 public key). Google access tokens come from
 # alice-google-connect (PROJ-86) on behalf of the calling user; no event data
 # is stored. nginx exposes /api/calendar/* only — /internal/* (chat tools) is
-# reachable from alice-chat-stream over the Docker network alone.
+# reachable from alice-agent over the Docker network alone.
 # ---------------------------------------------------------------------------
 services:
   alice-calendar:

@@ -255,7 +255,7 @@ async def _voice_loop(
     container, or in tests that inject their own decoder via `state`).
 
     The session ends on silence timeout, an explicit `stop`, a client
-    disconnect, or a `conversation_end` event from alice-chat-stream.
+    disconnect, or a `conversation_end` event from alice-agent.
     """
     # Shared state between the receiver task and the turn driver.
     state = _VoiceState(decoder=decoder)

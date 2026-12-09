@@ -15,7 +15,7 @@ import redis.asyncio as redis
 
 from . import memory
 
-logger = logging.getLogger("alice-chat-stream.admin_dashboard")
+logger = logging.getLogger("alice-agent.admin_dashboard")
 
 WEAVIATE_URL = os.environ.get("WEAVIATE_URL", "http://weaviate:8080").rstrip("/")
 # Internal docker-network URL, used for server-side calls to n8n's REST API.

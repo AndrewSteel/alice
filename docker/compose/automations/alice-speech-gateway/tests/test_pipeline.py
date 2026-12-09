@@ -2,7 +2,7 @@
 Tests for VoicePipeline orchestration.
 
 The STT engine, chat client and TTS synthesiser are all faked, so these
-tests run without a GPU, without alice-chat-stream and without alice-tts.
+tests run without a GPU, without alice-agent and without alice-tts.
 They verify: STT->AI->TTS happy path, sentence-streamed TTS, empty-STT
 spoken error, AI-timeout spoken error, and barge-in cancellation.
 """

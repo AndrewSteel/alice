@@ -58,5 +58,5 @@ for bad in ({"default_role": "user"}, {"default_role": "child"},
     raise AssertionError(f"accepted {bad}")
 TimerConfigUpdate(default_role="haushalt", roles=[{"role": "haushalt", "can_use_timers": True,
                                                    "timer_max_active": 10, "timer_max_duration_seconds": 86400}])
-print("alice-chat-stream smoke OK")
+print("alice-agent smoke OK")
 PY

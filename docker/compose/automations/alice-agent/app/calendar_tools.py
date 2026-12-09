@@ -1,7 +1,7 @@
 """
 PROJ-87 — Kalender-Agent: LLM tools backed by the alice-calendar service.
 
-alice-chat-stream only orchestrates; all calendar logic lives in alice-calendar
+alice-agent only orchestrates; all calendar logic lives in alice-calendar
 (POST {CALENDAR_URL}/internal/tools/<tool>, user's JWT forwarded). Per LLM turn:
 
   1. start_turn() asks alice-calendar whether the user may use the calendar
@@ -27,7 +27,7 @@ from typing import Any
 
 import httpx
 
-logger = logging.getLogger("alice-chat-stream.calendar")
+logger = logging.getLogger("alice-agent.calendar")
 
 CALENDAR_URL = os.environ.get("CALENDAR_URL", "").strip().rstrip("/")
 CALENDAR_TIMEOUT_SECONDS = float(os.environ.get("CALENDAR_TIMEOUT_SECONDS", "25"))

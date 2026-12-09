@@ -1,4 +1,4 @@
-"""JWT authentication (RS256) — identical pattern to alice-chat-stream."""
+"""JWT authentication (RS256) — identical pattern to alice-agent."""
 from __future__ import annotations
 
 import logging

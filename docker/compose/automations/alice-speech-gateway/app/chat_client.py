@@ -1,10 +1,10 @@
 """
-Chat client — consumes the alice-chat-stream SSE endpoint.
+Chat client — consumes the alice-agent SSE endpoint.
 
-alice-chat-stream owns conversation history; the gateway is stateless and
+alice-agent owns conversation history; the gateway is stateless and
 just forwards `session_id` + user transcript and yields back text tokens.
 
-SSE event shapes produced by alice-chat-stream (see streaming.py / main.py):
+SSE event shapes produced by alice-agent (see streaming.py / main.py):
   data: {"type":"path","path":"HA_FAST"|"LLM_ONLY"}  — routing decision, first event
   data: {"type":"token","content":"..."}
   data: {"type":"thinking_start","anrede":"..."}  — first thinking token, triggers waiting message
@@ -30,7 +30,7 @@ logger = logging.getLogger("alice-speech-gateway.chat_client")
 
 
 class ChatError(Exception):
-    """Raised when alice-chat-stream is unreachable or returns an error."""
+    """Raised when alice-agent is unreachable or returns an error."""
 
 
 class ChatTimeout(ChatError):
@@ -58,7 +58,7 @@ async def stream_reply(
     device_id: str | None = None,
 ) -> AsyncIterator[ChatEvent]:
     """
-    POST the transcript to alice-chat-stream and yield ChatEvents.
+    POST the transcript to alice-agent and yield ChatEvents.
 
     `thinking` chunks and tool events are dropped — only spoken-text tokens,
     conversation_end and errors are surfaced. The caller is responsible for

@@ -3,7 +3,7 @@ Integration tests for the /ws/voice transport loop (BUG-1 / BUG-3).
 
 These exercise `_voice_loop` directly with a fake WebSocket, a fake
 VoicePipeline and a fake BargeInController, so they run without a GPU,
-without alice-chat-stream and without alice-tts. They verify the wiring that
+without alice-agent and without alice-tts. They verify the wiring that
 the QA pass found missing:
 
   - audio received DURING a running turn is routed to barge-in evaluation

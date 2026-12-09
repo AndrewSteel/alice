@@ -26,7 +26,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
-logger = logging.getLogger("alice-chat-stream.mcp")
+logger = logging.getLogger("alice-agent.mcp")
 
 PROTOCOL_VERSION = "2025-03-26"
 LIST_TTL_SECONDS = float(os.environ.get("MCP_LIST_TTL_SECONDS", "60"))
@@ -153,7 +153,7 @@ class McpManager:
         srv.session_id = None
         body = {"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {
             "protocolVersion": PROTOCOL_VERSION, "capabilities": {},
-            "clientInfo": {"name": "alice-chat-stream", "version": "1"}}}
+            "clientInfo": {"name": "alice-agent", "version": "1"}}}
         resp = await client.post(srv.cfg.url, json=body, headers=self._headers(srv), timeout=timeout)
         if resp.status_code >= 400:
             raise McpError(f"HTTP {resp.status_code}")

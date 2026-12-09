@@ -49,7 +49,7 @@ WHISPER_MODEL_DIR = _get("WHISPER_MODEL_DIR", "/data")
 SPEECH_LANGUAGE = _get("SPEECH_LANGUAGE", "de")
 
 # --- AI backend ---
-CHAT_STREAM_URL = _get("CHAT_STREAM_URL", "http://alice-chat-stream:8003").rstrip("/")
+CHAT_STREAM_URL = _get("CHAT_STREAM_URL", "http://alice-agent:8003").rstrip("/")
 AI_TIMEOUT_SECONDS = float(_get("AI_TIMEOUT_SECONDS", "15"))
 
 # --- TTS (alice-tts, Phonon over Wyoming) ---
@@ -108,7 +108,7 @@ SPEECH_ERRORS = {
 # Language configuration (PROJ-63 / PROJ-64)
 # ---------------------------------------------------------------------------
 # Static, duplicated per container (see alice-auth/main.py and
-# alice-chat-stream/app/memory.py for the sibling copies). To add a language:
+# alice-agent/app/memory.py for the sibling copies). To add a language:
 # append an entry here AND in every other container's copy, then redeploy.
 # Used by the voice enrollment dialog (PROJ-64) to match the spoken language
 # name against displayName_de; no network call during the live dialog.
@@ -133,7 +133,7 @@ LANGUAGES: list[dict[str, str]] = [
 DEFAULT_LANGUAGE_CODE = "de"
 
 # Legacy word-form values of user_profiles.preferences.sprache (see
-# alice-chat-stream/app/memory.py LANGUAGE_ALIASES).
+# alice-agent/app/memory.py LANGUAGE_ALIASES).
 LANGUAGE_ALIASES: dict[str, str] = {
     "deutsch": "de",
     "englisch": "en",

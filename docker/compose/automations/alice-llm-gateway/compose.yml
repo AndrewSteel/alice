@@ -41,7 +41,7 @@ services:
       # callers: dms-extractor-image, nginx
       backend:
         aliases: [alice-llm-gateway]
-      # caller: alice-chat-stream
+      # caller: alice-agent
       automation:
         aliases: [alice-llm-gateway]
 

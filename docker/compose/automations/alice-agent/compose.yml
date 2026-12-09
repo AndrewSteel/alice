@@ -1,9 +1,9 @@
 services:
-  alice-chat-stream:
+  alice-agent:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: alice-chat-stream
+    container_name: alice-agent
     labels:
       - "com.centurylinklabs.watchtower.enable=false"
     env_file:
@@ -25,13 +25,15 @@ services:
       timeout: 3s
       retries: 10
     restart: unless-stopped
+    # alice-chat-stream: transitional alias after the rename (2026-12-09); remove once
+    # no .env or client uses the old name any more.
     networks:
       automation:
-        aliases: [alice-chat-stream]
+        aliases: [alice-agent, alice-chat-stream]
       backend:
-        aliases: [alice-chat-stream]
+        aliases: [alice-agent, alice-chat-stream]
       frontend:
-        aliases: [alice-chat-stream]
+        aliases: [alice-agent, alice-chat-stream]
 
 networks:
   backend:

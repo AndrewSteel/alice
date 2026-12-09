@@ -1,7 +1,7 @@
 """Agent tools wiki_search and wiki_read_page (PROJ-132).
 
 Same wiki snapshot, same search and same page resolution as the view (PROJ-131, app/wiki.py): nothing is
-implemented twice. Read-only, no LLM. Called by alice-chat-stream (or a later agent) over the Docker network:
+implemented twice. Read-only, no LLM. Called by alice-agent (or a later agent) over the Docker network:
 POST /internal/tools/<name> with {"user_id": ..., "arguments": {...}}. Failures are explicit error results, never an
 empty list.
 """

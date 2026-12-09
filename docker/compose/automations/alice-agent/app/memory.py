@@ -21,7 +21,7 @@ from zoneinfo import ZoneInfo
 import asyncpg
 import httpx
 
-logger = logging.getLogger("alice-chat-stream.memory")
+logger = logging.getLogger("alice-agent.memory")
 
 POSTGRES_DSN = os.environ.get("POSTGRES_DSN", "")
 WEAVIATE_URL = os.environ.get("WEAVIATE_URL", "http://weaviate:8080").rstrip("/")

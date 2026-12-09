@@ -41,7 +41,7 @@ import yaml
 
 from . import timers as _timers
 
-logger = logging.getLogger("alice-chat-stream.timer_scheduler")
+logger = logging.getLogger("alice-agent.timer_scheduler")
 
 LOCAL_TZ = ZoneInfo("Europe/Berlin")
 

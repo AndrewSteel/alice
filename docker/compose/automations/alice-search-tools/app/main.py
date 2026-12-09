@@ -107,7 +107,7 @@ async def health(request: Request):
 
 @app.post("/internal/tools/{tool}")
 async def run_tool(tool: str, request: Request):
-    """Called by alice-chat-stream over the Docker network: {"user_id": ..., "arguments": {...}}."""
+    """Called by alice-agent over the Docker network: {"user_id": ..., "arguments": {...}}."""
     try:
         body = await request.json()
     except Exception:

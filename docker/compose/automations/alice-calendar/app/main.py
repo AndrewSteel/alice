@@ -2,7 +2,7 @@
 alice-calendar — Google Calendar agent for Alice (PROJ-87).
 
 nginx proxies /api/calendar/* → alice-calendar:8009 as /calendar/*. The
-/internal/* routes are NOT routed by nginx; only alice-chat-stream calls them
+/internal/* routes are NOT routed by nginx; only alice-agent calls them
 over the Docker network, forwarding the end user's JWT.
 
 Endpoints:
@@ -174,7 +174,7 @@ class TurnStart(BaseModel):
 
 @app.post("/internal/turn")
 async def turn_start(body: TurnStart, caller: Caller = Depends(verify)):
-    """Called by alice-chat-stream before each LLM turn.
+    """Called by alice-agent before each LLM turn.
 
     enabled=false + reason tells the chat service not to offer the calendar
     tools and to explain why. pending carries the open follow-up question of

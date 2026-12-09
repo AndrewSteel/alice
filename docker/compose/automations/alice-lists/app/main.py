@@ -3,7 +3,7 @@ alice-lists — local task & list management for Alice (PROJ-106).
 
 nginx proxies /api/lists/* → alice-lists:8010 as /lists/* (admin role config
 now, the PROJ-107 WebApp view later). The /internal/* routes are NOT routed
-by nginx; only alice-chat-stream calls them over the Docker network,
+by nginx; only alice-agent calls them over the Docker network,
 forwarding the end user's JWT.
 
 Endpoints:
@@ -142,7 +142,7 @@ def _owner(caller: Caller) -> str:
 
 @app.post("/internal/turn")
 async def turn_start(body: TurnStart, caller: Caller = Depends(verify)):
-    """Called by alice-chat-stream before each LLM turn: whether lists are
+    """Called by alice-agent before each LLM turn: whether lists are
     usable and the open follow-up question of the previous turn."""
     _, denied = await _access(caller)
     if denied:
@@ -173,7 +173,7 @@ _RESOLVED_STATUSES = {"added", "completed", "reopened", "updated", "removed", "d
 
 @app.post("/internal/tools/{tool}")
 async def run_tool(tool: str, body: ToolCall, caller: Caller = Depends(verify)):
-    """Always 200 with a result dict — alice-chat-stream phrases the reply."""
+    """Always 200 with a result dict — alice-agent phrases the reply."""
     handler = _TOOLS.get(tool)
     if handler is None:
         raise HTTPException(status_code=404, detail="Unknown tool")

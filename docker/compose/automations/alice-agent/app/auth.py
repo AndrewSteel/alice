@@ -16,7 +16,7 @@ import os
 import jwt
 from fastapi import Header, HTTPException
 
-logger = logging.getLogger("alice-chat-stream.auth")
+logger = logging.getLogger("alice-agent.auth")
 
 JWT_PUBLIC_KEY_PATH = os.environ.get("JWT_PUBLIC_KEY_PATH", "")
 JWT_ALGORITHM = "RS256"

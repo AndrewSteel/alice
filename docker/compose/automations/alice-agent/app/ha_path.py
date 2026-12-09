@@ -20,7 +20,7 @@ from typing import Any
 
 import httpx
 
-logger = logging.getLogger("alice-chat-stream.ha_path")
+logger = logging.getLogger("alice-agent.ha_path")
 
 WEAVIATE_URL = os.environ.get("WEAVIATE_URL", "http://weaviate:8080").rstrip("/")
 HA_URL = os.environ.get("HA_URL", "http://homeassistant:8123").rstrip("/")

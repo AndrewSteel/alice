@@ -1,6 +1,6 @@
 # alice_timer_melody.yaml — PROJ-85 Timer-Agent melody mediator
 #
-# Alice's timer watcher (alice-chat-stream) plays the expiry melody on ALL
+# Alice's timer watcher (alice-agent) plays the expiry melody on ALL
 # Voice PE at once by calling this package's scripts over HA's REST API —
 # start on expiry, stop when the alarm is acknowledged (Refinement
 # 2026-10-15: the alarm belongs to the house, not to the setting device).
@@ -12,7 +12,7 @@
 # raw Wyoming (PROJ-42) — confirmed at the device 2026-09-16, HA's
 # assist_satellite entity never changes state for it. The gateway is the only
 # place that knows a new turn just began, so it stops the melody itself via
-# GET /stream/timers/pending on alice-chat-stream (see
+# GET /stream/timers/pending on alice-agent (see
 # GatewayWyomingHandler._announce_expired_timers in wyoming_transport.py),
 # which calls TimerScheduler.stop_melody() -> script.alice_timer_melody_stop
 # below. Closing the WebApp toast and deleting a ringing timer do the same.
@@ -103,7 +103,7 @@ script:
                   data: { volume_level: 0.6 }
           - repeat:
               # Loop the tone on every speaker until the "melody active" flag
-              # is cleared (by the stop script — called from alice-chat-stream
+              # is cleared (by the stop script — called from alice-agent
               # on acknowledgement / delete, or by the timeout automation).
               while:
                 - condition: state
@@ -125,7 +125,7 @@ script:
 
   alice_timer_melody_stop:
     alias: Alice Timer-Melodie stoppen
-    # Called by alice-chat-stream when the alarm is acknowledged (any Voice PE
+    # Called by alice-agent when the alarm is acknowledged (any Voice PE
     # addressed, WebApp toast closed), on delete-during-alarm, and by the
     # timeout automation below (then without variables: the stored list).
     fields:

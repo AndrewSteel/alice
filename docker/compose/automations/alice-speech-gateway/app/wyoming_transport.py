@@ -3,11 +3,11 @@ Wyoming transport — HA Voice Device endpoint on port 10300.
 
 Handles direct Wyoming connections from ESPHome devices after wakeword
 detection. The gateway runs the full-voice pipeline (faster-whisper STT →
-alice-chat-stream → alice-tts (Phonon)) and streams audio back over Wyoming protocol.
+alice-agent → alice-tts (Phonon)) and streams audio back over Wyoming protocol.
 
 PROJ-43 additions:
   - Per-turn Speaker-ID: STT + Speaker-ID run in parallel on every turn.
-    The identified user's JWT is used for the alice-chat-stream call.
+    The identified user's JWT is used for the alice-agent call.
   - First-turn greeting replaces the wake sound.
   - Enrollment state machine: triggered by specific phrases spoken by an
     identified admin; creates the new user in alice.users.
@@ -15,7 +15,7 @@ PROJ-43 additions:
 
 Continued conversation: after each TTS response the session stays open and
 waits for the next AudioStart/AudioStop cycle. The session ends on a
-conversation_end signal from alice-chat-stream, a silence timeout, a TTS
+conversation_end signal from alice-agent, a silence timeout, a TTS
 outage, or a device disconnect.
 
 Auth: no JWT from the device. The Wyoming port is only reachable inside the
@@ -470,7 +470,7 @@ class GatewayWyomingHandler(AsyncEventHandler):
     async def _announce_expired_timers(
         self, device_key: str, jwt_token: str
     ) -> tuple[str | None, bool]:
-        """PROJ-85 — poll alice-chat-stream's /stream/timers/pending at the
+        """PROJ-85 — poll alice-agent's /stream/timers/pending at the
         start of a turn. Server-side, if a timer alarm rings, the melody stops
         on ALL Voice PE (spec: addressing any device acknowledges house-wide —
         HA's assist_satellite state cannot drive this, "Hey Jarvis" bypasses

@@ -32,7 +32,7 @@ Beschlossen in der Phasenplanung 2026-11-20 (`docs/PRD.md`). Was noch nicht geba
 |---|---|---|---|
 | Quelle der Wahrheit | Eigener NAS-Ordner mit Markdown-Dateien, Git-versioniert (`git` im Dienst-Container) | PROJ-115 | temporäres Git-Repo im Job-Ordner |
 | Orchestrierung | n8n entfällt; alle Workflows werden Python/FastAPI-Dienste. Stack-Pack `n8n` und `scripts/check-workflows.sh` werden erst bei der Abschaltung entfernt | PROJ-142 | wie alle Dienste |
-| Agent-Framework | keins neu: `alice-chat-stream` (Python) wird ausgebaut (Entscheid PROJ-133, 2026-12-07) | PROJ-133 | lokales LLM gemockt (OpenAI-kompatibler Fake-Server) |
+| Agent-Framework | keins neu: `alice-agent` (Python) wird ausgebaut (Entscheid PROJ-133, 2026-12-07) | PROJ-133 | lokales LLM gemockt (OpenAI-kompatibler Fake-Server) |
 | Cloud-LLM | unverändertes Claude Code CLI (`claude -p`) im Container, Login des Admins als Volume; später zusätzlich Anthropic API mit Budget-Stopp | PROJ-136, PROJ-137 | Fake-`claude`-Binary bzw. HTTP-Mock; nie echte Zugangsdaten |
 | Queues/Events | keine neue Infrastruktur: MQTT, Redis (nur Queue/Lock), PostgreSQL (Zustand) | PROJ-115 ff. | Wegwerf-Postgres/Redis/MQTT |
 

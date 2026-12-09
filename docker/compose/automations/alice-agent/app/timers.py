@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
-logger = logging.getLogger("alice-chat-stream.timers")
+logger = logging.getLogger("alice-agent.timers")
 
 LOCAL_TZ = ZoneInfo("Europe/Berlin")
 

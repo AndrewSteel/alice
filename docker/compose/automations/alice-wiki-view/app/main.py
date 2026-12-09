@@ -230,7 +230,7 @@ async def source(source_id: str, request: Request, offset: int = Query(0, ge=0),
 
 @app.post("/internal/tools/{tool}")
 async def run_tool(tool: str, request: Request):
-    """Agent tools (PROJ-132), called by alice-chat-stream: {"user_id": ..., "arguments": {...}}. No nginx route;
+    """Agent tools (PROJ-132), called by alice-agent: {"user_id": ..., "arguments": {...}}. No nginx route;
     the role is read fresh from the database on every call."""
     try:
         body = await request.json()

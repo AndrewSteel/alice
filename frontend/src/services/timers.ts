@@ -44,7 +44,7 @@ function base(): string {
     throw new Error("Streaming-Endpunkt nicht konfiguriert.");
   }
   // nginx only proxies `${STREAM_API_URL}/stream/*` (and /admin, /auth) to
-  // alice-chat-stream — the timer routes live under /stream/ there.
+  // alice-agent — the timer routes live under /stream/ there.
   return `${STREAM_API_URL}/stream`;
 }
 

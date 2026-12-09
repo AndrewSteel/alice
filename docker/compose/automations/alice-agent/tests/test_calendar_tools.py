@@ -1,4 +1,4 @@
-"""PROJ-87: calendar tool gating, turn start and forwarding in alice-chat-stream."""
+"""PROJ-87: calendar tool gating, turn start and forwarding in alice-agent."""
 import asyncio
 import json
 import sys

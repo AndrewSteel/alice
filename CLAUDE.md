@@ -111,7 +111,7 @@ docker exec -i postgres psql -U user -d alice < sql/seed-users.sql
 
 Workflows are stored as JSON in `workflows/`. Don't deploy n8n-workflows directly — tell the user: `Deploy n8n-workflow {name}`.
 
-Primary chat endpoint: `POST /api/stream/chat` (alice-chat-stream).
+Primary chat endpoint: `POST /api/stream/chat` (alice-agent).
 Legacy fallback: `POST /webhook/alice` (alice-chat-handler n8n workflow).
 
 Logging: never use `console.log` in n8n workflows (Code/Function nodes) — it only surfaces in the browser log. Use `winston` instead; the required settings are already present in `docker/compose/automations/n8n/compose.yml`.
@@ -157,19 +157,19 @@ Permission check function: `alice.check_ha_permission()`.
 | --------------------- | ------------------ | ------------------------------------- |
 | `HA_URL`              | n8n, alice-ha-sync | Home Assistant base URL               |
 | `HA_TOKEN`            | n8n, alice-ha-sync | Long-lived HA access token            |
-| `OLLAMA_URL`          | alice-chat-stream  | Ollama inference endpoint             |
+| `OLLAMA_URL`          | alice-agent  | Ollama inference endpoint             |
 | `WEAVIATE_URL`        | n8n, alice-ha-sync | Weaviate HTTP endpoint                |
 | `POSTGRES_CONNECTION` | n8n                | PostgreSQL connection string          |
 | `REDIS_URL`           | n8n                | Redis connection URL                  |
 | `MQTT_URL`            | n8n, extractors    | MQTT broker URL                       |
-| `JWT_PUBLIC_KEY_PATH` | alice-chat-stream  | RS256 public key for JWT verification |
+| `JWT_PUBLIC_KEY_PATH` | alice-agent  | RS256 public key for JWT verification |
 
 Full variable list: see `.env.n8n.example` and each container's `.env` file.
 
 ### nginx routing
 
 Config lives in `docker/compose/infra/nginx/`. Key proxy rules:
-- `/api/stream/` → `alice-chat-stream:8003` (SSE: buffering off, `proxy_read_timeout 300s`)
+- `/api/stream/` → `alice-agent:8003` (SSE: buffering off, `proxy_read_timeout 300s`)
 - `/api/webhook/` → `n8n:5678` (300s timeout)
 - `/api/auth/` → `alice-auth:8001`
 - Static files served from `nginx/html/alice/`

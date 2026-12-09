@@ -90,11 +90,11 @@ async def redeem(ticket: str, user_id: str, session_id: str, turn: int) -> dict:
 # ---------------------------------------------------------------------------
 # Pending follow-up questions
 # ---------------------------------------------------------------------------
-# alice-chat-stream does not replay tool results into the next request's
+# alice-agent does not replay tool results into the next request's
 # history, so a question Alice asked ("welcher Termin?", "nur diesen oder die
 # Serie?", "wirklich löschen?") would lose its event refs / ticket. The last
 # open question per (user, session) is kept here and handed back to
-# alice-chat-stream for the immediately following turn only.
+# alice-agent for the immediately following turn only.
 PENDING_PREFIX = "alice:lists:pending:"
 
 

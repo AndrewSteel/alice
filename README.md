@@ -29,7 +29,7 @@ CLIENT (React PWA + HA Voice Devices + ESPHome Wyoming Satellites)
 SPEECH GATEWAY (alice-speech-gateway — Python: Whisper large-v3 STT, TTS via alice-tts (Phonon),
     Wyoming protocol (port 10300) + WebSocket (port 10301), Speaker-ID via embeddings)
     ↓
-CHAT SERVICE (alice-chat-stream — Python/FastAPI, SSE streaming)
+CHAT SERVICE (alice-agent — Python/FastAPI, SSE streaming)
     ↓
 ORCHESTRATION (llama.cpp — Qwen3.8-27B via native tool-use;
     n8n sub-workflows for HA, DMS, Mail tools)
@@ -39,7 +39,7 @@ DATA (Weaviate, PostgreSQL alice schema, Redis, NAS documents)
 
 **Core principle:** One LLM call with native tool-use — no two-step routing. The model directly selects and executes tools: `home_assistant`, `remember`, `recall` and — for the roles `admin`/`haushalt` — the archive tools of `alice-search-tools` (PROJ-128, no n8n): `search_documents`, `search_emails`, `search_images`, `get_source_details` and the exact structured queries `query_bookings`, `query_statements`, `query_invoices`, `query_contracts`, `query_securities`, `query_documents`.
 
-**Streaming:** `alice-chat-stream` streams LLM tokens to the browser via Server-Sent Events. Tool status events, reasoning tokens, and `vision_results` events (for Flip-Card display) are pushed inline.
+**Streaming:** `alice-agent` streams LLM tokens to the browser via Server-Sent Events. Tool status events, reasoning tokens, and `vision_results` events (for Flip-Card display) are pushed inline.
 
 **Authentication:** JWTs are issued by `alice-auth` using RS256. The private key stays in alice-auth; other services verify tokens with the public key only — no shared secret crosses container boundaries.
 
@@ -96,9 +96,9 @@ slot) and the allocator cap on `weaviate-transformers` are what make it fit;
 
 | Service                 | Purpose                                                                                     |
 | ----------------------- | ------------------------------------------------------------------------------------------- |
-| `alice-chat-stream`     | Primary chat endpoint: FastAPI/SSE streaming, JWT RS256 verification, vision_results events; declarative tool registry, MCP servers by configuration, home_assistant tool without n8n (PROJ-134) |
+| `alice-agent`     | Primary chat endpoint: FastAPI/SSE streaming, JWT RS256 verification, vision_results events; declarative tool registry, MCP servers by configuration, home_assistant tool without n8n (PROJ-134) |
 | `alice-search-tools`    | Archive tools (PROJ-128, read-only, no n8n): document/mail/image search over the RAG index, details by source id, exact structured queries on PostgreSQL, thumbnails by source id (`GET /api/search/thumbnail/{id}`, JWT + role admin/haushalt) |
-| `alice-agent-eval`      | Measurement script and question-catalog format (PROJ-133): scores `alice-chat-stream` rule-based |
+| `alice-agent-eval`      | Measurement script and question-catalog format (PROJ-133): scores `alice-agent` rule-based |
 | `alice-auth`            | JWT issuance (RS256), bcrypt password verification, OTP email                               |
 | `alice-speech-gateway`  | Wyoming + WebSocket speech bridge: Whisper STT, TTS via alice-tts, Speaker-ID embedding     |
 | `alice-ha-sync`         | HA entity sync: conversation-filter, area registry, value placeholder expansion             |
@@ -199,7 +199,7 @@ alice-dms-thumbnailer (n8n, MQTT-triggered)
 
 ## Vision-Chat (Flip-Cards)
 
-When a DMS search returns multiple results, `alice-chat-stream` emits a `vision_results` SSE event alongside the normal text stream. The React frontend displays results as interactive **Flip-Cards** in a split-screen layout:
+When a DMS search returns multiple results, `alice-agent` emits a `vision_results` SSE event alongside the normal text stream. The React frontend displays results as interactive **Flip-Cards** in a split-screen layout:
 
 | Mode        | Vision panel | Text panel | Desktop layout      |
 | ----------- | ------------ | ---------- | ------------------- |
@@ -218,7 +218,7 @@ ESPHome satellite / HA Voice device
     → Wyoming protocol (port 10300)
     → alice-speech-gateway
     → Whisper large-v3 STT (German, TITAN X)
-    → alice-chat-stream (HTTP POST)
+    → alice-agent (HTTP POST)
     → LLM response
     → alice-tts: Phonon 40m Multilingual TTS (CPU), voice by the user's language
     → Wyoming audio back to device
@@ -229,7 +229,7 @@ Browser push-to-talk
     → TTS audio stream back to browser
 ```
 
-Speaker recognition identifies the active user from voice embeddings stored in PostgreSQL; the resolved user identity is passed to alice-chat-stream as the authenticated user context.
+Speaker recognition identifies the active user from voice embeddings stored in PostgreSQL; the resolved user identity is passed to alice-agent as the authenticated user context.
 
 ---
 
@@ -267,7 +267,7 @@ Speaker recognition identifies the active user from voice embeddings stored in P
 alice/
 ├── docker/compose/          # Docker Compose files per service category
 │   ├── ai/                  # llama-3090 (llama.cpp), Ollama (Jupyter), Whisper, OpenWebUI
-│   ├── automations/         # alice-chat-stream, alice-speech-gateway,
+│   ├── automations/         # alice-agent, alice-speech-gateway,
 │   │                        #   alice-mail-reader, alice-dms-thumbnailer,
 │   │                        #   alice-ha-sync, n8n, Weaviate, MQTT, DMS extractors
 │   ├── data/                # PostgreSQL, Redis
@@ -343,7 +343,7 @@ ssh user@your-server "docker exec nginx nginx -s reload"
 ./scripts/sync-compose.sh      # syncs to server (both steps required)
 
 # Rebuild a container after code changes (example)
-ssh user@your-server "docker compose -f /srv/compose/automations/alice-chat-stream/compose.yml up -d --build --force-recreate"
+ssh user@your-server "docker compose -f /srv/compose/automations/alice-agent/compose.yml up -d --build --force-recreate"
 
 # One-time: generate thumbnails for all existing Weaviate documents
 curl -X POST https://alice.happy-mining.de/api/webhook/alice-dms-thumbnailer-backfill

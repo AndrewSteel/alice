@@ -19,7 +19,7 @@ import logging
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable
 
-logger = logging.getLogger("alice-chat-stream.registry")
+logger = logging.getLogger("alice-agent.registry")
 
 ACCESS_ALL = "all"
 ACCESS_ARCHIVE = "archive"

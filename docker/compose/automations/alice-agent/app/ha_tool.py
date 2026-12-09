@@ -19,7 +19,7 @@ from typing import Any
 
 from . import ha_path, memory
 
-logger = logging.getLogger("alice-chat-stream.ha_tool")
+logger = logging.getLogger("alice-agent.ha_tool")
 
 # Request source (`esphome:<room>` for voice) — set by the endpoint, used to resolve "the light" to the room.
 request_source: contextvars.ContextVar[str | None] = contextvars.ContextVar("ha_tool_request_source", default=None)

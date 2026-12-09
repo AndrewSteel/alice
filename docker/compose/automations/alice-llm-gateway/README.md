@@ -91,7 +91,7 @@ e.g. p95 chat wait: `histogram_quantile(0.95, rate(llm_gateway_queue_wait_second
    then `curl -s http://alice-llm-gateway:8011/health` (from a container on
    `frontend`) → `"upstream": true`; a `GET /v1/models` with a caller key → 200.
 4. **Switch callers one at a time** (`OLLAMA_URL=http://alice-llm-gateway:8011`,
-   `OLLAMA_API_KEY=<own key>`), recreating each: `alice-chat-stream`,
+   `OLLAMA_API_KEY=<own key>`), recreating each: `alice-agent`,
    `dms-extractor-image`, `n8n`, `openwebui`. **OpenWebUI ignores
    `OPENAI_API_BASE_URL`/`OPENAI_API_KEY` after its first start** (PersistentConfig
    in `webui.db`) — set the connection in the UI instead: *Admin Panel → Settings →

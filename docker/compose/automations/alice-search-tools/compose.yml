@@ -4,7 +4,7 @@
 # Read-only service without n8n and without LLM: document, mail and image search
 # over the RAG index (Weaviate), details by source id (source register), exact
 # structured queries on PostgreSQL and thumbnail delivery by source id.
-# /internal/tools/* is reachable from alice-chat-stream over the Docker network only;
+# /internal/tools/* is reachable from alice-agent over the Docker network only;
 # nginx exposes only /api/search/thumbnail/* (JWT + role check in the service).
 # ---------------------------------------------------------------------------
 services:

@@ -1,4 +1,4 @@
-"""Structured JSON logging — same shape as alice-chat-stream."""
+"""Structured JSON logging — same shape as alice-agent."""
 from __future__ import annotations
 
 import json

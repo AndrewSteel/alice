@@ -52,7 +52,7 @@ from pydantic import BaseModel
 POSTGRES_CONNECTION = os.environ.get("POSTGRES_CONNECTION", "")
 
 # JWT (RS256, key files). The private key signs; the public key verifies and
-# may be distributed read-only to other services (e.g. alice-chat-stream).
+# may be distributed read-only to other services (e.g. alice-agent).
 JWT_PRIVATE_KEY_PATH = os.environ.get("JWT_PRIVATE_KEY_PATH", "")
 JWT_PUBLIC_KEY_PATH = os.environ.get("JWT_PUBLIC_KEY_PATH", "")
 JWT_ALGORITHM = "RS256"
@@ -136,7 +136,7 @@ def _check_profile_rate_limit(request: Request) -> None:
 # ---------------------------------------------------------------------------
 # Language configuration (PROJ-63)
 # ---------------------------------------------------------------------------
-# Static, duplicated per container (see alice-chat-stream/app/memory.py for the
+# Static, duplicated per container (see alice-agent/app/memory.py for the
 # sibling copy). To add a language: append an entry here AND in every other
 # container's copy, then redeploy. No DB schema change required.
 LANGUAGES: list[dict[str, str]] = [

@@ -1,7 +1,7 @@
 """
 Lists agent logic (PROJ-106): what the chat tools do.
 
-Tool results are dicts handed to alice-chat-stream, which phrases the reply
+Tool results are dicts handed to alice-agent, which phrases the reply
 from a template:
   - real failures carry an "error" code plus a German "message" hint
   - questions back to the user carry a question "status" (see QUESTION_STATUSES)

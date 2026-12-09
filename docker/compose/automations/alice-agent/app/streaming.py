@@ -30,7 +30,7 @@ import httpx
 
 from . import answer_quality, calendar_replies, calendar_tools, lists_replies, lists_tools, mcp_client, metrics, tools
 
-logger = logging.getLogger("alice-chat-stream.streaming")
+logger = logging.getLogger("alice-agent.streaming")
 
 # Base URL WITHOUT the /v1 suffix — we append the OpenAI path ourselves.
 OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://llama-3090:11434").rstrip("/")

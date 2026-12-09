@@ -44,10 +44,10 @@ parallel = 1
 ; (PROJ-99 BUG-4). Only every 4th layer is full attention (Gated DeltaNet), so
 ; the KV cache is small: measured ~22.0 / 24 GB total incl. Weaviate.
 ctx-size = 32768
-; Hybrid thinking: on by default, alice-chat-stream turns it off per request
+; Hybrid thinking: on by default, alice-agent turns it off per request
 ; via chat_template_kwargs.enable_thinking=false (OLLAMA_THINK=false).
 reasoning-format = deepseek
-; Qwen-recommended sampling for thinking mode. alice-chat-stream sends no
+; Qwen-recommended sampling for thinking mode. alice-agent sends no
 ; sampling params, so these server-side defaults apply.
 temp  = 1.0
 top-p = 0.95

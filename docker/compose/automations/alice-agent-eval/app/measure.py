@@ -1,6 +1,6 @@
 """Measurement script of the agent core (PROJ-133, only the chat since PROJ-134).
 
-  CHAT_STREAM_TOKEN=<jwt> python -m app.measure --target chat-stream --url http://alice-chat-stream:8003 \
+  CHAT_STREAM_TOKEN=<jwt> python -m app.measure --target chat-stream --url http://alice-agent:8003 \
       --chat-path /stream/chat --catalog /path/outside/repo/catalog.json --json-out results/chat-1.json
   python -m app.measure --summarize results/chat-1.json results/chat-2.json results/chat-3.json
 
@@ -131,7 +131,7 @@ def summarize_files(paths: list[str], out=None) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    p = argparse.ArgumentParser(description="Measure answer quality of alice-chat-stream against a question catalog.")
+    p = argparse.ArgumentParser(description="Measure answer quality of alice-agent against a question catalog.")
     p.add_argument("--summarize", nargs="+", metavar="RESULT.json",
                    help="print the mean over result files (per target) and exit")
     p.add_argument("--catalog", default=DEFAULT_CATALOG, help="catalog JSON (default: synthetic example corpus)")

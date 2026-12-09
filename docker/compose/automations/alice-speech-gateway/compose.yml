@@ -20,7 +20,7 @@ services:
       # 10301 = WebSocket (WebApp) — proxied by nginx under /api/speech/
       - "10301:10301"
     volumes:
-      # JWT public key — same cert as alice-auth / alice-chat-stream
+      # JWT public key — same cert as alice-auth / alice-agent
       - /srv/warm/alice/keys/jwt_public.pem:/run/secrets/jwt_public.pem:ro
       # JWT private key — ONLY for minting Wyoming service tokens (Mode 3).
       # Remove this mount to disable the Wyoming endpoint entirely.
@@ -50,7 +50,7 @@ services:
       # frontend = network HA Voice Devices reach
       frontend:
         aliases: [alice-speech-gateway]
-      # automation = reach alice-chat-stream and alice-tts
+      # automation = reach alice-agent and alice-tts
       automation:
         aliases: [alice-speech-gateway]
       # backend = reach postgres for speaker profiles (PROJ-43)

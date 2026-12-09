@@ -1,4 +1,4 @@
-"""Target of the measurement: alice-chat-stream (SSE, POST /api/stream/chat)."""
+"""Target of the measurement: alice-agent (SSE, POST /api/stream/chat)."""
 from __future__ import annotations
 
 import json
@@ -14,7 +14,7 @@ class TargetError(Exception):
 
 
 class ChatStreamTarget:
-    """alice-chat-stream: reads the complete SSE stream. Only `token` events form the answer (thinking tokens do not).
+    """alice-agent: reads the complete SSE stream. Only `token` events form the answer (thinking tokens do not).
     Tool calls: the stream delivers tool name, query hint, outcome and summary, not arguments or results."""
 
     def __init__(self, url: str, token: str, timeout: float, client: httpx.Client | None = None,

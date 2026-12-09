@@ -2,7 +2,7 @@
 VoicePipeline — one instance per active voice session (Mode 2 + 3).
 
 Flow per user utterance:
-    STT → alice-chat-stream (SSE) → SentenceAccumulator → alice-tts (Phonon)
+    STT → alice-agent (SSE) → SentenceAccumulator → alice-tts (Phonon)
     → audio chunks streamed to the client.
 
 Sentence-level streaming: a sentence is sent to the TTS service the moment
@@ -133,7 +133,7 @@ class VoicePipeline:
 
     def set_jwt(self, jwt_token: str) -> None:
         """
-        Replace the service token used for alice-chat-stream.
+        Replace the service token used for alice-agent.
 
         The Wyoming path re-mints a short-lived service token per turn so a
         long continued conversation never sends an expired token (PROJ-42
@@ -164,7 +164,7 @@ class VoicePipeline:
 
         PROJ-43: when speaker_profiles is provided, Speaker-ID runs in parallel
         with STT. The identified user's JWT replaces the session token for this
-        turn so alice-chat-stream uses the correct user context.
+        turn so alice-agent uses the correct user context.
 
         Returns a PipelineResult. STT/AI/TTS errors produce a spoken German
         error message (except a TTS outage, which raises tts.TTSError).
@@ -256,7 +256,7 @@ class VoicePipeline:
         feeding a barge-in interrupt transcript back without re-running STT.
 
         PROJ-43: if speaker_user_id is provided, the pipeline JWT is updated
-        before the alice-chat-stream call.
+        before the alice-agent call.
         """
         if speaker_user_id and self._jwt_factory:
             self._jwt = self._jwt_factory(speaker_user_id)
@@ -326,7 +326,7 @@ class VoicePipeline:
                     # ("Hallo Andrew,") sounds intrusive in front of a short
                     # confirmation — drop it. The identified speaker is still
                     # used for permissions and recorded in the chat history by
-                    # alice-chat-stream; it is just not spoken. The greeting
+                    # alice-agent; it is just not spoken. The greeting
                     # stays on the LLM path (its purpose there is to signal who
                     # was recognised before a longer answer).
                     if event.text == "HA_FAST":

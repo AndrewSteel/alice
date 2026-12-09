@@ -1,5 +1,5 @@
 """
-alice-chat-stream — FastAPI service that streams chat responses from Ollama
+alice-agent — FastAPI service that streams chat responses from Ollama
 to the client over Server-Sent Events (SSE).
 
 Endpoints:
@@ -60,7 +60,7 @@ _handler = logging.StreamHandler()
 _handler.setFormatter(_JsonFormatter())
 _root.addHandler(_handler)
 _root.setLevel(LOG_LEVEL)
-logger = logging.getLogger("alice-chat-stream")
+logger = logging.getLogger("alice-agent")
 
 
 # ---------------------------------------------------------------------------
@@ -83,7 +83,7 @@ async def lifespan(app: FastAPI):
         await memory.close_pool()
 
 
-app = FastAPI(title="alice-chat-stream", version="1.0.0", lifespan=lifespan)
+app = FastAPI(title="alice-agent", version="1.0.0", lifespan=lifespan)
 
 
 # ---------------------------------------------------------------------------
@@ -761,7 +761,7 @@ async def pending_timer(channel: str | None = None, jwt_payload: dict = Depends(
     moment (no text, but the utterance is a pure acknowledgement and must not
     go through the chat pipeline).
 
-    alice-chat-stream cannot see HA's assist_satellite state — "Hey Jarvis"
+    alice-agent cannot see HA's assist_satellite state — "Hey Jarvis"
     bypasses HA's Assist pipeline (PROJ-42) — so the gateway is the only place
     that knows a new turn just started. The melody is only stopped while an
     alarm is active, so a normal turn never touches the other speakers.

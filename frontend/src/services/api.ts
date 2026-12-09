@@ -293,7 +293,7 @@ export async function sendMessage(
 
 // ---------- Streaming Chat (PROJ-31) ----------
 
-// PROJ-54: vision result item shape from alice-chat-stream (PROJ-128: source_id)
+// PROJ-54: vision result item shape from alice-agent (PROJ-128: source_id)
 export interface VisionResult {
   /** Legacy Weaviate UUID of results from before PROJ-128 (thumbnail via the old route). */
   uuid?: string;
@@ -357,7 +357,7 @@ interface SseEvent {
 }
 
 /**
- * Opens an SSE stream to the alice-chat-stream backend.
+ * Opens an SSE stream to the alice-agent backend.
  *
  * Uses fetch() + ReadableStream instead of EventSource because EventSource
  * does not support custom HTTP headers (we need Authorization: Bearer ...).

@@ -2,7 +2,7 @@ import { STREAM_API_URL } from "./api";
 import { fetchWithAuth } from "./fetchWithAuth";
 
 // Admin dashboard data sources (PROJ-77) — Weaviate schema overview and n8n
-// execution monitoring, served by alice-chat-stream's /admin/* endpoints.
+// execution monitoring, served by alice-agent's /admin/* endpoints.
 
 export interface WeaviateSchema {
   name: string;
@@ -74,7 +74,7 @@ export async function fetchFailedN8nExecutions(): Promise<N8nExecutionsResponse<
   return res.json();
 }
 
-// DMS coverage dashboard (PROJ-80) — served by alice-chat-stream's
+// DMS coverage dashboard (PROJ-80) — served by alice-agent's
 // /admin/dms/* endpoints.
 
 export type DmsCoverageStatus = "green" | "yellow" | "red" | "neutral" | "error" | "n/a";

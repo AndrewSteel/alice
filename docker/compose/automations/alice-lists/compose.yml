@@ -4,7 +4,7 @@
 # Verifies Alice JWTs only (RS256 public key). Lists and entries live in
 # PostgreSQL (alice schema); Redis holds the short-lived delete tickets and
 # open follow-up questions. nginx exposes /api/lists/* only — /internal/*
-# (chat tools) is reachable from alice-chat-stream over the Docker network.
+# (chat tools) is reachable from alice-agent over the Docker network.
 # ---------------------------------------------------------------------------
 services:
   alice-lists:

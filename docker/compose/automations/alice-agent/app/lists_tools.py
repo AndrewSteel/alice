@@ -31,7 +31,7 @@ import httpx
 
 from . import calendar_tools
 
-logger = logging.getLogger("alice-chat-stream.lists")
+logger = logging.getLogger("alice-agent.lists")
 
 LISTS_URL = os.environ.get("LISTS_URL", "").strip().rstrip("/")
 LISTS_TIMEOUT_SECONDS = float(os.environ.get("LISTS_TIMEOUT_SECONDS", "10"))

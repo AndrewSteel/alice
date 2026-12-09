@@ -18,7 +18,7 @@ scrape_configs:
     static_configs: [{ targets: ["n8n:5678"] }]
 
   - job_name: "chatstream"
-    static_configs: [{ targets: ["alice-chat-stream:8003"] }]
+    static_configs: [{ targets: ["alice-agent:8003"] }]
 
   - job_name: "llm-gateway"
     static_configs: [{ targets: ["alice-llm-gateway:8011"] }]

@@ -29,7 +29,7 @@ import httpx
 
 from . import ha_tool, memory, registry
 
-logger = logging.getLogger("alice-chat-stream.tools")
+logger = logging.getLogger("alice-agent.tools")
 
 # alice-search-tools (PROJ-128): search, details and structured queries of the archive
 ARCHIVE_TOOLS_URL = os.environ.get("ARCHIVE_TOOLS_URL", "").strip().rstrip("/")

@@ -3,7 +3,7 @@ Calendar agent logic (PROJ-87): what the chat tools and the settings tab do.
 
 Tool results are dicts handed verbatim to the LLM:
   - real failures carry an "error" key (code) plus a German "message" hint;
-    alice-chat-stream marks those tool calls as failed
+    alice-agent marks those tool calls as failed
   - questions back to the user carry a "status" (needs_calendar, ambiguous,
     needs_scope, confirm_past, not_found, confirm_delete) plus "instruction"
   - success carries status created / updated / deleted / ok and ONLY data that
