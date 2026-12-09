@@ -54,7 +54,7 @@ Ein vollständiger Neuaufbau aller Daten aus den Originalen ist ausdrücklich ak
 | P1 | Agent-Kern ausbauen — Tool-Registry mit MCP-Anbindung, robuste Tool-Schleife, Antwortregeln, HA-Tool ohne n8n (PROJ-134) | 4.4 | Deployed |
 | P1 | Antwortqualität des Chats — Suchpflicht, Quellen vom System, bessere Mail-Treffer (PROJ-151) | 4.4 | Deployed |
 | P1 | Antwortzeit des Chats — Thinking nur in der ersten und der Antwortrunde, weniger Runden, Messung unter Alltagsbedingungen (PROJ-152) | 4.4 | Verworfen (ersetzt durch PROJ-154) |
-| P1 | Vorrang für den Chat im LLM-Gateway — keine Wartezeit hinter Hintergrunddiensten (PROJ-154) | 4.4 | Roadmap |
+| P1 | Vorrang für den Chat im LLM-Gateway — Hintergrundanfragen abbrechen, LLM für die Agenten-Anfrage reservieren (PROJ-154) | 4.4 | Planned |
 | P2 | Lücken im HA-Schnellweg — Fehlerkennung, Berechtigungsprüfung erst nach besserer Sprechererkennung (PROJ-153) | 4.4 | Roadmap |
 | P1 | Planung und Sub-Agents (PROJ-148) | 4.4 | Roadmap |
 | P2 | Ausführungsprotokoll mit Admin-Ansicht (PROJ-149) | 4.4 | Roadmap |
