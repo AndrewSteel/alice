@@ -52,7 +52,7 @@ Ein vollständiger Neuaufbau aller Daten aus den Originalen ist ausdrücklich ak
 | P1 | Wiki-Tool für den Agenten (PROJ-132) | 4.3 | Deployed |
 | P1 | Spike Agent-Framework — Pydantic AI gegen die Chat-Version, Aufwand beider Wege, DMS-Testkatalog (PROJ-133) | 4.4 | Deployed |
 | P1 | Agent-Kern ausbauen — Tool-Registry mit MCP-Anbindung, robuste Tool-Schleife, Antwortregeln, HA-Tool ohne n8n (PROJ-134) | 4.4 | Deployed |
-| P1 | Antwortqualität des Chats — Suchpflicht, Quellen vom System, bessere Mail-Treffer (PROJ-151) | 4.4 | Planned |
+| P1 | Antwortqualität des Chats — Suchpflicht, Quellen vom System, bessere Mail-Treffer (PROJ-151) | 4.4 | Deployed |
 | P1 | Planung und Sub-Agents (PROJ-148) | 4.4 | Roadmap |
 | P2 | Ausführungsprotokoll mit Admin-Ansicht (PROJ-149) | 4.4 | Roadmap |
 | P2 | Home Assistant über MCP — Sensoren, Verlauf, Automationen (PROJ-150) | 4.4 | Roadmap |

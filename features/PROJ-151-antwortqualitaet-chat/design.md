@@ -38,4 +38,31 @@
 
 ## 4. Messwerte (AK-19 bis AK-21)
 
-Noch offen (Live-Test des Menschen nach dem Deploy).
+Messung am 2026-12-09 mit `alice-agent-eval`, 3 Läufe über den Katalog mit 30 Fragen. Bedingungen wie bei PROJ-134: `OLLAMA_THINK=false`, Hintergrunddienste angehalten, Modell unverändert.
+
+| Kriterium | Ziel | Gemessen (PROJ-134 zum Vergleich) | Ergebnis |
+|---|---|---|---|
+| AK-19 Inhalt | ≥ 90 % | 92,2 % (96,7 / 90,0 / 90,0), vorher 80,0 % | erfüllt |
+| AK-19 Mail-Inhalt | ≥ 80 % | 83,3 %, vorher 44 % | erfüllt |
+| AK-19 Quelle | ≥ 80 % | offiziell 72,2 % (70,0 / 76,7 / 70,0), nach Titelprüfung 88,9 %; vorher 32,2 % | siehe unten |
+| AK-19 Median-Antwortzeit | ≤ 17,3 s | 22,8 s, Maximum im Mittel 106 s (Ausreißer bis 134 s) | **verfehlt** |
+| AK-20 Antworten ohne Tool-Aufruf | 0/90 | 0/90, keine Fehler | erfüllt |
+| AK-21 Smalltalk/HA/Kalender | ohne Suche und ohne Quellen | „Hallo, wie geht es?“: LLM_ONLY, kein Tool. „Mach das Licht im Büro an.“: HA_FAST, 156 ms. „Was steht morgen im Kalender?“: nur `calendar_list_events`. Keine Quellenzeile | erfüllt |
+
+Werte je Kategorie: Dokument 100 % Inhalt / 91,7 % Quelle, mehrschrittig 86,7 / 53,3, Mail 83,3 / 83,3, Wiki 100 / 66,7.
+
+**Quellenquote:** Alle 25 als falsch gewerteten Antworten haben eine Quellenzeile. Der Bewerter erkennt nur die Kennungen und Stichworte aus dem Katalog im Antworttext, die Quellenzeile nennt aber Titel. Die erwarteten Kennungen wurden über `get_source_details` nachgeschlagen:
+- Bei meh-3, meh-4, meh-9, wiki-4 und wiki-5 nennt die Zeile in allen 3 Läufen genau die erwarteten Dokumente (15 Fälle). Ohne diese Fälle sind es 80 von 90, also 88,9 %.
+- meh-10 (3 Läufe) und dok-7 (1 Lauf) nennen die erwarteten Wertpapierkäufe in anderer Schreibweise. Rechnet man sie dazu, sind es etwa 94 %.
+- Tatsächlich falsch sind 6 Fälle: mail-3 (2×), mail-1, dok-1, meh-5 und meh-1.
+
+Folge: Der Katalog auf dem Server sollte die Dokumenttitel als erwartete Quellen enthalten.
+
+**Antwortzeit:** Im Schnitt ruft Alice 2,7 Tools pro Frage auf, maximal 7. Gründe sind die Suchpflicht, die zusätzliche Suche mit den Begriffen des Nutzers und die Regel, erst nach der Suche in Mails, Dokumenten und Wiki „nichts gefunden“ zu antworten. Die Antworten sind also gründlicher und dadurch langsamer.
+
+## 5. Deployment (2026-12-09)
+
+- **Ausgerollt:** PR #62 nach `sync-compose` gemäß Deploy-Schritten. `alice-search-tools` und `alice-chat-stream` neu gebaut, nginx neu geladen.
+- **Smoke-Test:** Frage zu einer Rechnung → `query_invoices` in der ersten Runde, Betrag und Quellenzeile richtig. Smalltalk → ohne Tool-Aufruf und ohne Quellenzeile.
+- **Datenverlust beim Sync:** `sync-compose` (rsync `--delete`) hat die Messdateien von PROJ-134 unter `alice-agent-eval/results/` auf dem Server gelöscht. Messergebnisse liegen deshalb jetzt außerhalb von `/srv/compose`.
+- **Entscheidung des Menschen:** Der Deploy bleibt. Inhalt, Mail-Treffer und erfundene Antworten sind deutlich besser. Die verfehlte Antwortzeit kommt als Folge-Feature auf die Roadmap.
