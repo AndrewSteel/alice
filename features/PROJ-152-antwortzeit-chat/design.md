@@ -51,4 +51,26 @@ Thinking-Ereignisse entstehen nur in Runden mit Thinking (Runde 1, Antwortrunde)
 
 ## 7. Messwerte (AK-13 bis AK-17)
 
-Vom Menschen nach dem Deploy nachzutragen (Referenz 2026-12-09: Median 60,96 s, Inhalt 92,2 %, Quelle 92,2 %, Mail-Inhalt 77,8 %).
+Messung am 2026-12-09 nach dem Deploy mit `alice-agent-eval`, 3 Läufe über den Katalog mit 30 Fragen, Alltagsbedingungen wie bei der Referenz (`OLLAMA_THINK=true`, alle Dienste und Hintergrunddienste laufen).
+
+| Kriterium | Ziel | Gemessen | Referenz | Ergebnis |
+|---|---|---|---|---|
+| AK-13 Median der Antwortzeit | ≤ 30 s | 92,06 s, Maximum im Mittel 187,21 s | 60,96 s / 159,81 s | **verfehlt, schlechter als vorher** |
+| AK-14 Inhalt | ≥ 90 % | 95,6 % (96,7 / 93,3 / 96,7) | 92,2 % | erfüllt |
+| AK-14 Quelle | ≥ 85 % | 92,2 % (93,3 / 90,0 / 93,3) | 92,2 % | erfüllt |
+| AK-14 Mail-Inhalt | ≥ 75 % | 77,8 % | 77,8 % | erfüllt |
+| AK-15 bis AK-17 | | nicht geprüft (Rollback) | | offen |
+
+Werte je Kategorie: Dokument 100 % Inhalt / 91,7 % Quelle, mehrschrittig 100 / 96,7, Mail 77,8 / 77,8, Wiki 100 / 100.
+
+## 8. Ursache (Logs des LLM-Gateways, 2026-12-09)
+
+- **Warteschlange:** Jeder LLM-Aufruf des Chats (`caller=chat-stream`) wartet unter Alltagslast im Schnitt 8 bis 11 s (`wait_ms`), weil die Bildverarbeitung (PROJ-125) 150 bis 350 Hintergrundanfragen pro Stunde schickt und eine laufende Hintergrundanfrage (5 bis 20 s) nicht unterbrochen wird. Das galt schon bei der Referenzmessung (10–14 Uhr: 8,0 bis 9,1 s je Aufruf); ohne Hintergrundlast (7 Uhr, Messung von PROJ-151) lag die Wartezeit bei 0,25 s. Bei rund 5 LLM-Aufrufen je Frage sind das etwa 45 s der 61 s Referenz.
+- **Probe-Runden:** 111 abgebrochene Probe-Runden (`client_abort`) bei 90 Fragen. Ein Abbruch kam im Median erst nach 6,0 s Vorlauf (Einlesen der Tool-Ergebnisse), dazu die Wartezeit. Die Wiederholung mit Thinking wartet erneut und muss den Kontext neu einlesen, weil zwischendurch eine Hintergrundanfrage denselben Slot des LLM-Servers belegt hat (kein Prompt-Cache-Treffer). Mehrkosten etwa 20 bis 30 s je Frage, deutlich mehr als der Wegfall von Thinking in Zwischenrunden spart.
+- **Folgerung:** Nicht Thinking, sondern die Wartezeit hinter Hintergrundanfragen bestimmt die Antwortzeit im Alltag. Jeder zusätzliche LLM-Aufruf je Frage ist unter Last teuer.
+
+## 9. Deployment und Rollback (2026-12-09)
+
+- **Ausgerollt:** PR #64 nach `sync-compose`, `alice-agent` neu gebaut, nginx neu geladen. Messung wie in Abschnitt 7.
+- **Rollback (Entscheidung des Menschen):** Commit `c0bce94` stellt `app/streaming.py` und die Tests auf den Stand vor PR #64 zurück (`test_thinking_rounds.py` entfernt, Fixture in `conftest.py` entfernt). Sync, `alice-agent` neu gebaut, nginx neu geladen, Health ok. `design.md` und `qa-report.md` bleiben als Dokumentation.
+- **Folge:** PROJ-152 ist verworfen. Das eigentliche Problem geht PROJ-154 an (Vorrang für den Chat im LLM-Gateway). PROJ-148 bleibt zurückgestellt; die mehrschrittigen Fragen lagen auch in dieser Messung bei 100 % Inhalt und 96,7 % Quelle.
