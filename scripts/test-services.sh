@@ -38,7 +38,9 @@ VENVS="${XDG_CACHE_HOME:-$HOME/.cache}/alice-test-venvs"
 export TZ=Europe/Berlin
 
 # ---- throwaway test databases ----
-PROJECT=sf-alice-test
+# One project per factory job (ISSUE/PHASE come from the runner): parallel jobs
+# must not share the network, the Docker guard rejects resources of other jobs.
+PROJECT="sf-alice-test${ISSUE:+-$ISSUE}${PHASE:+-$PHASE}"
 if [ -z "${NO_DB:-}" ]; then
   if ! command -v docker >/dev/null || ! docker info >/dev/null 2>&1; then
     echo "Docker not reachable: set NO_DB=1 to run unit tests only." >&2

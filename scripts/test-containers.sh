@@ -52,7 +52,8 @@ test_service() {
   svc="$1"; dir="$AUTOMATIONS/$1"
   work=$(mktemp -d)
   tag="alice-ct/$svc:$RUN"
-  project="alice-ct-$svc"
+  # unique per run like the tag: parallel factory jobs must not share networks/containers
+  project="alice-ct-$svc-$RUN"
   info=$("${PY[@]}" test "$dir" "$tag" "$work") || { rm -rf "$work"; return 1; }
   { read -r name; read -r profiles; read -r secrets; } <<<"$info"
   files=(-f docker/test/compose.test.yml -f "$work/compose.json"); prof=()
