@@ -41,4 +41,10 @@ Im Test mit Fake-LLM nachgewiesen: Der Abbruch schließt die Upstream-Verbindung
 3. Optional `RESERVATION_MAX_SECONDS` in der `.env` des Gateways.
 
 ## 8. Live-Messung (AK-20 bis AK-24)
-Folgt nach dem Deploy (nicht Teil des Baus).
+Noch offen. Die Messung mit `alice-agent-eval` (AK-20 bis AK-22) folgt nach dem Urlaub, wenn das Wiki-Fenster wieder auf `01:00-06:00` steht: Die Referenz (60,96 s) wurde tagsüber ohne laufenden Wiki-Ingest gemessen, bis dahin läuft er rund um die Uhr (`WIKI_BACKLOG_WINDOW=00:00-23:59`). Abweichung gegenüber der Referenz, die in die Bewertung gehört: Der LLM-Server läuft seit 2026-12-09 mit 65.536 Tokens Kontext und `q8_0`-KV-Cache statt 32.768 und f16.
+
+## 9. Deployment (2026-12-09)
+
+- **Reihenfolge** (abweichend vom PR, damit keine Hintergrundanfrage abgebrochen wird, bevor ihr Dienst den neuen Fehler kennt): `sync-compose` → `alice-image-processing`, `alice-wiki-ingest`, `alice-mail-import`, `alice-document-classify` neu gebaut → Mensch hängt `reserve` an die Zeile `chat-stream` der Schlüsseldatei → `alice-llm-gateway` neu gebaut (Schlüssel `chat-stream` mit Reservierungsrecht geladen, `/health` meldet `reserved`) → `alice-agent` neu gebaut, nginx neu geladen. Alle Dienste healthy, keine Migration, keine neuen Variablen.
+- **Funktionstest (WebApp, Archivfrage, 21:28 UTC):** `llm_reservation_start` mit `preempted_running: true`; die laufende Wiki-Anfrage endete mit `outcome: preempted`; Wiki-Ingest meldete „aborted for a chat request, handed back“, die Quelle hat danach 0 Fehlversuche und wurde neu übernommen (AK-1, AK-13 live). Beide Chat-Aufrufe warteten 1 ms bzw. 0 ms (vorher 8 bis 11 s). Während der Reservierung lief keine Hintergrundanfrage; die nächste Bildanfrage wartete bis zum Ende (AK-2). Reservierung nach 27,9 s mit 2 LLM-Aufrufen beendet, Ende gemeldet per `DELETE` (AK-3, AK-18). Die anschließende Titelerzeugung lief ohne Reservierung und wartete 8,6 s hinter einer Bildanfrage (AK-7, wie spezifiziert).
+- **Offen:** AK-20 bis AK-22 (Messung nach dem Urlaub), AK-23 (Fehlversuche der Hintergrunddienste nach dem Messzeitraum), AK-24 (Sprachtest über Voice PE).
