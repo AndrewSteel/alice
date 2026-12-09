@@ -1,6 +1,6 @@
 # Features
 
-Nächste freie ID: PROJ-152
+Nächste freie ID: PROJ-154
 
 Ablage wie im Starter Kit der Software Factory: pro Feature ein Ordner `features/PROJ-X-<name>/` mit `spec.md` (WAS, vom Menschen), `design.md` (WIE, Factory) und `qa-report.md` (Testbericht, Factory).
 
@@ -60,11 +60,13 @@ Status: `Roadmap` → `Planned` (Spec fertig) → `Architected` → `In Progress
 | PROJ-149 | 4.4 | Ausführungsprotokoll — je Anfrage Kontext, Tool-Aufrufe mit vollständigen Ein- und Ausgaben und Cloud-Prompts dauerhaft gespeichert, Ansicht im Admin-Dashboard, Regeln für Zugriff und Aufbewahrung (private Daten); Abhängigkeit von PROJ-134; ausgegliedert aus PROJ-134 am 2026-12-07 | Roadmap | |
 | PROJ-150 | 4.4 | Home Assistant über MCP — zusätzlich zum Schnellpfad (bleibt): Sensorabfragen, Auswertung historischer Sensordaten, Erstellen von Automationen über einen HA-MCP-Server; Rechte je Rolle, Bestätigung vor dem Anlegen einer Automation; Abhängigkeit von PROJ-134; aufgenommen 2026-12-07 | Roadmap | |
 | PROJ-151 | 4.4 | Antwortqualität des Chats — Suchpflicht bei Fragen zu eigenen Daten (im Zweifel suchen), Quellenzeile vom System (Markierung durch das LLM, Rückfall), Belege bei Summen, erst nach Mails/Dokumenten/Wiki „nichts gefunden“, Suche ohne Akzent-/Umlautunterschied, Absenderfilter für Weiterleitungen; Ziele Inhalt ≥ 90 %, Quelle ≥ 80 %, 0 erfundene Antworten; Abhängigkeit von PROJ-134; aufgenommen 2026-12-08 | Deployed | features/PROJ-151-antwortqualitaet-chat/ |
+| PROJ-152 | 4.4 | Antwortzeit des Chats — Median-Ziel von PROJ-151 (≤ 17,3 s) verfehlt: 22,8 s ohne Thinking, mit Thinking im Alltag etwa doppelt so lang (Thinking in jeder LLM-Runde, im Schnitt 2,7 Tool-Aufrufe je Frage). Ansätze: Thinking nur in der Antwortrunde, weniger Runden (z. B. Suchen in Mails/Dokumenten/Wiki parallel); Messung unter Produktionsbedingungen (Thinking an, Hintergrunddienste laufen); Abhängigkeit von PROJ-151; aufgenommen 2026-12-09 | Roadmap | |
+| PROJ-153 | 4.4 | Lücken im HA-Schnellweg (`HA_FAST`) — (1) Fehlerkennung: „Ich sitze im Büro im Dunkeln, mach es mal heller.“ wird als `switch` ohne Raum erkannt statt Licht im Büro; (2) der Schnellweg prüft keine Berechtigung (`check_ha_permission`). Hinweis des Nutzers: Eine Berechtigungsprüfung im Schnellweg würde die Sprachsteuerung heute praktisch unmöglich machen, weil die Sprechererkennung nur eingeschränkt funktioniert — die Prüfung erst nach PROJ-103 (Sprecher-Erkennung verbessern); aufgenommen 2026-12-09 | Roadmap | |
 
 ## Bau-Reihenfolge Phase 4
 
 - **P0:** PROJ-121 → PROJ-115 → PROJ-116 → PROJ-117 → PROJ-118 → PROJ-119 → PROJ-120
-- **P1:** PROJ-122 (braucht PROJ-120) · PROJ-123 → PROJ-124 (braucht PROJ-117) · PROJ-125, PROJ-126 (brauchen PROJ-116) · PROJ-127 → PROJ-128 (brauchen PROJ-119) · PROJ-129 → PROJ-130, PROJ-131, PROJ-132 · PROJ-133 (braucht PROJ-128, PROJ-132) → PROJ-134 (braucht PROJ-133, PROJ-128) → PROJ-151 → PROJ-148 · PROJ-149, PROJ-150, PROJ-136 (brauchen PROJ-134) · PROJ-135 (braucht PROJ-148)
+- **P1:** PROJ-122 (braucht PROJ-120) · PROJ-123 → PROJ-124 (braucht PROJ-117) · PROJ-125, PROJ-126 (brauchen PROJ-116) · PROJ-127 → PROJ-128 (brauchen PROJ-119) · PROJ-129 → PROJ-130, PROJ-131, PROJ-132 · PROJ-133 (braucht PROJ-128, PROJ-132) → PROJ-134 (braucht PROJ-133, PROJ-128) → PROJ-151 → PROJ-152 → PROJ-148 · PROJ-153 (Berechtigungsprüfung braucht PROJ-103) · PROJ-149, PROJ-150, PROJ-136 (brauchen PROJ-134) · PROJ-135 (braucht PROJ-148)
 - **P2:** PROJ-137 (braucht PROJ-136) · PROJ-138, PROJ-139, PROJ-140, PROJ-141 · PROJ-144 · PROJ-142 (braucht alle übrigen Features der Phasen 4.1–4.5)
 - **Phase 4.6 (Mail-Überblick und Wiki-Nachbesserung):** PROJ-145, PROJ-143 (beide brauchen PROJ-123) · `/refine PROJ-129` (Seitenlink nur, wenn Linktext zu Titel/Alias der Zielseite passt; Kandidatensuche findet Themen auch bei abweichendem Titel) und `/refine PROJ-130` (Zusammenführung von Themen-Dubletten) → PROJ-146. Start der Wiki-Nachbesserung erst, wenn der Bestand vollständig durchgelaufen ist (Bilder aus PROJ-125, Wiki-Bestand aus PROJ-129)
 
