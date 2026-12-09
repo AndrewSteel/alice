@@ -19,7 +19,6 @@ STACKS ?= \
   automations/mqtt \
   automations/weaviate \
   automations/alice-mail-reader \
-  automations/alice-dms-thumbnailer \
   automations/alice-google-connect \
   automations/alice-calendar \
   automations/alice-lists \
@@ -55,6 +54,10 @@ STACKS ?= \
 #  automations/dms-extractor-image \
 #    Herausgenommen am 2026-12-09: nur die alte n8n-DMS-Pipeline hat sie aufgerufen (Workflows deaktiviert).
 #    Ersetzt durch alice-text-extraction (PROJ-117) und alice-image-processing (PROJ-125). Entfernen mit PROJ-142.
+
+#  automations/alice-dms-thumbnailer \
+#    Herausgenommen am 2026-12-09: ersetzt durch alice-thumbnails; nur noch Vorschaubilder alter Chat-Verläufe
+#    (Weaviate-UUID, /api/dms/thumbnail/) hingen daran. Entfernen mit PROJ-142.
 
 # Optional: s=<stack-pfad>, svc=<servicename>, prune=yes
 # Beispiele:
