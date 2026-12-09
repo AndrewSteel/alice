@@ -12,8 +12,20 @@ out by priority: **human before machine**.
 
 - When the slot frees up, the oldest waiting interactive request goes next;
   only if none waits, the oldest background request. FIFO within a tier.
-- At most **one** chat completion is forwarded to `llama-3090` at any time. A
-  running background request is never aborted.
+- At most **one** chat completion is forwarded to `llama-3090` at any time.
+- **Chat reservation (PROJ-154):** `alice-agent` (key with the `reserve` flag) sends
+  `X-Alice-Reservation: <id>` on every LLM call of one chat request. The first call
+  starts the reservation: a running background request is aborted at once, and no
+  background request gets the LLM until the reservation ends (also in tool gaps).
+  The end is reported with `DELETE /v1/reservations/<id>`; otherwise it ends by itself
+  after `RESERVATION_MAX_SECONDS` (default 300). Other callers (OpenWebUI, external)
+  never reserve and never abort; the header from them is ignored (counted as
+  `reserve_denied`), `DELETE` answers 403. HA fast path, template replies and session
+  titles send no header and therefore reserve nothing.
+- **Abort error:** the aborted background caller gets `503` with `error.type = "preempted"`,
+  `error.code = "preempted_by_chat"` and the header `X-Alice-Preempted: 1`. If the answer was
+  already streaming, an SSE frame `data: {"error": {"type": "preempted", ...}}` follows and the
+  stream is left unterminated (no `[DONE]`, no clean end).
 - The tier comes from the caller's key only — nothing in the request can change it.
 - A caller that hangs up while waiting is dropped from the queue; one that
   hangs up while running frees the slot and the upstream connection is closed
@@ -47,8 +59,9 @@ One JSON log line per request (`docker logs alice-llm-gateway`):
  "queued": true, "wait_ms": 1840, "upstream_ms": 3120, "outcome": "ok", "status": 200}
 ```
 
-`outcome`: `ok` | `error` | `timeout` | `client_abort`. Rejected keys log
-`llm_request_rejected`.
+`outcome`: `ok` | `error` | `timeout` | `client_abort` | `preempted` (aborted for a chat reservation). Rejected keys log
+`llm_request_rejected`. Reservations log `llm_reservation_start` and `llm_reservation_end`
+(`duration_ms`, `llm_calls`, `end`: `reported` | `timeout`).
 
 Prometheus job `llm-gateway`:
 
@@ -59,7 +72,11 @@ Prometheus job `llm-gateway`:
 | `llm_gateway_queue_wait_seconds` (histogram) | `tier`                                 |
 | `llm_gateway_upstream_seconds` (histogram)   | `tier`                                 |
 | `llm_gateway_requests_total`                 | `tier`, `outcome`                      |
-| `llm_gateway_rejected_total`                 | `reason` (`unauthorized`, `too_large`) |
+| `llm_gateway_rejected_total`                 | `reason` (`unauthorized`, `too_large`, `reserve_denied`) |
+| `llm_gateway_preempted_total`                | `caller`                               |
+| `llm_gateway_reservation_active`             | –                                      |
+| `llm_gateway_reservation_seconds` (histogram)| –                                      |
+| `llm_gateway_reservations_total`             | `end` (`reported`, `timeout`)          |
 
 e.g. p95 chat wait: `histogram_quantile(0.95, rate(llm_gateway_queue_wait_seconds_bucket{tier="interactive"}[1h]))`.
 
@@ -68,7 +85,7 @@ e.g. p95 chat wait: `histogram_quantile(0.95, rate(llm_gateway_queue_wait_second
 | Path                                 | Mode            | Content                                                          |
 | ------------------------------------ | --------------- | ---------------------------------------------------------------- |
 | `/srv/warm/llm-gateway/`             | `700 root:root` |                                                                  |
-| `/srv/warm/llm-gateway/clients`      | `600 root:root` | `<name> <tier> <key>` per caller — format in `clients.example`   |
+| `/srv/warm/llm-gateway/clients`      | `600 root:root` | `<name> <tier> <key> [reserve]` per caller — format in `clients.example`   |
 | `/srv/warm/llama-3090/llama_api_key` | `600 root:root` | existing llama key, mounted read-only; known only to the gateway |
 
 ## Rollout (order matters)

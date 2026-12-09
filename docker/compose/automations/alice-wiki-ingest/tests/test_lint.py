@@ -515,6 +515,17 @@ async def test_gateway_down_aborts_llm_part_only(env, lint):
     assert lint.last["status"] == "full" and lint.last["counts"]["backlog"] == 0
 
 
+async def test_preempted_group_is_asked_again_not_aborted(env, lint):  # PROJ-154 AK-13
+    q = await env.register()
+    bad = mk("topic", "Defekt", [("Text [x](page:p-weg0000000)", [q])], key="def")
+    await put(env, bad)
+    lint.gw.preempt = 3
+    lint.gw.script = lambda req: None
+    await lint.run()
+    assert lint.gw.preempted_calls == 3
+    assert lint.last["status"] == "full" and lint.last["counts"]["backlog"] == 0
+
+
 async def test_schema_empty_pauses_llm_part(env, lint):
     await three_pages(env)
     (env.repo / "wiki/SCHEMA.md").write_text("")

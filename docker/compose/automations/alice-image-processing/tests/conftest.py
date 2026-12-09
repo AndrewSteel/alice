@@ -71,6 +71,9 @@ def jpeg_size(b64: str) -> tuple[int, int]:
     return Image.open(io.BytesIO(base64.b64decode(b64))).size
 
 
+PREEMPTED = "__preempted__"
+
+
 class FakeGateway:
     def __init__(self, model="qwen3.8-27b"):
         self.requests: list[dict] = []
@@ -119,6 +122,9 @@ class FakeGateway:
             answer = answer(rec)
         if isinstance(answer, Exception):
             raise answer
+        if answer == PREEMPTED:  # PROJ-154: aborted by the gateway for a chat reservation
+            return httpx.Response(503, headers={"x-alice-preempted": "1"}, json={
+                "error": {"code": "preempted_by_chat", "message": "x", "type": "preempted"}})
         finish = "stop"
         if isinstance(answer, tuple):  # (answer, finish_reason), e.g. cut off at the length limit
             answer, finish = answer

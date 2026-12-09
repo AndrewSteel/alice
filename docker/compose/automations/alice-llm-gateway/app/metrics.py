@@ -33,11 +33,34 @@ UPSTREAM_SECONDS = Histogram(
 REQUESTS_TOTAL = Counter(
     "llm_gateway_requests_total",
     "Authenticated requests by tier and outcome",
-    ["tier", "outcome"],  # outcome: ok | error | timeout | client_abort
+    ["tier", "outcome"],  # outcome: ok | error | timeout | client_abort | preempted
 )
 
 REJECTED_TOTAL = Counter(
     "llm_gateway_rejected_total",
     "Requests rejected before queueing",
-    ["reason"],  # unauthorized | too_large
+    ["reason"],  # unauthorized | too_large | reserve_denied
+)
+
+PREEMPTED_TOTAL = Counter(
+    "llm_gateway_preempted_total",
+    "Background requests aborted for a chat reservation (PROJ-154)",
+    ["caller"],
+)
+
+RESERVATION_ACTIVE = Gauge(
+    "llm_gateway_reservation_active",
+    "Number of active chat reservations (PROJ-154)",
+)
+
+RESERVATION_SECONDS = Histogram(
+    "llm_gateway_reservation_seconds",
+    "Duration of chat reservations",
+    buckets=_WAIT_BUCKETS,
+)
+
+RESERVATIONS_TOTAL = Counter(
+    "llm_gateway_reservations_total",
+    "Ended chat reservations by kind of end",
+    ["end"],  # reported | timeout
 )

@@ -20,7 +20,7 @@ from zoneinfo import ZoneInfo
 
 from . import document
 from .config import Settings
-from .errors import PermanentError, TransientError
+from .errors import PermanentError, Preempted, TransientError
 from .geo import Geoapify, OldWeaviate, WeaviateUnavailable
 from .imaging import prepare, read_exif
 from .registry import (DESCRIBE, LOCATE, RegistryClient, RegistryConflict, RegistryError, RegistryNotFound,
@@ -429,6 +429,12 @@ class Describer(Base):
 
         try:
             desc = await self.vision.describe(prep.jpegs, prep.landscape, fm.get("location"), progress)
+        except Preempted:
+            # PROJ-154: aborted for a chat request. Back to the register, no failed attempt, no pause: the next
+            # request waits in the gateway until the chat has finished.
+            self.stats["preempted"] = self.stats.get("preempted", 0) + 1
+            logger.info("Description of %s aborted for a chat request, handed back", sid)
+            return await self.release(sid, token)
         except VisionUnavailable as exc:
             self.llm_reason = str(exc)
             self.llm_paused_until = time.monotonic() + self.s.llm_retry_seconds

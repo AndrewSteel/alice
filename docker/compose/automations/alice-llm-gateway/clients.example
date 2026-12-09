@@ -1,9 +1,11 @@
 # alice-llm-gateway callers (PROJ-111) — copy to /srv/warm/llm-gateway/clients
 # (root:root, 600). One caller per line:  <name> <tier> <key>
 # tier: interactive (a human is waiting) | background (everything else).
+# Optional 4th word `reserve` (PROJ-154): this caller may reserve the LLM for a whole request and
+# thereby abort running background requests. Only the key of alice-agent gets it.
 # Callers NOT listed here are rejected (401). Generate keys with:
 #   openssl rand -hex 32
-chat-stream  interactive  <key>
+chat-stream  interactive  <key> reserve
 openwebui    interactive  <key>
 external     interactive  <key>
 n8n          background   <key>

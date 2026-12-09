@@ -402,6 +402,9 @@ async def _persist_and_record_metrics(
     )
 
 
+_release_tasks: set[asyncio.Future] = set()  # keeps the PROJ-154 release tasks alive until done
+
+
 @app.post("/stream/chat")
 async def stream_chat_endpoint(
     body: ChatRequest,
@@ -463,6 +466,8 @@ async def stream_chat_endpoint(
         tool_calls_log: list[dict] = []
         usage = {"prompt_tokens": 0, "completion_tokens": 0}
         side: dict = {}
+        # PROJ-154: reserves the LLM in the gateway with the first LLM call of this request
+        reservation = streaming.Reservation()
         try:
             # PROJ-87 — calendar requests and replies to an open calendar
             # question must not be captured by the HA fast path.
@@ -618,6 +623,7 @@ async def stream_chat_endpoint(
                 archive_access=archive_ok,
                 role=role,
                 lang=lang,
+                reservation=reservation,
                 # PROJ-132: no URLs in spoken answers (Voice PE)
                 strip_links=bool(source and (source == "esphome" or source.startswith("esphome:"))),
             ):
@@ -642,6 +648,11 @@ async def stream_chat_endpoint(
             yield b"data: [DONE]\n\n"
             final_text = final_text or "Es ist ein Fehler aufgetreten."
         finally:
+            # PROJ-154: the answer is complete (or failed / was stopped): hand the LLM back to the background
+            # services. Independent task, like the persistence below, so a cancelled stream still releases.
+            release_task = asyncio.ensure_future(reservation.release())
+            _release_tasks.add(release_task)
+            release_task.add_done_callback(_release_tasks.discard)
             # 3. Persist response + record metrics — even if the client already
             # disconnected. A client that closes the connection right after
             # [DONE] (e.g. alice-speech-gateway) can race uvicorn's disconnect

@@ -573,6 +573,21 @@ async def test_gateway_down_gives_work_back(env):  # AK-40
     assert (await env.stage(sid))["state"] == "done" and not env.worker.health()[1]
 
 
+async def test_preempted_three_times_no_failed_attempt_no_pause(env):  # PROJ-154 AK-13
+    sid = await env.document()
+    env.gateway.script = simple()
+    env.gateway.preempt = 3
+    for _ in range(3):
+        await env.worker.step(); await env.worker.wait_idle()
+        st = await env.stage(sid)
+        assert st["state"] == "pending" and st["attempts"] == 0
+        assert env.worker.llm_paused_until == 0.0 and not env.worker.llm_reason
+    await env.run()
+    st = await env.stage(sid)
+    assert st["state"] == "done" and st["attempts"] == 0
+    assert env.worker.stats["preempted"] == 3
+
+
 async def test_crash_before_commit_leaves_wiki_untouched(env, monkeypatch):  # AK-42
     sid = await env.document()
     env.gateway.script = simple()

@@ -328,6 +328,23 @@ async def test_gateway_down_no_attempt(env, gateway, settings):  # AK-42
     assert (await stage(env, sid))["state"] == "done"
 
 
+async def test_preempted_three_times_no_failed_attempt_no_pause(env, gateway, settings):  # PROJ-154 AK-15
+    settings.llm_retry_seconds = 60
+    sid = await env.register()
+    await env.extract(sid)
+    gateway.preempt = 3
+    for _ in range(3):
+        await env.worker.step()
+        await env.worker.wait_idle()
+        st = await stage(env, sid)
+        assert st["state"] == "pending" and st["attempts"] == 0
+        assert env.worker.llm_paused_until == 0.0
+    await run(env)
+    st = await stage(env, sid)
+    assert st["state"] == "done" and st["attempts"] == 0
+    assert env.worker.stats["preempted"] == 3
+
+
 async def test_empty_document(env, gateway):  # AK-32
     sid = await env.register("leer.pdf")
     await env.extract(sid, content="Kein Text extrahiert.", empty=True, language=None)
