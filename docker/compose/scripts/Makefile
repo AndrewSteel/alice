@@ -18,11 +18,6 @@ STACKS ?= \
   automations/alice-speech-gateway \
   automations/mqtt \
   automations/weaviate \
-  automations/dms-extractor-pdf \
-  automations/dms-extractor-ocr \
-  automations/dms-extractor-txt \
-  automations/dms-extractor-office \
-  automations/dms-extractor-image \
   automations/alice-mail-reader \
   automations/alice-dms-thumbnailer \
   automations/alice-google-connect \
@@ -52,6 +47,14 @@ STACKS ?= \
 #  ai/whisper \
 #    Das Original-Whisper wurde herausgenommen und durch whisper in alice-speech-gateway ersetzt, da es dort besser integriert ist 
 #	 (MQTT-Trigger, Audio-Input/Output, etc.). Das Original-Whisper-Image wird nicht mehr gepflegt und hat Probleme mit neueren CUDA-Versionen.
+
+#  automations/dms-extractor-pdf \
+#  automations/dms-extractor-ocr \
+#  automations/dms-extractor-txt \
+#  automations/dms-extractor-office \
+#  automations/dms-extractor-image \
+#    Herausgenommen am 2026-12-09: nur die alte n8n-DMS-Pipeline hat sie aufgerufen (Workflows deaktiviert).
+#    Ersetzt durch alice-text-extraction (PROJ-117) und alice-image-processing (PROJ-125). Entfernen mit PROJ-142.
 
 # Optional: s=<stack-pfad>, svc=<servicename>, prune=yes
 # Beispiele:
