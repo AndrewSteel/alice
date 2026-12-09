@@ -39,6 +39,8 @@ class Settings:
     llm_retry_seconds: float = 60
     max_tokens: int = 8192
     source_chars: int = 20000  # context limit: longer sources go in sections of at most this size
+    context_tokens: int = 32768  # context window of the LLM server; a request plus the reserved answer must fit (AK-62, AK-63)
+    chars_per_token: float = 2.5  # safe (pessimistic) estimate for the size of a request
     max_candidates: int = 12  # existing pages handed to the LLM
     max_statements: int = 80  # statements per candidate page shown (the rest is only counted)
     registry_grace_seconds: float = 60
@@ -103,6 +105,8 @@ class Settings:
             llm_retry_seconds=num("WIKI_LLM_RETRY_SECONDS", d.llm_retry_seconds),
             max_tokens=num("WIKI_MAX_TOKENS", d.max_tokens, int),
             source_chars=max(2000, num("WIKI_SOURCE_CHARS", d.source_chars, int)),
+            context_tokens=max(4096, num("WIKI_CONTEXT_TOKENS", d.context_tokens, int)),
+            chars_per_token=max(1.0, num("WIKI_CHARS_PER_TOKEN", d.chars_per_token)),
             max_candidates=max(1, num("WIKI_MAX_CANDIDATES", d.max_candidates, int)),
             max_statements=max(10, num("WIKI_MAX_STATEMENTS", d.max_statements, int)),
             registry_grace_seconds=num("WIKI_REGISTRY_GRACE_SECONDS", d.registry_grace_seconds),

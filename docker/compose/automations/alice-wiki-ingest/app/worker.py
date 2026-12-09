@@ -10,12 +10,13 @@ from datetime import datetime
 
 from . import pages as P
 from .config import Settings
-from .ingest import BrokenPage, Ingest, SchemaMissing, SourceInput
+from .ingest import BrokenPage, ContextTooLarge, Ingest, SchemaMissing, SourceInput
 from .llm import InvalidAnswer, LlmClient, LlmError, LlmTimeout, LlmUnavailable
 from .registry import KINDS, RegistryClient, RegistryConflict, RegistryError, RegistryUnavailable
 from .store import SCHEMA_PATH, UNAVAILABLE, StageState, WikiStore
 
 logger = logging.getLogger("alice-wiki-ingest")
+MAX_ATTEMPTS = 5  # the register turns the 5th failed attempt into failed_permanent
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}")
 
 
@@ -77,6 +78,7 @@ class Worker:
         self.llm_reason = ""
         self.last_tick = time.monotonic()
         self.structure_ready = False
+        self.overflow_reset_done = False
         self.stats = {"ingested": 0, "removed": 0, "skipped": 0, "failed": 0, "released": 0, "empty": 0}
 
     # ---------------------------------------------------------------- health
@@ -194,6 +196,9 @@ class Worker:
             if not self.structure_ready:
                 await self.store.ensure_structure()
                 self.structure_ready = True
+            if not self.overflow_reset_done:
+                await self.reset_context_overflows()
+                self.overflow_reset_done = True
             self._registry_up()
             if time.monotonic() < self.llm_paused_until or not await self.check_schema():
                 await asyncio.sleep(self.s.poll_seconds)
@@ -297,6 +302,35 @@ class Worker:
         self.stats["failed"] += 1
         return "failed"
 
+    async def _too_large(self, sid, token, item, error) -> str:
+        """Too large for the context window even after shrinking: `failed` with a clear message, but the attempt
+        counter must not reach failed_permanent. The register counts every fail(), so at the last attempt the
+        source is given back with a long delay instead (message in the event)."""
+        if int(item.get("attempts") or 0) + 1 >= MAX_ATTEMPTS:
+            logger.warning("Wiki stage of %s too large (last attempt, given back with delay): %s", sid, error)
+            await self._finish(self.registry.release, sid, token, delay_seconds=86400)
+            await self._event(sid, "wiki_failed", error, "warning")
+            self.stats["released"] += 1
+            return "released"
+        return await self._failed(sid, token, error)
+
+    async def reset_context_overflows(self) -> int:
+        """AK-65: once at start, `wiki` entries that failed because of a context overflow go back to pending
+        (retry resets the attempt counter). Other errors stay. Later failures carry the message of
+        `_too_large`, which does not match, so a second start resets nothing that failed differently."""
+        if self.state is None:
+            return 0
+        ids = await self.state.context_overflow_ids()
+        done = 0
+        for sid in ids:
+            try:
+                await self.registry.retry(sid)
+                done += 1
+            except (RegistryConflict, RegistryError) as exc:
+                logger.warning("Reset of %s after context overflow failed: %s", sid, exc)
+        logger.info("Reset %d wiki entries with a context overflow error to pending", done)
+        return done
+
     async def _parents(self, fm: dict) -> list[dict]:
         out = []
         for pid in fm.get("parents") or []:
@@ -361,6 +395,8 @@ class Worker:
             else:
                 self._registry_down(exc)
             return await self._release(sid, token)
+        except ContextTooLarge as exc:  # AK-64: never failed_permanent
+            return await self._too_large(sid, token, item, f"Wiki-Ingest nicht möglich: {exc}")
         except (LlmTimeout, LlmError, InvalidAnswer, P.Rejected, BrokenPage) as exc:  # AK-17, AK-41, AK-44, AK-61
             return await self._failed(sid, token, f"Wiki-Ingest abgelehnt: {exc}")
         except RegistryError as exc:

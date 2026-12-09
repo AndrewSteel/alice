@@ -46,3 +46,8 @@ Geprüft mit Wegwerf-Postgres/Redis, echtem Register (in-process), temporärem G
 ## Nachtrag #45: Massen-Neuverarbeitung als Bestand
 - `alice-source-registry`: 147 Tests grün, neu `test_reset_by_rebuild_write_keeps_rebuild_flag` (gekennzeichnetes `classify` → `database`/`rag`/`wiki` pending mit Kennzeichnung, nicht als „neu“ abholbar; normaler Inhaltswechsel → ohne Kennzeichnung, als neu abholbar).
 - Nicht live geprüft: Neuklassifizierung mit echten Daten (Deploy durch den Menschen).
+
+## Nachtrag Bugfix Kontextüberlauf (AK-62 bis AK-65)
+- `alice-wiki-ingest`: 106 Tests grün (neu: `tests/test_context.py`, 7 Tests).
+- AK-62/EC-12: Anfragen mit großer Kandidatenseite (80 lange Aussagen) bleiben unter dem Fenster, vorhandene Aussagen bleiben, `wiki` = `done`. AK-63: kleineres Fenster → kleinere Anfragen, größeres → größere. AK-64: Gateway-Ablehnung → verkleinert, erneut, `done`; dauerhafte Ablehnung → `failed` (Zähler 1), auch bei Zähler 4 nie `failed_permanent`. EC-13: Überlauf in Abschnitt 2 → nur dieser wird verkleinert, alle Marken ankommen. AK-65: Reset trifft nur Überlauf-Fehler, zweiter Start setzt nichts erneut zurück.
+- Nicht live geprüft: echtes LLM-Gateway, echte Tokenzählung (Abschätzung ist bewusst pessimistisch).

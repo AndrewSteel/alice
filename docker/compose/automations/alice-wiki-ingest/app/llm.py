@@ -25,6 +25,10 @@ class LlmError(Exception):
     """The gateway rejected this request (e.g. 400)."""
 
 
+class ContextOverflow(LlmError):
+    """The gateway says the request exceeds the context window (AK-64): make it smaller and ask again."""
+
+
 class InvalidAnswer(Exception):
     """The answer is not usable (no JSON, wrong shape)."""
 
@@ -79,6 +83,9 @@ class LlmClient:
             raise LlmUnavailable(f"LLM-Gateway nicht erreichbar ({exc.__class__.__name__})") from exc
         if r.status_code in (401, 403):
             raise LlmUnavailable(f"LLM-Gateway lehnt den Schlüssel ab ({r.status_code})", key_rejected=True)
+        if r.status_code >= 400 and re.search(r"exceeds the available context size|context (length|size)",
+                                              r.text, re.I):
+            raise ContextOverflow(f"Kontextüberlauf beim LLM ({r.status_code}): {r.text[:300]}")
         if r.status_code == 504:
             raise LlmTimeout("Zeitüberschreitung beim LLM (Gateway 504)")
         if r.status_code == 429 or r.status_code >= 500:

@@ -182,3 +182,13 @@ class StageState:
         async with pool.acquire() as con:
             await con.execute("INSERT INTO alice.wiki_state (id) VALUES (1) ON CONFLICT DO NOTHING")
             return await con.fetchval("SELECT first_start FROM alice.wiki_state WHERE id = 1")
+
+    async def context_overflow_ids(self) -> list[str]:
+        """Sources whose `wiki` stage failed because the request exceeded the context window (AK-65)."""
+        pool = await self.connect()
+        async with pool.acquire() as con:
+            rows = await con.fetch(
+                "SELECT source_id FROM alice.source_stages WHERE stage = 'wiki' "
+                "AND state IN ('failed', 'failed_permanent') "
+                "AND last_error ILIKE '%exceeds the available context size%' ORDER BY source_id")
+        return [r["source_id"] for r in rows]
