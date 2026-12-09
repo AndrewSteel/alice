@@ -30,3 +30,15 @@ sys.modules["app"] = app_pkg
 sys.modules["app.metrics"] = MagicMock()
 sys.modules["app.tools"] = MagicMock()
 sys.modules["app.auth"] = MagicMock()
+
+
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def _thinking_off_by_default(monkeypatch):
+    """PROJ-152: the older tests script one LLM round per step and are not about thinking; with thinking
+    on, an intermediate round that answers in text is generated again (extra scripted round).
+    Tests of the thinking rules (test_thinking_rounds.py) switch it on themselves."""
+    from app import streaming
+    monkeypatch.setattr(streaming, "OLLAMA_THINK", False)

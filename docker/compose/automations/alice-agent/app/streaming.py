@@ -435,6 +435,9 @@ async def stream_chat(
     usage: dict[str, int] = {"prompt_tokens": 0, "completion_tokens": 0}
     rounds = 0
     thinking_start_sent = False
+    # PROJ-152: thinking only in round 1, the answer round and the forced last round; an intermediate
+    # round runs without thinking and is aborted at its first text token (-> answer round with thinking)
+    answer_round = False
     # PROJ-87/106: set when a calendar/lists result was answered from a
     # template and no question is pending (the voice session may end).
     template_terminal = False
@@ -463,6 +466,9 @@ async def stream_chat(
             base_tools = base_tools + mcp_view.schemas
         while rounds <= MAX_TOOL_ROUNDS:
             rounds += 1
+            think_round = OLLAMA_THINK and (rounds == 1 or rounds > MAX_TOOL_ROUNDS or answer_round)
+            probe = OLLAMA_THINK and not think_round
+            answer_round = False
             payload: dict[str, Any] = {
                 "model": CHAT_MODEL,
                 "messages": messages,
@@ -503,13 +509,14 @@ async def stream_chat(
             # PROJ-37: llama.cpp streams reasoning as delta.reasoning_content on
             # its own; when thinking is disabled we ask the chat template to skip
             # the phase entirely (qwen3 template honours enable_thinking).
-            if not OLLAMA_THINK:
+            if not think_round:
                 payload["chat_template_kwargs"] = {"enable_thinking": False}
 
             pending_tool_calls: list[dict] = []
             assistant_chunk_text = ""
             done_flag = False
             degenerate = False
+            probe_aborted = False
             try:
                 async with client.stream(
                     "POST",
@@ -569,6 +576,12 @@ async def stream_chat(
                                 yield (_sse({"type": "thinking_start", "anrede": anrede}), {})
                             yield (_sse({"type": "thinking", "content": thinking}), {})
 
+                        # PROJ-152: text in a round without thinking is not an answer: drop it
+                        # right away, the answer is generated again with thinking
+                        if probe and not suppress_text and (delta.get("content") or "").strip():
+                            probe_aborted = True
+                            break
+
                         content = "" if suppress_text else (delta.get("content") or "")
                         if content:
                             content = markers.feed(content)
@@ -604,6 +617,12 @@ async def stream_chat(
 
             if overflow:
                 break
+
+            if probe_aborted:
+                # the repeated round is not an extra tool round: it does not count against the limit
+                rounds -= 1
+                answer_round = True
+                continue
 
             if not suppress_text:
                 held = markers.flush()
