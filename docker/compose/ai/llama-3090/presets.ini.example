@@ -43,7 +43,12 @@ parallel = 1
 ; 32k instead of the global 16k: email bodies in the tool loop overflowed 16k
 ; (PROJ-99 BUG-4). Only every 4th layer is full attention (Gated DeltaNet), so
 ; the KV cache is small: measured ~22.0 / 24 GB total incl. Weaviate.
-ctx-size = 32768
+; 64k since 2026-12-09: wiki ingest requests (source + candidate pages) reached
+; 33k-72k tokens. ~16 attention layers x 4 KV heads x 256 dims = ~64 KiB/token
+; at f16; q8_0 halves it, so 64k needs about the same VRAM as 32k at f16.
+ctx-size = 65536
+cache-type-k = q8_0
+cache-type-v = q8_0
 ; Hybrid thinking: on by default, alice-agent turns it off per request
 ; via chat_template_kwargs.enable_thinking=false (OLLAMA_THINK=false).
 reasoning-format = deepseek
