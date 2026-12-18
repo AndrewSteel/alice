@@ -31,7 +31,7 @@ from typing import Any, AsyncIterator
 
 import httpx
 
-from . import answer_quality, calendar_replies, calendar_tools, lists_replies, lists_tools, mcp_client, metrics, tools
+from . import answer_quality, calendar_replies, calendar_tools, lists_replies, lists_tools, mcp_client, mcp_guard, metrics, tools
 
 logger = logging.getLogger("alice-agent.streaming")
 
@@ -555,6 +555,7 @@ async def stream_chat(
     role: str | None = None,
     lang: str = "de",
     reservation: Reservation | None = None,
+    session_id: str | None = None,
 ) -> AsyncIterator[tuple[bytes, dict]]:
     """
     Yields (sse_bytes, side_effect_dict). side_effect_dict carries data the
@@ -612,8 +613,16 @@ async def stream_chat(
         if mcp.enabled:
             own = {t["function"]["name"] for t in base_tools} | {
                 t["function"]["name"] for t in calendar_tools.schema() + lists_tools.schema()}
-            mcp_view = await mcp.view(client, role, own)
+            # PROJ-150: a proposal of an earlier message lives on only if this message confirms it
+            guard = None
+            if session_id:
+                mcp_guard.STORE.begin(user_id, session_id, user_message)
+                guard = mcp_guard.GuardCtx(user_id, session_id, lang)
+            mcp_view = await mcp.view(client, role, own, voice=voice, guard=guard)
             base_tools = base_tools + mcp_view.schemas
+            rules = mcp_view.prompt_rules(lang) if mcp_view.schemas else ""
+            if rules:
+                messages[0]["content"] = f"{messages[0]['content']}\n\n{rules}"
         while rounds <= MAX_TOOL_ROUNDS:
             rounds += 1
             watch.begin()
