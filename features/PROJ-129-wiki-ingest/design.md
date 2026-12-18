@@ -137,3 +137,18 @@ Befund des Menschen nach Lauf 1: Rechnungen mal übernommen, mal verworfen (Hote
   - Schwankung zwischen Läufen (einzelne Organisationen in Lauf 2 angelegt, in Lauf 3 „keine wiki-relevanten Aussagen“).
 - **AK-50:** vom Menschen abgenommen (2026-12-04); die Fehler oben sind für Phase 4.6 eingeplant.
 - **Freigabe des Bestands (2026-12-04 16:14 UTC):** `WIKI_BACKLOG_RELEASED=true`, Sync, Rebuild; `/status`: `backlog_released: true`, Fenster 01:00–06:00. Erster Bestandslauf in der Nacht zum 2026-12-05. Offen: AK-51 (Chat-Latenz während des Bestandsfensters), AK-52 (neues Dokument / neue `important`-Mail binnen 24 h).
+
+## Bugfix Kontextüberlauf (AK-62 bis AK-65, EC-12, EC-13)
+
+- **Gesamtgröße statt nur Quelltext (AK-62):** `Ingest._fit` baut je Abschnitt die Anfrage und schätzt ihre Größe pessimistisch (`WIKI_CHARS_PER_TOKEN`, Standard 2,5 Zeichen/Token) inkl. Systemprompt mit SCHEMA.md und der reservierten Antwortlänge (`WIKI_MAX_TOKENS`). Passt sie nicht: erst weniger Aussagen je Kandidatenseite (EC-12; die Aussagen der Quelle bleiben sichtbar, geschrieben wird weiterhin per Operationen, andere Aussagen und Quellenlinks bleiben unberührt), dann weniger Kandidaten, dann kürzere Eltern-Mail-Texte, zuletzt wird der Abschnitt halbiert (EC-13: nur dieser Abschnitt).
+- **Einstellbar (AK-63):** `WIKI_CONTEXT_TOKENS` (Standard 32768; mit dem LLM-Server ab 2026-12-09 auf 65536 setzen).
+- **Gateway lehnt trotzdem ab (AK-64):** `LlmClient` erkennt „exceeds the available context size“ als `ContextOverflow`; der Ingest senkt das Limit um 20 % und versucht erneut (bis 8-mal). Bleibt es zu groß: `ContextTooLarge` → `failed` mit Meldung „zu groß für das Kontextfenster“. Da die Registry jedes `fail` zählt, wird beim letzten Versuch stattdessen mit 24 h Verzögerung freigegeben (Ereignis mit Meldung), damit nie `failed_permanent` entsteht.
+- **Einmaliger Reset (AK-65):** beim ersten Schleifendurchlauf nach dem Start setzt der Worker alle `wiki`-Stufen mit `failed`/`failed_permanent` und Fehlertext „exceeds the available context size“ über die Registry-Retry-Schnittstelle auf `pending` (Zähler 0) und loggt die Anzahl. Spätere Fehler tragen eine andere Meldung und werden nicht erneut zurückgesetzt.
+- **Deploy-Hinweis:** nur `alice-wiki-ingest` neu bauen; `WIKI_CONTEXT_TOKENS=65536` in der `.env` setzen (nur auf dem Server).
+
+## Deployment Bugfix Kontextüberlauf (#67, 2026-12-18)
+
+- PR #68 gemerged, `WIKI_CONTEXT_TOKENS=65536` in der `.env` auf dem Server gesetzt, `alice-wiki-ingest` neu gebaut. Health: ok.
+- **AK-65 live:** beim Start „Reset 395 wiki entries with a context overflow error to pending“; die Einträge laufen seitdem wieder durch.
+- **Live geprüft:** in den ersten ~8 Minuten mehrere Quellen ohne Fehler abgearbeitet (Seiten geändert bzw. „keine wiki-relevanten Aussagen“); keine `ContextOverflow`-/`ContextTooLarge`-Meldungen, keine Tracebacks.
+- **Offen:** AK-64 (Absenken des Limits bei Gateway-Ablehnung) trat bisher nicht auf und ist live nicht beobachtet; Fortschritt des Bestands (395 Quellen) und mögliche `failed`-Einträge mit „zu groß für das Kontextfenster“ im Verlauf prüfen.
