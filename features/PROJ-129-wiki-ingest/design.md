@@ -145,3 +145,10 @@ Befund des Menschen nach Lauf 1: Rechnungen mal übernommen, mal verworfen (Hote
 - **Gateway lehnt trotzdem ab (AK-64):** `LlmClient` erkennt „exceeds the available context size“ als `ContextOverflow`; der Ingest senkt das Limit um 20 % und versucht erneut (bis 8-mal). Bleibt es zu groß: `ContextTooLarge` → `failed` mit Meldung „zu groß für das Kontextfenster“. Da die Registry jedes `fail` zählt, wird beim letzten Versuch stattdessen mit 24 h Verzögerung freigegeben (Ereignis mit Meldung), damit nie `failed_permanent` entsteht.
 - **Einmaliger Reset (AK-65):** beim ersten Schleifendurchlauf nach dem Start setzt der Worker alle `wiki`-Stufen mit `failed`/`failed_permanent` und Fehlertext „exceeds the available context size“ über die Registry-Retry-Schnittstelle auf `pending` (Zähler 0) und loggt die Anzahl. Spätere Fehler tragen eine andere Meldung und werden nicht erneut zurückgesetzt.
 - **Deploy-Hinweis:** nur `alice-wiki-ingest` neu bauen; `WIKI_CONTEXT_TOKENS=65536` in der `.env` setzen (nur auf dem Server).
+
+## Deployment Bugfix Kontextüberlauf (#67, 2026-12-18)
+
+- PR #68 gemerged, `WIKI_CONTEXT_TOKENS=65536` in der `.env` auf dem Server gesetzt, `alice-wiki-ingest` neu gebaut. Health: ok.
+- **AK-65 live:** beim Start „Reset 395 wiki entries with a context overflow error to pending“; die Einträge laufen seitdem wieder durch.
+- **Live geprüft:** in den ersten ~8 Minuten mehrere Quellen ohne Fehler abgearbeitet (Seiten geändert bzw. „keine wiki-relevanten Aussagen“); keine `ContextOverflow`-/`ContextTooLarge`-Meldungen, keine Tracebacks.
+- **Offen:** AK-64 (Absenken des Limits bei Gateway-Ablehnung) trat bisher nicht auf und ist live nicht beobachtet; Fortschritt des Bestands (395 Quellen) und mögliche `failed`-Einträge mit „zu groß für das Kontextfenster“ im Verlauf prüfen.
