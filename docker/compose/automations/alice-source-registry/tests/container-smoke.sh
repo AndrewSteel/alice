@@ -30,6 +30,9 @@ assert items and items[0]["source_id"] == src["id"], items
 assert call("GET", "/maintenance/repo-check")["findings"] == []
 out = call("POST", "/rebuild/release", {"run": 1, "items": [{"id": src["id"], "stages": ["classify"]}]})
 assert out["released"] == [src["id"]], out
+# PROJ-155: PDF password list answers (key is only a placeholder here: key_ok is false, nothing can be stored)
+pw = call("GET", "/pdf-passwords")
+assert pw["items"] == [] and pw["key_ok"] is False, pw
 print("smoke ok:", src["id"])
 PY
 # no zombies after the commits above: tini as PID 1 reaps orphaned children

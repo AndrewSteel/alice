@@ -81,3 +81,10 @@ Deploy-Schritte für den Menschen:
 | Zugriff über etl-status | n8n-Workflow wie Ordner-API | n8n entfällt in Phase 4; Python-Dienst mit Rechteprüfung ist testbar |
 | Fernet-Verschlüsselung, Schlüssel aus Env | pgcrypto mit Schlüssel in SQL | Schlüssel würde in SQL/Logs der Datenbank auftauchen |
 | Fingerprint für Dubletten | Klartextvergleich nach Entschlüsseln | Eindeutigkeit in der DB auch bei Parallelität |
+
+## Umsetzungsnotizen (Stand Bau)
+- Gebaut wie geplant. Abweichung: Das Register legt die Tabellen `alice.pdf_passwords` und `alice.source_pdf_passwords` an (Migration `sql/migrations/2026-12-18_PROJ-155_pdf_passwords.sql`, auch in `sql/init-schema.sql`, Abschnitt 27).
+- etl-status bekommt die Methoden PUT/DELETE; deshalb erlaubt der nginx-Block `/api/etl/` jetzt zusätzlich PUT und DELETE.
+- Vorschaubild: Der Kindprozess bekommt die Passwörter nur im zweiten Durchlauf (erst ohne, dann mit Liste) über die Job-Datei im privaten Temp-Ordner und meldet den passenden Eintrag über eine Datei neben dem Ergebnis zurück.
+- Schlüssel-Problem (EC-8): Register antwortet 503 mit `pdf_key_unavailable`; Text-Extraktion und Vorschaubild melden einen vorübergehenden Fehler "PDF ist passwortgeschützt" (Backoff), die Liste zeigt eine Warnung.
+- Das Ereignis "Mit PDF-Passwort … entschlüsselt" schreibt das Register nur für die Stufe Text-Extraktion (ein Ereignis je Lauf).

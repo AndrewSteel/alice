@@ -49,7 +49,7 @@ async def env(tmp_path, settings):
     rmain, rconfig, rservice = _load_registry()
     pool = await asyncpg.create_pool(dsn=DSN, min_size=1, max_size=10)
     async with pool.acquire() as con:
-        await con.execute("TRUNCATE alice.sources CASCADE")
+        await con.execute("TRUNCATE alice.sources, alice.pdf_passwords CASCADE")
     repo = tmp_path / "sot"
     repo.mkdir()
     reg = rservice.Registry(rconfig.Settings(repo_path=str(repo), postgres_dsn=DSN), pool, None)

@@ -62,7 +62,7 @@ async def env(tmp_path, settings, nas):
     async with pool.acquire() as con:
         await con.execute(MIGRATION.read_text())  # idempotent on top of init-schema.sql
         await con.execute(MIGRATION.read_text())
-        await con.execute("TRUNCATE alice.sources CASCADE")
+        await con.execute("TRUNCATE alice.sources, alice.pdf_passwords CASCADE")
         await con.execute("TRUNCATE alice.thumbnail_state")
     repo = tmp_path / "sot"
     repo.mkdir()
