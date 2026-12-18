@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 
 from . import pages as P
 from .config import Settings
-from .llm import InvalidAnswer, LlmClient
+from .llm import ContextOverflow, InvalidAnswer, LlmClient
 from .store import WikiStore
 
 logger = logging.getLogger("alice-wiki-ingest")
@@ -28,6 +28,10 @@ class SchemaMissing(Exception):
 
 class BrokenPage(Exception):
     """An existing page with invalid frontmatter would have to change (AK-44)."""
+
+
+class ContextTooLarge(Exception):
+    """The request cannot be made small enough for the context window (AK-64): no failed attempt is counted."""
 
 
 @dataclass
@@ -275,19 +279,61 @@ class Ingest:
                                  "überschrieben und keine zweite Seite zur selben Entität angelegt")
 
     # ---------------------------------------------------------------- phase 1
-    def _request(self, src: SourceInput, part: str, n: int, total: int, shown: list[P.Page]) -> str:
+    def estimate(self, *texts: str) -> int:
+        """Safe (high) estimate of the tokens of the texts."""
+        return int(sum(len(x) for x in texts) / self.s.chars_per_token) + 1
+
+    def _fit(self, system: str, src: SourceInput, part: str, n: int, total: int, shown: list[P.Page],
+             limit: int) -> str | None:
+        """The request for this part that fits `limit` tokens together with the reserved answer (AK-62):
+        first fewer statements per candidate page (EC-12), then fewer candidates, then shorter parent texts.
+        None: not even without candidates it fits → the caller makes the part smaller."""
+        room = limit - self.s.max_tokens - self.estimate(system)
+        full = self.s.max_statements
+        for parent_chars in (3000, 500):
+            for stm in dict.fromkeys([full, full // 2, full // 4, 10]):
+                stm = max(3, min(stm, full))
+                req = self._request(src, part, n, total, shown, stm, parent_chars)
+                if self.estimate(req) <= room:
+                    return req
+            for keep in range(len(shown) - 1, -1, -1):
+                req = self._request(src, part, n, total, shown[:keep], 3, parent_chars)
+                if self.estimate(req) <= room:
+                    return req
+        return None
+
+    async def _ask_part(self, system: str, src: SourceInput, part: str, n: int, total: int,
+                        shown: list[P.Page], limit: int) -> tuple[dict | None, list[str], int]:
+        """One LLM call for a part. Returns (answer, rest, limit): `rest` are smaller pieces the part had to be
+        cut into (answer None, EC-13), or [] when the answer is there. A gateway overflow shrinks the limit (AK-64)."""
+        for _ in range(8):
+            req = self._fit(system, src, part, n, total, shown, limit)
+            if req is None:
+                if len(part) < 400:
+                    raise ContextTooLarge("zu groß für das Kontextfenster (Steuerdatei, Quelle und Antwortreserve)")
+                return None, split_sections(part, max(200, len(part) // 2)), limit
+            try:
+                return await self.llm.ask(system, req), [], limit
+            except ContextOverflow as exc:
+                limit = int(limit * 0.8)
+                logger.warning("Context overflow for %s (part %d); request made smaller (limit now %d tokens): %s",
+                               src.id, n, limit, exc)
+        raise ContextTooLarge("zu groß für das Kontextfenster (das Gateway lehnt auch verkleinerte Anfragen ab)")
+
+    def _request(self, src: SourceInput, part: str, n: int, total: int, shown: list[P.Page],
+                 max_statements: int | None = None, parent_chars: int = 3000) -> str:
         out = ["SOURCE (processed)", *_meta_lines(src), ""]
         if src.parents:
             out.append("PARENT MAILS (this source is an attachment of them; may be cited, ids below)")
             for p in src.parents:
                 out += [f"- id: {p['id']}  title: {p.get('title')}  from: {p.get('from')}  date: {p.get('date')}",
-                        f"  summary: {p.get('summary') or ''}", f"  text: {(p.get('content') or '')[:3000]}"]
+                        f"  summary: {p.get('summary') or ''}", f"  text: {(p.get('content') or '')[:parent_chars]}"]
             out.append("")
         out.append("CITABLE SOURCE IDS: " + ", ".join([src.id, *src.parent_ids]))
         out.append("")
         out.append("EXISTING PAGES (candidates)" if shown else "EXISTING PAGES: none matched")
         for page in shown:
-            out.append(render_candidate(page, src.id, self.s.max_statements))
+            out.append(render_candidate(page, src.id, max_statements or self.s.max_statements))
         out += ["", f"SOURCE TEXT (part {n} of {total})", "-----", part, "-----"]
         return "\n".join(out)
 
@@ -463,13 +509,19 @@ class Ingest:
         system = system_prompt(self.s, schema)
         alnum = self.source_alnum(src, text)
         src_pairs = P.scan_identifiers(" ".join([src.title or "", text]))
-        for i, part in enumerate(sections, 1):
+        limit = self.s.context_tokens
+        parts, i = list(sections), 0
+        while i < len(parts):
             shown = [self._page(pid, work, created) for pid in dict.fromkeys([*shown_ids, *created])
                      if pid in work or pid in self.store.pages or pid in created]
-            answer = await self.llm.ask(system, self._request(src, part, i, len(sections), shown))
+            answer, rest, limit = await self._ask_part(system, src, parts[i], i + 1, len(parts), shown, limit)
+            if answer is None:  # only this part is made smaller, the others stay as they are (EC-13)
+                parts[i:i + 1] = rest
+                continue
             self._apply(answer, work, created, log, ctx, alnum, src_pairs)
+            i += 1
         self._link_depots(src, text, work, created, log, ctx)
-        return {"created": created, "log": log, "sections": len(sections), "stripped": sorted(work)}
+        return {"created": created, "log": log, "sections": len(parts), "stripped": sorted(work)}
 
     # ---------------------------------------------------------------- phase 2
     async def commit(self, src: SourceInput, plan: dict | None, batch: bool) -> Result:
