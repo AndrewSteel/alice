@@ -48,6 +48,8 @@ class ToolSpec:
     denied: dict | None = None          # result for a caller without access
     enabled: Callable[[], bool] | None = None   # tool is offered only while this returns True
     legacy_schema: dict | None = None   # prebuilt OpenAI schema (keeps the exact historic dict)
+    cloud: bool = False                 # PROJ-135: the tool sends data to / gets results from a cloud service
+    provider: str | None = None         # PROJ-135: name of that service (shown in the step details)
 
     def schema(self) -> dict:
         if self.legacy_schema is not None:
@@ -97,6 +99,10 @@ class Registry:
         """Tools offered to the LLM, in registration order. Without archive access the archive tools are left out."""
         return [s.schema() for s in self._tools.values()
                 if s.is_enabled() and (archive_access or s.access != ACCESS_ARCHIVE)]
+
+    def cloud_info(self, name: str) -> tuple[bool, str | None]:
+        spec = self._tools.get(name)
+        return (bool(spec.cloud), spec.provider) if spec else (False, None)
 
     def status_text(self, name: str, args: dict) -> str | None:
         spec = self._tools.get(name)

@@ -28,6 +28,8 @@ export interface MessageResponse {
   content: string;
   timestamp: string;
   msg_type?: string;
+  /** PROJ-135: stored agent steps (only entries with details). */
+  steps?: Array<Record<string, unknown>> | null;
 }
 
 // ---------- Session API ----------
@@ -314,13 +316,36 @@ export function visionKey(r: VisionResult): string {
   return r.source_id ?? r.uuid ?? "";
 }
 
+/** PROJ-135: additive fields of tool_start / tool_end. */
+export interface ToolStartInfo {
+  id?: string;
+  origin?: "own" | "mcp" | "ha_fast";
+  args?: Record<string, unknown>;
+  argsRaw?: string;
+  statusKey?: string | null;
+  statusParams?: Record<string, unknown>;
+  cloud?: boolean;
+  provider?: string;
+  startedAt?: number;
+}
+
+export interface ToolEndInfo {
+  id?: string;
+  ok?: boolean;
+  durationMs?: number;
+  summaryKey?: string | null;
+  summaryParams?: Record<string, unknown>;
+  errorKey?: string | null;
+  errorParams?: Record<string, unknown>;
+}
+
 export interface StreamCallbacks {
   onToken: (text: string) => void;
   /** PROJ-37: reasoning-token chunk emitted before the answer text. */
   onThinking: (text: string) => void;
-  onToolStart: (tool: string, status?: string) => void;
+  onToolStart: (tool: string, status?: string, info?: ToolStartInfo) => void;
   /** PROJ-37: tool_end now carries an optional German outcome summary. */
-  onToolEnd: (tool: string, summary?: string) => void;
+  onToolEnd: (tool: string, summary?: string, info?: ToolEndInfo) => void;
   /** PROJ-54: structured document results for flip-card display. */
   onVisionResults?: (results: VisionResult[]) => void;
   /** PROJ-132: ids of the wiki pages a wiki tool delivered (links to them may appear in the answer). */
@@ -355,6 +380,21 @@ interface SseEvent {
   tool?: string;
   status?: string;
   summary?: string;
+  id?: string;
+  ok?: boolean;
+  origin?: "own" | "mcp" | "ha_fast";
+  args?: Record<string, unknown>;
+  args_raw?: string;
+  status_key?: string | null;
+  status_params?: Record<string, unknown>;
+  summary_key?: string | null;
+  summary_params?: Record<string, unknown>;
+  error_key?: string | null;
+  error_params?: Record<string, unknown>;
+  duration_ms?: number;
+  started_at?: number;
+  cloud?: boolean;
+  provider?: string;
   message?: string;
   results?: VisionResult[];
   ids?: string[];
@@ -489,12 +529,30 @@ export function streamChat(
               break;
             case "tool_start":
               if (evt.tool) {
-                callbacks.onToolStart(evt.tool, evt.status);
+                callbacks.onToolStart(evt.tool, evt.status, {
+                  id: evt.id,
+                  origin: evt.origin,
+                  args: evt.args,
+                  argsRaw: evt.args_raw,
+                  statusKey: evt.status_key,
+                  statusParams: evt.status_params,
+                  cloud: evt.cloud === true,
+                  provider: evt.provider,
+                  startedAt: evt.started_at,
+                });
               }
               break;
             case "tool_end":
               if (evt.tool) {
-                callbacks.onToolEnd(evt.tool, evt.summary);
+                callbacks.onToolEnd(evt.tool, evt.summary, {
+                  id: evt.id,
+                  ok: evt.ok,
+                  durationMs: evt.duration_ms,
+                  summaryKey: evt.summary_key,
+                  summaryParams: evt.summary_params,
+                  errorKey: evt.error_key,
+                  errorParams: evt.error_params,
+                });
               }
               break;
             case "vision_results":

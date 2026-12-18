@@ -16,6 +16,34 @@ export type MessageRole =
 
 export type ToolStatus = "running" | "done" | "error";
 
+/**
+ * PROJ-135: language-neutral data of one agent step. The texts are built from i18n keys at render time, so they
+ * follow the current language setting (also after a reload). `statusText` / `summaryText` are the legacy texts of
+ * the stream, the fallback for keys without a translation.
+ */
+export interface StepDetail {
+  id?: string;
+  origin?: "own" | "mcp" | "ha_fast";
+  args?: Record<string, unknown>;
+  argsRaw?: string;
+  statusKey?: string | null;
+  statusParams?: Record<string, unknown>;
+  statusText?: string;
+  summaryKey?: string | null;
+  summaryParams?: Record<string, unknown>;
+  summaryText?: string;
+  errorKey?: string | null;
+  errorParams?: Record<string, unknown>;
+  ok?: boolean;
+  durationMs?: number;
+  startedAt?: number;
+  endedAt?: number;
+  cloud?: boolean;
+  provider?: string;
+  /** false for steps of sessions from before PROJ-135: nothing to expand. */
+  hasDetails: boolean;
+}
+
 export interface Message {
   id: string;
   role: MessageRole;
@@ -26,6 +54,7 @@ export interface Message {
   // Only when role === "tool_call":
   toolName?: string;
   toolStatus?: ToolStatus;
+  step?: StepDetail;
 
   // Reserved extension points (no breaking change to add more later):
   // attachments?: Attachment[]

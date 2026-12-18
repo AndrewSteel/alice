@@ -152,7 +152,7 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "SELECT COALESCE(JSON_AGG(JSON_BUILD_OBJECT('role', role, 'content', content, 'timestamp', timestamp::text, 'msg_type', msg_type) ORDER BY timestamp ASC), '[]'::json) AS messages FROM alice.messages WHERE session_id = '{{ $('JWT: Get Messages').first().json.sessionId }}'::uuid",
+        "query": "SELECT COALESCE(JSON_AGG(JSON_BUILD_OBJECT('role', role, 'content', content, 'timestamp', timestamp::text, 'msg_type', msg_type, 'steps', CASE WHEN jsonb_typeof(tool_calls) = 'array' THEN (SELECT jsonb_agg(e - 'result_preview' ORDER BY ord) FROM jsonb_array_elements(tool_calls) WITH ORDINALITY AS t(e, ord) WHERE e->>'v' = '2') END) ORDER BY timestamp ASC), '[]'::json) AS messages FROM alice.messages WHERE session_id = '{{ $('JWT: Get Messages').first().json.sessionId }}'::uuid",
         "options": {}
       },
       "type": "n8n-nodes-base.postgres",

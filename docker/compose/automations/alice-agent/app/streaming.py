@@ -31,7 +31,8 @@ from typing import Any, AsyncIterator
 
 import httpx
 
-from . import answer_quality, calendar_replies, calendar_tools, lists_replies, lists_tools, mcp_client, metrics, tools
+from . import (answer_quality, calendar_replies, calendar_tools, lists_replies, lists_tools, mcp_client, metrics, steps,
+               tools)
 
 logger = logging.getLogger("alice-agent.streaming")
 
@@ -515,6 +516,15 @@ def _build_tool_summary(tool_name: str, ok: bool, result: dict[str, Any]) -> str
     return ""
 
 
+def _cloud_info(tool_name: str, mcp_view: Any) -> tuple[bool, str | None]:
+    """PROJ-135: cloud marking of the registry entry / MCP server entry (read, never tool-specific)."""
+    try:
+        cloud, provider = mcp_view.cloud_info(tool_name) if mcp_view is not None else tools.REGISTRY.cloud_info(tool_name)
+        return (cloud is True), (provider if isinstance(provider, str) and provider else None)
+    except Exception:
+        return False, None
+
+
 def _merge_tool_call_delta(pending: list[dict], tc_delta: dict) -> None:
     """
     Accumulate an OpenAI streaming tool_call fragment into `pending`.
@@ -555,6 +565,7 @@ async def stream_chat(
     role: str | None = None,
     lang: str = "de",
     reservation: Reservation | None = None,
+    tool_log: list[dict] | None = None,
 ) -> AsyncIterator[tuple[bytes, dict]]:
     """
     Yields (sse_bytes, side_effect_dict). side_effect_dict carries data the
@@ -571,6 +582,8 @@ async def stream_chat(
     `role` (PROJ-134): role of the user; decides which MCP servers' tools are offered and callable.
     `lang` (PROJ-134): language code of the user ("de"/"en") for fixed notices and MCP status texts.
     `reservation` (PROJ-154): reserves the LLM in the gateway with the first call; the caller releases it.
+    `tool_log` (PROJ-135): list the caller keeps; every step is appended as it ends, so the steps survive a stream
+    that is cut off (client gone) before the final side-effect dict.
     """
     # PROJ-121: archive tools only for admin / haushalt.
     base_tools = tools.tool_schema(archive_access)
@@ -580,7 +593,7 @@ async def stream_chat(
 
     accumulated_text = ""
     thinking_accumulator: list[str] = []
-    tool_call_log: list[dict] = []
+    tool_call_log: list[dict] = tool_log if tool_log is not None else []
     usage: dict[str, int] = {"prompt_tokens": 0, "completion_tokens": 0}
     rounds = 0
     thinking_start_sent = False
@@ -833,10 +846,14 @@ async def stream_chat(
                 fn = (tc.get("function") or {})
                 tool_name = fn.get("name") or "unknown"
                 raw_args = fn.get("arguments")
+                args_raw: str | None = None
                 if isinstance(raw_args, str):
                     try:
                         args = json.loads(raw_args)
                     except Exception:
+                        args = {}
+                        args_raw = raw_args
+                    if not isinstance(args, dict):
                         args = {}
                 elif isinstance(raw_args, dict):
                     args = raw_args
@@ -853,12 +870,37 @@ async def stream_chat(
                 else:
                     status_text = _build_tool_status(tool_name, args)
                 query_hint = args.get("query") or args.get("command") or ""
-                yield (_sse({
+                # PROJ-135: language-neutral step data (additive fields of the events)
+                is_mcp = bool(mcp_view and mcp_view.owns(tool_name))
+                step_id = tc.get("id") or "call_0"
+                clean_args = steps.sanitize_args(args)
+                status_key, status_params = steps.status_ref(tool_name, args)
+                if is_mcp:
+                    status_key = "mcp"
+                    status_params = dict(zip(("server", "tool"), mcp_view.server_tool(tool_name)))
+                elif isinstance(registry_status, str):
+                    status_key = None       # own status text of a registry entry: shown as delivered
+                cloud, provider = _cloud_info(tool_name, mcp_view if is_mcp else None)
+                started_at = int(time.time() * 1000)
+                t_start = time.monotonic()
+                start_evt: dict[str, Any] = {
                     "type": "tool_start",
                     "tool": tool_name,
                     "status": status_text,
                     "query": query_hint,
-                }), {})
+                    "id": step_id,
+                    "args": clean_args,
+                    "status_key": status_key,
+                    "status_params": status_params,
+                    "origin": "mcp" if is_mcp else "own",
+                    "cloud": cloud,
+                    "started_at": started_at,
+                }
+                if provider:
+                    start_evt["provider"] = provider
+                if args_raw is not None:
+                    start_evt["args_raw"] = steps.sanitize_raw(args_raw)
+                yield (_sse(start_evt), {})
 
                 if calendar_tools.is_calendar_tool(tool_name) and calendar is not None:
                     result = await calendar_tools.execute(tool_name, args, client, calendar)
@@ -898,11 +940,31 @@ async def stream_chat(
                 )
                 metrics.TOOL_CALLS_TOTAL.labels(tool=tool_name, outcome=outcome).inc()
 
+                duration = steps.duration_ms(t_start, time.monotonic())
+                summary = _build_tool_summary(tool_name, ok, result)
+                summary_key, summary_params = steps.summary_ref(tool_name, ok, result, summary)
+                error_key, error_params = steps.error_ref(result) if not ok else (None, {})
                 tool_call_log.append({
+                    "v": steps.STEP_VERSION,
+                    "id": step_id,
                     "tool": tool_name,
-                    "arguments": args,
+                    "origin": "mcp" if is_mcp else "own",
+                    "arguments": clean_args,
+                    **({"args_raw": steps.sanitize_raw(args_raw)} if args_raw is not None else {}),
                     "ok": ok,
                     "result_preview": _preview(result),
+                    "started_at": started_at,
+                    "duration_ms": duration,
+                    "status_key": status_key,
+                    "status_params": status_params,
+                    "status_text": status_text,
+                    "summary_key": summary_key,
+                    "summary_params": summary_params,
+                    "summary_text": summary,
+                    "error_key": error_key,
+                    "error_params": error_params,
+                    "cloud": cloud,
+                    "provider": provider,
                 })
 
                 # Strip internal debug/metadata keys before the LLM sees the
@@ -930,8 +992,13 @@ async def stream_chat(
                     "type": "tool_end",
                     "tool": tool_name,
                     "ok": ok,
+                    "id": step_id,
+                    "duration_ms": duration,
+                    "summary_key": summary_key,
+                    "summary_params": summary_params,
+                    "error_key": error_key,
+                    "error_params": error_params,
                 }
-                summary = _build_tool_summary(tool_name, ok, result)
                 if summary:
                     end_evt["summary"] = summary
                 found.append(f"{tool_name}: {summary}" if summary else tool_name)

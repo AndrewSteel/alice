@@ -9,6 +9,7 @@ Configuration: env MCP_SERVERS = JSON list, one object per server:
   - token_env NAME of the environment variable holding the bearer token (optional). The token itself never
               appears in the repo, a log line, a tool result or the stream.
   - roles     roles that may use the server's tools; missing or empty = only `admin`
+  - cloud     true = the server is a cloud service (PROJ-135: its steps are marked in the chat); optional `provider`
   - tools     optional restriction to these tool names (the server's own names)
 
 The tools of a server are listed per request (cached briefly), only for a user whose role is allowed. An
@@ -46,6 +47,8 @@ class ServerConfig:
     token_env: str = ""
     roles: frozenset = frozenset({"admin"})
     tools: frozenset | None = None
+    cloud: bool = False
+    provider: str | None = None
 
     def token(self) -> str:
         return os.environ.get(self.token_env, "").strip() if self.token_env else ""
@@ -84,7 +87,8 @@ def parse_config(raw: str) -> list[ServerConfig]:
         tools = e.get("tools")
         out.append(ServerConfig(
             name=name, url=str(e["url"]).strip(), token_env=str(e.get("token_env") or "").strip(), roles=roles,
-            tools=frozenset(str(t) for t in tools) if isinstance(tools, list) and tools else None))
+            tools=frozenset(str(t) for t in tools) if isinstance(tools, list) and tools else None,
+            cloud=e.get("cloud") is True, provider=str(e["provider"]).strip() or None if e.get("provider") else None))
     return out
 
 
@@ -278,6 +282,13 @@ class McpView:
 
     def owns(self, exposed: str) -> bool:
         return exposed in self._mapping
+
+    def server_tool(self, exposed: str) -> tuple[str, str]:
+        return self._mapping[exposed]
+
+    def cloud_info(self, exposed: str) -> tuple[bool, str | None]:
+        cfg = self._mgr.servers[self._mapping[exposed][0]].cfg
+        return cfg.cloud, cfg.provider
 
     def status(self, exposed: str, lang: str) -> str:
         server, tool = self._mapping[exposed]

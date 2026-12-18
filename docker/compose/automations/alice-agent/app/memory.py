@@ -504,13 +504,14 @@ async def insert_ha_result(
     user_id: str,
     content: str,
     tool_results: dict | None = None,
+    tool_calls: list[dict] | None = None,
 ) -> None:
-    """Save HA fast-path result. Session stays ha_only."""
+    """Save HA fast-path result. Session stays ha_only. PROJ-135: `tool_calls` holds the fast-path step."""
     await pool().execute(
         """
         WITH ins AS (
-            INSERT INTO alice.messages (session_id, user_id, role, content, tool_results, msg_type)
-            VALUES ($1::uuid, $2, 'assistant', $3, $4::jsonb, 'ha_result')
+            INSERT INTO alice.messages (session_id, user_id, role, content, tool_results, tool_calls, msg_type)
+            VALUES ($1::uuid, $2, 'assistant', $3, $4::jsonb, $5::jsonb, 'ha_result')
         )
         UPDATE alice.sessions
         SET message_count = message_count + 1, last_activity = NOW()
@@ -520,6 +521,7 @@ async def insert_ha_result(
         user_id,
         content,
         json.dumps(tool_results) if tool_results is not None else None,
+        json.dumps(tool_calls) if tool_calls else None,
     )
 
 
