@@ -82,7 +82,6 @@ const en = {
       providerLabel: "Provider",
       argsLabel: "Arguments",
       resultLabel: "Result",
-      errorLabel: "Error",
       durationLabel: "Duration",
       status: {
         generic: "Running {{tool}}…",

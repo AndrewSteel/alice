@@ -65,21 +65,43 @@ def sanitize_args(args: Any) -> dict:
     return _clean(args, _secret_values(), 0)
 
 
+_BEARER = re.compile(r"Bearer\s+[\w.~+/=-]+")
+_JWT_IN_TEXT = re.compile(r"[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]*")
+_SECRET_PAIR = re.compile(
+    r"""(["']?[\w-]*(?:token|password|passwort|secret|api_?key|authorization|credential)[\w-]*["']?\s*[:=]\s*)"""
+    r"""(?:"[^"]*"?|'[^']*'?|[^\s,;}&]+)""", re.IGNORECASE)
+
+
+def sanitize_text(text: Any) -> str:
+    """Free text (status/summary/query/raw arguments): credential values replaced, then cut."""
+    t = text if isinstance(text, str) else str(text)
+    t = _BEARER.sub(HIDDEN, t)
+    t = _JWT_IN_TEXT.sub(HIDDEN, t)
+    t = _SECRET_PAIR.sub(lambda m: m.group(1) + '"' + HIDDEN + '"', t)
+    for sv in _secret_values():
+        t = t.replace(sv, HIDDEN)
+    return _cut(t)
+
+
+def sanitize_params(params: Any) -> Any:
+    """Parameters of a status/summary/error key: every string value cleaned like free text."""
+    if isinstance(params, dict):
+        return {k: sanitize_params(v) for k, v in params.items()}
+    if isinstance(params, (list, tuple)):
+        return [sanitize_params(v) for v in params]
+    return sanitize_text(params) if isinstance(params, str) else params
+
+
 def sanitize_raw(raw: Any) -> str:
     """Arguments that are not valid JSON: raw text, cut and cleaned (EC-3)."""
-    text = raw if isinstance(raw, str) else str(raw)
-    secrets = _secret_values()
-    text = re.sub(r"Bearer\s+[\w.~+/=-]+", HIDDEN, text)
-    for sv in secrets:
-        text = text.replace(sv, HIDDEN)
-    return _clean(text, secrets, 0)
+    return sanitize_text(raw)
 
 
 # ---------------------------------------------------------------------------
 # Status text → key + parameters (mirrors streaming._build_tool_status)
 # ---------------------------------------------------------------------------
 def _p(value: Any) -> str:
-    return _cut("" if value is None else str(value).strip())
+    return sanitize_text("" if value is None else str(value).strip())
 
 
 def status_ref(tool: str, args: dict) -> tuple[str, dict]:
@@ -188,7 +210,7 @@ def duration_ms(started: float, ended: float) -> int:
 def ha_fast_step(parts: list[str], intents: list[Any], results: list[dict], started_at: int, duration: int) -> dict:
     """The HA fast path as one step (AK-26): the recognised command parts, device (entity) and outcome."""
     ok = all(r.get("success") for r in results) if results else True
-    commands = [_cut(str(p).strip()) for p in parts if str(p).strip()]
+    commands = [sanitize_text(str(p).strip()) for p in parts if str(p).strip()]
     entities = [_cut(str(r.get("entity"))) for r in results if r.get("entity")]
     args: dict[str, Any] = {"command": commands}
     if entities:

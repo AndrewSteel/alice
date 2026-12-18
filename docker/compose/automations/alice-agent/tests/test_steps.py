@@ -157,3 +157,19 @@ def test_ha_fast_events_are_cheap():
         step = steps.ha_fast_step(["Licht an"], [I()], [{"entity": "light.kueche", "success": True}], 1, 3)
         steps.ha_fast_events(step)
     assert (time.perf_counter() - t0) / 200 < 0.002
+
+
+# ---- credentials in status/summary fields (AK-8/AK-9) -----------------------------------------------
+def test_status_ref_hides_credentials(monkeypatch):
+    monkeypatch.setenv("MY_API_TOKEN", "supersecretvalue123")
+    assert steps.status_ref("search_documents", {"query": "supersecretvalue123"})[1] == {"query": steps.HIDDEN}
+    assert "abcdef" not in str(steps.status_ref("search_documents", {"query": "Bearer abcdef.ghi"}))
+    assert "supersecretvalue123" not in steps.sanitize_text("Suche nach 'supersecretvalue123'…")
+    assert steps.sanitize_params({"a": ["Bearer xyz.123"]}) == {"a": [steps.HIDDEN]}
+    assert steps.sanitize_text("Suche nach Hund") == "Suche nach Hund"
+
+
+def test_sanitize_raw_hides_secret_fields():
+    out = steps.sanitize_raw('{"query": "Bearer abc.def.ghi", "token":"zzz')
+    assert "zzz" not in out and "abc" not in out
+    assert "hello" in steps.sanitize_raw('{"query": "hello"')

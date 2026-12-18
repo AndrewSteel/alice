@@ -869,7 +869,8 @@ async def stream_chat(
                     status_text = _truncate(registry_status, TOOL_STATUS_MAX_LEN)
                 else:
                     status_text = _build_tool_status(tool_name, args)
-                query_hint = args.get("query") or args.get("command") or ""
+                query_hint = steps.sanitize_text(args.get("query") or args.get("command") or "")
+                status_text = steps.sanitize_text(status_text)
                 # PROJ-135: language-neutral step data (additive fields of the events)
                 is_mcp = bool(mcp_view and mcp_view.owns(tool_name))
                 step_id = tc.get("id") or "call_0"
@@ -880,6 +881,7 @@ async def stream_chat(
                     status_params = dict(zip(("server", "tool"), mcp_view.server_tool(tool_name)))
                 elif isinstance(registry_status, str):
                     status_key = None       # own status text of a registry entry: shown as delivered
+                status_params = steps.sanitize_params(status_params)
                 cloud, provider = _cloud_info(tool_name, mcp_view if is_mcp else None)
                 started_at = int(time.time() * 1000)
                 t_start = time.monotonic()
@@ -943,7 +945,10 @@ async def stream_chat(
                 duration = steps.duration_ms(t_start, time.monotonic())
                 summary = _build_tool_summary(tool_name, ok, result)
                 summary_key, summary_params = steps.summary_ref(tool_name, ok, result, summary)
+                summary = steps.sanitize_text(summary) if summary else summary
+                summary_params = steps.sanitize_params(summary_params)
                 error_key, error_params = steps.error_ref(result) if not ok else (None, {})
+                error_params = steps.sanitize_params(error_params)
                 tool_call_log.append({
                     "v": steps.STEP_VERSION,
                     "id": step_id,

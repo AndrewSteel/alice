@@ -83,7 +83,6 @@ const de = {
       providerLabel: "Anbieter",
       argsLabel: "Angaben",
       resultLabel: "Ergebnis",
-      errorLabel: "Fehler",
       durationLabel: "Dauer",
       status: {
         generic: "Führe {{tool}} aus…",

@@ -159,7 +159,7 @@ export function ToolCallMessage({ message, nested = false }: ToolCallMessageProp
             <>
               <div className={cn(effectiveStatus === "error" && "text-destructive")}>
                 <span className="font-medium">
-                  {effectiveStatus === "error" ? t("chat.step.errorLabel") : t("chat.step.resultLabel")}:{" "}
+                  {t("chat.step.resultLabel")}:{" "}
                 </span>
                 {stepSummaryText(message) || t("chat.step.noResult")}
               </div>
