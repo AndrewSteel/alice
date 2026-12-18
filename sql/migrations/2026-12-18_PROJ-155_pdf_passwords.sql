@@ -1,6 +1,6 @@
 -- PROJ-155: PDF passwords (alice-source-registry). Idempotent.
 -- Apply: docker exec -i postgres psql -U <user> -d alice -v ON_ERROR_STOP=1 < sql/migrations/2026-12-18_PROJ-155_pdf_passwords.sql
-BEGIN
+BEGIN;
 
 -- 27. PDF PASSWORDS (PROJ-155)
 -- Passwords of protected PDFs, kept by alice-source-registry. The password is stored encrypted only
@@ -39,4 +39,4 @@ BEGIN
     END LOOP;
 END $$;
 
-COMMIT
+COMMIT;
