@@ -70,6 +70,7 @@ Ein vollständiger Neuaufbau aller Daten aus den Originalen ist ausdrücklich ak
 | P2 | Mail-Übersicht in der WebApp — Kategorie je Mail im Überblick (PROJ-145) | 4.6 | Roadmap |
 | P2 | Proaktive Mail-Benachrichtigungen bei „Wichtig“ (PROJ-143) | 4.6 | Roadmap |
 | P2 | Wiki-Nachlauf mit Bestand — Zuordnung gegen das gefüllte Wiki prüfen (PROJ-146) | 4.6 | Roadmap |
+| P2 | PDF-Passwörter — Passwortliste in den Einstellungen, geschützte PDFs werden entschlüsselt (PROJ-155) | 4.6 | Planned |
 
 Unterphasen: **4.1** ETL-Kern · **4.2** Mail und Bilder · **4.3** RAG und Wiki · **4.4** Agent-Framework · **4.5** n8n-Ablösung · **4.6** Mail-Überblick und Wiki-Nachbesserung. Bau-Reihenfolge und Abhängigkeiten: `features/INDEX.md`.
 

@@ -1,6 +1,6 @@
 # Features
 
-Nächste freie ID: PROJ-155
+Nächste freie ID: PROJ-156
 
 Ablage wie im Starter Kit der Software Factory: pro Feature ein Ordner `features/PROJ-X-<name>/` mit `spec.md` (WAS, vom Menschen), `design.md` (WIE, Factory) und `qa-report.md` (Testbericht, Factory).
 
@@ -63,12 +63,13 @@ Status: `Roadmap` → `Planned` (Spec fertig) → `Architected` → `In Progress
 | PROJ-152 | 4.4 | Antwortzeit des Chats — Median-Ziel von PROJ-151 (≤ 17,3 s) verfehlt: 22,8 s ohne Thinking, mit Thinking im Alltag etwa doppelt so lang (Thinking in jeder LLM-Runde, im Schnitt 2,7 Tool-Aufrufe je Frage). Ansätze: Thinking nur in der Antwortrunde, weniger Runden (z. B. Suchen in Mails/Dokumenten/Wiki parallel); Messung unter Produktionsbedingungen (Thinking an, Hintergrunddienste laufen); Abhängigkeit von PROJ-151; aufgenommen 2026-12-09 | Verworfen (ersetzt durch PROJ-154) | features/PROJ-152-antwortzeit-chat/ |
 | PROJ-153 | 4.4 | Lücken im HA-Schnellweg (`HA_FAST`) — (1) Fehlerkennung: „Ich sitze im Büro im Dunkeln, mach es mal heller.“ wird als `switch` ohne Raum erkannt statt Licht im Büro; (2) der Schnellweg prüft keine Berechtigung (`check_ha_permission`). Hinweis des Nutzers: Eine Berechtigungsprüfung im Schnellweg würde die Sprachsteuerung heute praktisch unmöglich machen, weil die Sprechererkennung nur eingeschränkt funktioniert — die Prüfung erst nach PROJ-103 (Sprecher-Erkennung verbessern); aufgenommen 2026-12-09 | Roadmap | |
 | PROJ-154 | 4.4 | Vorrang für den Chat im LLM-Gateway — jeder LLM-Aufruf des Chats wartet unter Alltagslast 8 bis 11 s hinter Hintergrundanfragen (v. a. Bildverarbeitung aus PROJ-125), bei rund 5 Aufrufen je Frage etwa 45 s der 61 s Median. Ziel: Chat-Anfragen warten nicht hinter Hintergrunddiensten (z. B. keine neuen Hintergrundanfragen, solange der Chat wartet oder läuft, oder eigener Rechenplatz für den Chat); Messung unter Alltagsbedingungen wie in PROJ-152; ersetzt PROJ-152 (verworfen nach Rollback, Analyse in `features/PROJ-152-antwortzeit-chat/design.md`); aufgenommen 2026-12-09 | Deployed | features/PROJ-154-chat-vorrang-llm-gateway/ |
+| PROJ-155 | 4.6 | PDF-Passwörter — vom Admin gepflegte Passwortliste in den Einstellungen; Text-Extraktion und Vorschaubild probieren die gespeicherten Passwörter bei geschützten PDFs durch, „PDF ist passwortgeschützt“ erst, wenn keins passt; Office-Dateien nicht im Umfang; Abhängigkeit von PROJ-117, PROJ-126, PROJ-122; aufgenommen 2026-12-18 | Planned | features/PROJ-155-pdf-passwoerter/ |
 
 ## Bau-Reihenfolge Phase 4
 
 - **P0:** PROJ-121 → PROJ-115 → PROJ-116 → PROJ-117 → PROJ-118 → PROJ-119 → PROJ-120
 - **P1:** PROJ-122 (braucht PROJ-120) · PROJ-123 → PROJ-124 (braucht PROJ-117) · PROJ-125, PROJ-126 (brauchen PROJ-116) · PROJ-127 → PROJ-128 (brauchen PROJ-119) · PROJ-129 → PROJ-130, PROJ-131, PROJ-132 · PROJ-133 (braucht PROJ-128, PROJ-132) → PROJ-134 (braucht PROJ-133, PROJ-128) → PROJ-151 → PROJ-154 (ersetzt das verworfene PROJ-152) → PROJ-148 (zurückgestellt, Entscheidung nach der Messung von PROJ-154) · PROJ-153 (Berechtigungsprüfung braucht PROJ-103) · PROJ-149, PROJ-150, PROJ-136 (brauchen PROJ-134) · PROJ-135 (braucht PROJ-148)
 - **P2:** PROJ-137 (braucht PROJ-136) · PROJ-138, PROJ-139, PROJ-140, PROJ-141 · PROJ-144 · PROJ-142 (braucht alle übrigen Features der Phasen 4.1–4.5)
-- **Phase 4.6 (Mail-Überblick und Wiki-Nachbesserung):** PROJ-145, PROJ-143 (beide brauchen PROJ-123) · `/refine PROJ-129` (Seitenlink nur, wenn Linktext zu Titel/Alias der Zielseite passt; Kandidatensuche findet Themen auch bei abweichendem Titel) und `/refine PROJ-130` (Zusammenführung von Themen-Dubletten) → PROJ-146. Start der Wiki-Nachbesserung erst, wenn der Bestand vollständig durchgelaufen ist (Bilder aus PROJ-125, Wiki-Bestand aus PROJ-129)
+- **Phase 4.6 (Mail-Überblick und Wiki-Nachbesserung):** PROJ-145, PROJ-143 (beide brauchen PROJ-123) · PROJ-155 (braucht PROJ-117, PROJ-126) · `/refine PROJ-129` (Seitenlink nur, wenn Linktext zu Titel/Alias der Zielseite passt; Kandidatensuche findet Themen auch bei abweichendem Titel) und `/refine PROJ-130` (Zusammenführung von Themen-Dubletten) → PROJ-146. Start der Wiki-Nachbesserung erst, wenn der Bestand vollständig durchgelaufen ist (Bilder aus PROJ-125, Wiki-Bestand aus PROJ-129)
 
 Phase-3-Einträge oben (PROJ-81 bis PROJ-114) sind für Phase 4 zurückgestellt; PROJ-114 ist in PROJ-125 aufgegangen (`docs/PRD.md`, Non-Goals).
