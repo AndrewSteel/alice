@@ -61,6 +61,10 @@ const en = {
       empty: "How can I help?",
       logLabel: "Chat history",
     },
+    queueWait: "Alice is answering another request right now, yours is next.",
+    errors: {
+      llmStalled: "Alice took too long to respond. Please try again.",
+    },
     typing: {
       label: "Alice is replying",
       sr: "Alice is replying...",

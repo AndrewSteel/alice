@@ -37,6 +37,7 @@ export function AppShell() {
     messages,
     isLoading,
     isStreaming,
+    queueWaiting,
     createNewSession,
     selectSession,
     renameSession,
@@ -224,6 +225,7 @@ export function AppShell() {
                     isLoading={isLoading}
                     messagesLoading={messagesLoading}
                     isStreaming={isStreaming}
+                    queueWaiting={queueWaiting}
                   />
                 ) : (
                   <div className="flex items-center justify-center h-full text-muted-foreground">

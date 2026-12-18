@@ -86,6 +86,12 @@ SPEECH_THINKING = {
     "sie": "Warten Sie bitte, ich muss kurz überlegen.",
 }
 
+# Spoken once when the request waits behind another chat request (PROJ-156); replaces the waiting message above.
+SPEECH_QUEUE_WAIT = {
+    "du": "Ich beantworte gerade eine andere Anfrage, warte bitte kurz.",
+    "sie": "Ich beantworte gerade eine andere Anfrage, warten Sie bitte kurz.",
+}
+
 # First-turn greeting waiting messages (llm sessions, PROJ-43).
 # {name} is substituted with the speaker's display_name or "Gast".
 SPEECH_GREETING_THINKING = {

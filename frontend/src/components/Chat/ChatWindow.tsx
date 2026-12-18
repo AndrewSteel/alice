@@ -8,6 +8,7 @@ interface ChatWindowProps {
   isLoading: boolean;
   messagesLoading?: boolean;
   isStreaming?: boolean;
+  queueWaiting?: boolean;
 }
 
 export function ChatWindow({
@@ -15,6 +16,7 @@ export function ChatWindow({
   isLoading,
   messagesLoading,
   isStreaming = false,
+  queueWaiting = false,
 }: ChatWindowProps) {
   return (
     <div className="flex flex-col h-full bg-card">
@@ -23,6 +25,7 @@ export function ChatWindow({
         isLoading={isLoading}
         messagesLoading={messagesLoading}
         isStreaming={isStreaming}
+        queueWaiting={queueWaiting}
       />
     </div>
   );

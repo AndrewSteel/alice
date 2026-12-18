@@ -14,6 +14,7 @@ interface MessageListProps {
   isLoading: boolean;
   messagesLoading?: boolean;
   isStreaming?: boolean;
+  queueWaiting?: boolean;
 }
 
 export function MessageList({
@@ -21,6 +22,7 @@ export function MessageList({
   isLoading,
   messagesLoading,
   isStreaming = false,
+  queueWaiting = false,
 }: MessageListProps) {
   const { t } = useTranslation();
   const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -114,6 +116,12 @@ export function MessageList({
           return <MessageRenderer key={msg.id} message={msg} />;
         })}
         {showTypingIndicator && <TypingIndicator />}
+        {/* PROJ-156: the request waits behind another chat request */}
+        {isStreaming && queueWaiting && (
+          <p role="status" className="px-4 py-1 text-sm text-muted-foreground">
+            {t("chat.queueWait")}
+          </p>
+        )}
       </div>
     </div>
   );

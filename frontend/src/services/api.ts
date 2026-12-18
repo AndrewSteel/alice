@@ -327,8 +327,11 @@ export interface StreamCallbacks {
   onWikiPages?: (ids: string[]) => void;
   /** PROJ-85: one or more timers were just created; each carries its absolute expiry. */
   onTimerCreated?: (created: Array<{ id: string; name: string; expires_at: string }>) => void;
+  /** PROJ-156: the request waits behind another chat request (sent once per request). */
+  onQueueWait?: () => void;
   onDone: () => void;
-  onError: (message: string) => void;
+  /** `code` (PROJ-156): machine-readable cause, e.g. "llm_stalled" (LLM round without progress). */
+  onError: (message: string, code?: string) => void;
 }
 
 export interface StreamHandle {
@@ -344,9 +347,11 @@ interface SseEvent {
     | "vision_results"
     | "wiki_pages"
     | "timer"
+    | "queue_wait"
     | "done"
     | "error";
   content?: string;
+  code?: string;
   tool?: string;
   status?: string;
   summary?: string;
@@ -507,9 +512,13 @@ export function streamChat(
                 callbacks.onTimerCreated?.(evt.created);
               }
               break;
+            case "queue_wait":
+              callbacks.onQueueWait?.();
+              break;
             case "error":
               callbacks.onError(
-                evt.message || "Unbekannter Fehler vom Server."
+                evt.message || "Unbekannter Fehler vom Server.",
+                evt.code
               );
               done = true;
               break;

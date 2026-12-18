@@ -426,6 +426,8 @@ export function useChatSessions(options: UseChatSessionsOptions = {}) {
   const [messagesBySession, dispatch] = useReducer(messagesReducer, {});
   const [isLoading, setIsLoading] = useState(false);
   const [isStreaming, setIsStreaming] = useState(false);
+  // PROJ-156: the running request waits behind another chat request (status line until its next event)
+  const [queueWaiting, setQueueWaiting] = useState(false);
   const [sessionsLoading, setSessionsLoading] = useState(true);
   const [sessionsLoaded, setSessionsLoaded] = useState(false);
   const [messagesLoading, setMessagesLoading] = useState(false);
@@ -695,6 +697,7 @@ export function useChatSessions(options: UseChatSessionsOptions = {}) {
 
       let textResponseFired = false;
       const appendToken = (token: string) => {
+        setQueueWaiting(false);
         if (!textResponseFired) {
           textResponseFired = true;
           options.onTextResponse?.();
@@ -709,6 +712,7 @@ export function useChatSessions(options: UseChatSessionsOptions = {}) {
       };
 
       const appendThinking = (chunk: string) => {
+        setQueueWaiting(false);
         dispatch({
           type: "thinking",
           sessionId,
@@ -719,6 +723,7 @@ export function useChatSessions(options: UseChatSessionsOptions = {}) {
       };
 
       const handleToolStart = (tool: string, status?: string) => {
+        setQueueWaiting(false);
         dispatch({
           type: "tool_start",
           sessionId,
@@ -734,6 +739,7 @@ export function useChatSessions(options: UseChatSessionsOptions = {}) {
       };
 
       const finishStream = () => {
+        setQueueWaiting(false);
         streamingSessionRef.current = null;
         isStreamingRef.current = false;
         abortRef.current = null;
@@ -741,11 +747,13 @@ export function useChatSessions(options: UseChatSessionsOptions = {}) {
         dispatch({ type: "done", sessionId });
       };
 
-      const handleError = (errMsg: string) => {
+      const handleError = (errMsg: string, code?: string) => {
+        setQueueWaiting(false);
         dispatch({
           type: "error",
           sessionId,
-          errMsg,
+          // PROJ-156: the agent gave up on a hanging LLM round — own text in the user's language
+          errMsg: code === "llm_stalled" ? i18n.t("chat.errors.llmStalled") : errMsg,
           id: newId(),
           createdAt: Date.now(),
         });
@@ -774,6 +782,7 @@ export function useChatSessions(options: UseChatSessionsOptions = {}) {
               );
             }
           },
+          onQueueWait: () => setQueueWaiting(true),
           onDone: finishStream,
           onError: handleError,
         },
@@ -796,6 +805,7 @@ export function useChatSessions(options: UseChatSessionsOptions = {}) {
 
     abort?.();
     setIsStreaming(false);
+    setQueueWaiting(false);
 
     if (sessionId) {
       markStreamAborted(sessionId);
@@ -899,6 +909,7 @@ export function useChatSessions(options: UseChatSessionsOptions = {}) {
     messages,
     isLoading,
     isStreaming,
+    queueWaiting,
     createNewSession,
     selectSession,
     renameSession,

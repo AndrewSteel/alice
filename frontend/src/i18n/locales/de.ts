@@ -62,6 +62,10 @@ const de = {
       empty: "Wie kann ich helfen?",
       logLabel: "Chatverlauf",
     },
+    queueWait: "Alice beantwortet gerade eine andere Anfrage, deine ist als naechstes dran.",
+    errors: {
+      llmStalled: "Alice hat zu lange nicht geantwortet. Bitte versuche es noch einmal.",
+    },
     typing: {
       label: "Alice antwortet",
       sr: "Alice antwortet...",

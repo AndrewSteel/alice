@@ -12,6 +12,7 @@ The service is mounted by nginx under /api/stream/* (PROJ-32).
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import os
@@ -25,7 +26,7 @@ from fastapi.responses import Response, StreamingResponse
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel, Field, field_validator
 
-from . import (admin_dashboard, calendar_tools, ha_path, ha_tool, lists_replies, lists_tools, mcp_client, memory,
+from . import (admin_dashboard, calendar_tools, ha_path, ha_tool, liveness, lists_replies, lists_tools, mcp_client, memory,
                metrics, streaming, tools)
 from . import timer_scheduler as _timer_scheduler
 from . import timers as _timers
@@ -612,7 +613,7 @@ async def stream_chat_endpoint(
                 yield b"data: [DONE]\n\n"
                 return
 
-            async for sse_bytes, side_effect in streaming.stream_chat(
+            async with contextlib.aclosing(liveness.with_heartbeat(streaming.stream_chat(
                 user_message=user_message,
                 history=history,
                 system_prompt=llm_system_prompt,
@@ -626,14 +627,20 @@ async def stream_chat_endpoint(
                 reservation=reservation,
                 # PROJ-132: no URLs in spoken answers (Voice PE)
                 strip_links=bool(source and (source == "esphome" or source.startswith("esphome:"))),
-            ):
-                # Detect client disconnect — stop iterating gracefully.
-                if await request.is_disconnected():
-                    logger.info("Client disconnected mid-stream", extra=log_extra)
-                    break
-                yield sse_bytes
-                if side_effect:
-                    side = side_effect
+            ))) as steps:
+                async for step in steps:
+                    # Detect client disconnect — stop iterating gracefully.
+                    if await request.is_disconnected():
+                        logger.info("Client disconnected mid-stream", extra=log_extra)
+                        break
+                    if step is None:
+                        # PROJ-156: sign of life (SSE comment, ignored by all readers)
+                        yield liveness.HEARTBEAT_LINE
+                        continue
+                    sse_bytes, side_effect = step
+                    yield sse_bytes
+                    if side_effect:
+                        side = side_effect
             final_text = side.get("final_text", "")
             tool_calls_log = side.get("tool_calls", [])
             usage = side.get("usage", usage)
