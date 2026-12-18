@@ -24,6 +24,7 @@ import json
 import logging
 import os
 import re
+import uuid
 from typing import Any, AsyncIterator
 
 import httpx
@@ -43,11 +44,39 @@ CHAT_MODEL = os.environ.get("LLM_MODEL_CHAT", "").strip() or OLLAMA_MODEL
 CHAT_COMPLETIONS_URL = f"{OLLAMA_URL}/v1/chat/completions"
 
 
-def _auth_headers() -> dict[str, str]:
+def _auth_headers(reservation: "Reservation | None" = None) -> dict[str, str]:
     h = {"Content-Type": "application/json"}
     if OLLAMA_API_KEY:
         h["Authorization"] = f"Bearer {OLLAMA_API_KEY}"
+    if reservation is not None:
+        h[RESERVATION_HEADER] = reservation.id
+        reservation.used = True
     return h
+
+
+# PROJ-154: the whole agent request reserves the LLM in the gateway. The first LLM call that carries this
+# header starts the reservation (no extra LLM call, nothing for requests that never reach the LLM); the
+# request ends it with DELETE. The gateway also drops it by itself after 5 minutes.
+RESERVATION_HEADER = "X-Alice-Reservation"
+RESERVATION_RELEASE_TIMEOUT_SECONDS = float(os.environ.get("RESERVATION_RELEASE_TIMEOUT_SECONDS", "5"))
+
+
+class Reservation:
+    """LLM reservation of one agent request. `release()` is a no-op when no LLM call was made."""
+
+    def __init__(self) -> None:
+        self.id = uuid.uuid4().hex
+        self.used = False
+
+    async def release(self) -> None:
+        if not self.used:
+            return
+        self.used = False
+        try:
+            async with httpx.AsyncClient(timeout=RESERVATION_RELEASE_TIMEOUT_SECONDS) as client:
+                await client.delete(f"{OLLAMA_URL}/v1/reservations/{self.id}", headers=_auth_headers())
+        except Exception as exc:  # the gateway ends the reservation by itself after its time limit
+            logger.warning("LLM reservation %s not released: %r", self.id, exc)
 
 
 # PROJ-37: stream the model's reasoning tokens (delta.reasoning_content) to the
@@ -407,6 +436,7 @@ async def stream_chat(
     strip_links: bool = False,
     role: str | None = None,
     lang: str = "de",
+    reservation: Reservation | None = None,
 ) -> AsyncIterator[tuple[bytes, dict]]:
     """
     Yields (sse_bytes, side_effect_dict). side_effect_dict carries data the
@@ -422,6 +452,7 @@ async def stream_chat(
     `strip_links` (PROJ-132): spoken answers (Voice PE) carry no URLs, a Markdown link is reduced to its text.
     `role` (PROJ-134): role of the user; decides which MCP servers' tools are offered and callable.
     `lang` (PROJ-134): language code of the user ("de"/"en") for fixed notices and MCP status texts.
+    `reservation` (PROJ-154): reserves the LLM in the gateway with the first call; the caller releases it.
     """
     # PROJ-121: archive tools only for admin / haushalt.
     base_tools = tools.tool_schema(archive_access)
@@ -515,7 +546,7 @@ async def stream_chat(
                     "POST",
                     CHAT_COMPLETIONS_URL,
                     json=payload,
-                    headers=_auth_headers(),
+                    headers=_auth_headers(reservation),
                 ) as resp:
                     if resp.status_code != 200:
                         body = (await resp.aread()).decode("utf-8", errors="replace")[:500]

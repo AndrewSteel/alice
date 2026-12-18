@@ -39,6 +39,7 @@ class FakeGateway:
         }
         self.down = False  # raise a connect error
         self.status = 200
+        self.preempt = 0  # PROJ-154: the next N calls are aborted by the gateway for a chat request
 
     def push(self, task: str, *answers):
         self.queues[task].extend(answers)
@@ -49,6 +50,10 @@ class FakeGateway:
     def handler(self, request: httpx.Request) -> httpx.Response:
         if self.down:
             raise httpx.ConnectError("gateway down", request=request)
+        if self.preempt > 0:
+            self.preempt -= 1
+            return httpx.Response(503, headers={"x-alice-preempted": "1"}, json={
+                "error": {"code": "preempted_by_chat", "message": "x", "type": "preempted"}})
         body = json.loads(request.content)
         system = body["messages"][0]["content"]
         task = system.split("\n", 1)[0].removeprefix("TASK: ").strip()

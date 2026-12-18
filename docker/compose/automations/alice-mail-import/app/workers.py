@@ -164,6 +164,10 @@ class InvalidAnswer(Exception):
     pass
 
 
+class Preempted(Exception):
+    """PROJ-154: the gateway aborted the request for a chat reservation: no failed attempt, no pause."""
+
+
 SYSTEM_PROMPT = """Du ordnest E-Mails eines Privathaushalts ein.
 Antworte ausschließlich mit einem JSON-Objekt: {"category": "<Kategorie>", "summary": "<Zusammenfassung>"}.
 Kategorien:
@@ -311,6 +315,8 @@ class ClassifyWorker(_Loop):
             raise LlmUnavailable(f"Zeitüberschreitung beim LLM-Gateway ({exc.__class__.__name__})") from None
         except httpx.TransportError as exc:
             raise LlmUnavailable(f"LLM-Gateway nicht erreichbar ({exc.__class__.__name__})") from None
+        if r.status_code == 503 and r.headers.get("x-alice-preempted") == "1":
+            raise Preempted("LLM-Gateway hat die Anfrage für den Chat abgebrochen")
         if r.status_code in (401, 403):
             raise LlmUnavailable(f"LLM-Gateway lehnt den Schlüssel ab ({r.status_code})")
         if r.status_code == 429 or r.status_code >= 500:
@@ -333,6 +339,10 @@ class ClassifyWorker(_Loop):
         prompt = build_prompt(doc.get("frontmatter") or {}, doc.get("content") or "", self.s.classify_chars)
         try:
             fields = await self.ask(prompt)
+        except Preempted:
+            self.stats["preempted"] = self.stats.get("preempted", 0) + 1
+            logger.info("Classification of %s aborted for a chat request, handed back", sid)
+            return await self.release(sid, token)
         except LlmUnavailable as exc:
             # AK-31: classify failed with backoff; import and markdown are not affected
             if self.llm_paused_until <= time.monotonic():

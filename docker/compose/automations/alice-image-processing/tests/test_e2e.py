@@ -8,6 +8,7 @@ import os
 import pathlib
 import subprocess
 import sys
+import time
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
@@ -18,7 +19,7 @@ from app.registry import RegistryClient
 from app.store import Store
 from app.worker import Describer, Locator
 
-from .conftest import LONG_DESCRIPTION, make_image
+from .conftest import LONG_DESCRIPTION, PREEMPTED, make_image
 
 DSN = os.environ.get("TEST_POSTGRES_DSN")
 ROOT = pathlib.Path(__file__).resolve().parents[5]
@@ -502,6 +503,24 @@ async def test_vision_errors_retry_by_backoff(env, gateway, fault):  # AK-26
     st = await stage(env, sid)
     assert st["state"] == "failed" and st["attempts"] == 1 and st["next_retry_at"] is not None
     assert await doc(env, sid) == before
+
+
+async def test_preempted_three_times_no_failed_attempt_then_described(env, gateway):  # PROJ-154 AK-12
+    await backlog_boundary_now(env)
+    sid = await env.register()
+    gateway.answers.extend([PREEMPTED] * 3)
+    for _ in range(3):
+        t0 = time.monotonic()
+        await env.describer.step()
+        await env.describer.wait_idle()
+        st = await stage(env, sid)
+        assert st["state"] != "failed" and st["attempts"] == 0
+        assert env.describer.llm_paused_until <= t0  # no pause
+    await describe_all(env)
+    st = await stage(env, sid)
+    assert st["state"] == "done" and st["attempts"] == 0
+    assert len(gateway.requests) == 4
+    assert env.describer.stats["preempted"] == 3
 
 
 # ---------------------------------------------------------------- title

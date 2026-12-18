@@ -57,6 +57,7 @@ class FakeGateway:
         self.script = lambda req: {"pages": []}
         self.down = False
         self.slow = False
+        self.preempt = 0  # PROJ-154: the next N calls are aborted by the gateway for a chat request
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         if self.down:
@@ -64,6 +65,11 @@ class FakeGateway:
         if self.slow:
             raise httpx.ReadTimeout("slow")
         body = json.loads(request.content)
+        if self.preempt > 0:
+            self.preempt -= 1
+            self.preempted_calls = getattr(self, "preempted_calls", 0) + 1
+            return httpx.Response(503, headers={"x-alice-preempted": "1"}, json={
+                "error": {"code": "preempted_by_chat", "message": "x", "type": "preempted"}})
         self.calls.append(body)
         self.headers.append(dict(request.headers))
         out = self.script({"system": body["messages"][0]["content"], "user": body["messages"][1]["content"],

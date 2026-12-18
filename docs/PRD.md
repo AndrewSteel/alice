@@ -54,9 +54,9 @@ Ein vollständiger Neuaufbau aller Daten aus den Originalen ist ausdrücklich ak
 | P1 | Agent-Kern ausbauen — Tool-Registry mit MCP-Anbindung, robuste Tool-Schleife, Antwortregeln, HA-Tool ohne n8n (PROJ-134) | 4.4 | Deployed |
 | P1 | Antwortqualität des Chats — Suchpflicht, Quellen vom System, bessere Mail-Treffer (PROJ-151) | 4.4 | Deployed |
 | P1 | Antwortzeit des Chats — Thinking nur in der ersten und der Antwortrunde, weniger Runden, Messung unter Alltagsbedingungen (PROJ-152) | 4.4 | Verworfen (ersetzt durch PROJ-154) |
-| P1 | Vorrang für den Chat im LLM-Gateway — Hintergrundanfragen abbrechen, LLM für die Agenten-Anfrage reservieren (PROJ-154) | 4.4 | Planned |
+| P1 | Vorrang für den Chat im LLM-Gateway — Hintergrundanfragen abbrechen, LLM für die Agenten-Anfrage reservieren (PROJ-154) | 4.4 | Deployed |
 | P2 | Lücken im HA-Schnellweg — Fehlerkennung, Berechtigungsprüfung erst nach besserer Sprechererkennung (PROJ-153) | 4.4 | Roadmap |
-| P1 | Planung und Sub-Agents (PROJ-148) | 4.4 | Roadmap |
+| P1 | Planung und Sub-Agents (PROJ-148) | 4.4 | Verworfen |
 | P2 | Ausführungsprotokoll mit Admin-Ansicht (PROJ-149) | 4.4 | Roadmap |
 | P2 | Home Assistant über MCP — Sensoren, Verlauf, Automationen (PROJ-150) | 4.4 | Roadmap |
 | P1 | Agent-Schritte im Chat sichtbar (PROJ-135) | 4.4 | Roadmap |
@@ -70,6 +70,7 @@ Ein vollständiger Neuaufbau aller Daten aus den Originalen ist ausdrücklich ak
 | P2 | Mail-Übersicht in der WebApp — Kategorie je Mail im Überblick (PROJ-145) | 4.6 | Roadmap |
 | P2 | Proaktive Mail-Benachrichtigungen bei „Wichtig“ (PROJ-143) | 4.6 | Roadmap |
 | P2 | Wiki-Nachlauf mit Bestand — Zuordnung gegen das gefüllte Wiki prüfen (PROJ-146) | 4.6 | Roadmap |
+| P2 | PDF-Passwörter — Passwortliste in den Einstellungen, geschützte PDFs werden entschlüsselt (PROJ-155) | 4.6 | Planned |
 
 Unterphasen: **4.1** ETL-Kern · **4.2** Mail und Bilder · **4.3** RAG und Wiki · **4.4** Agent-Framework · **4.5** n8n-Ablösung · **4.6** Mail-Überblick und Wiki-Nachbesserung. Bau-Reihenfolge und Abhängigkeiten: `features/INDEX.md`.
 
