@@ -16,7 +16,8 @@ from .config import Settings
 from .errors import PermanentError, TransientError
 from .extractor import Extractor
 from .formats import office
-from .registry import RegistryClient, RegistryConflict, RegistryError, RegistryUnavailable
+from .registry import (RegistryClient, RegistryConflict, RegistryError, RegistryKeyProblem,
+                       RegistryUnavailable)
 from .text import Result, detect_language
 
 logger = logging.getLogger("alice-text-extraction")
@@ -207,8 +208,24 @@ class Worker:
             entry["progress"] = text
 
         office.source_id.set(sid)  # for log messages of the readers (copied into the worker thread)
+        loop = asyncio.get_running_loop()
+
+        def passwords() -> list[tuple[int, str]]:
+            """Called from the reader thread, only for a PDF that needs a password."""
+            return asyncio.run_coroutine_threadsafe(self.registry.pdf_passwords(sid), loop).result(
+                self.s.registry_timeout_seconds + 5)
+
         try:
-            result: Result = await asyncio.to_thread(self.extractor.extract, path, progress)
+            result: Result = await asyncio.to_thread(self.extractor.extract, path, progress, passwords)
+        except RegistryKeyProblem:
+            # key missing/wrong: not the document's fault, try again later instead of a final failure (EC-8)
+            logger.warning("PDF password list not readable (key missing or wrong) for %s", sid)
+            return await self._transient(sid, token, "PDF ist passwortgeschützt")
+        except (RegistryUnavailable, RegistryError) as exc:
+            logger.warning("PDF passwords of %s not available now: %s", sid, exc.__class__.__name__)
+            await self._finish(self.registry.release, sid, token)
+            self.stats["released"] += 1
+            return "released"
         except PermanentError as exc:
             logger.warning("Extraction of %s failed permanently: %s", sid, exc)
             await self._finish(self.registry.fail, sid, token, str(exc), True)
@@ -246,6 +263,11 @@ class Worker:
             return "released"
         except RegistryError as exc:
             return await self._transient(sid, token, f"Schreiben abgelehnt: {exc}"[:500])
+        if result.password_id is not None:
+            try:
+                await self.registry.pdf_password_used(sid, result.password_id)
+            except Exception as exc:  # only the counter/event is missing; the document is fine
+                logger.warning("Could not report the used PDF password of %s: %s", sid, exc.__class__.__name__)
         await self._finish(self.registry.done, sid, token)
         self.stats["done"] += 1
         logger.info("Extracted %s (%s%s)", sid, result.method, ", empty" if result.empty else "")

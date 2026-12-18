@@ -49,7 +49,7 @@ async def env(tmp_path, settings):
     rmain, rconfig, rservice = _load_registry()
     pool = await asyncpg.create_pool(dsn=DSN, min_size=1, max_size=10)
     async with pool.acquire() as con:
-        await con.execute("TRUNCATE alice.sources CASCADE")
+        await con.execute("TRUNCATE alice.sources, alice.pdf_passwords CASCADE")
     repo = tmp_path / "sot"
     repo.mkdir()
     reg = rservice.Registry(rconfig.Settings(repo_path=str(repo), postgres_dsn=DSN), pool, None)
@@ -233,3 +233,26 @@ async def test_manual_content_extraction_updated(env, settings, extractor, nas):
     assert "Stadtwerke (geprüft)" in d["content"] and "Gescannter Text" not in d["content"]
     assert d["frontmatter"]["extraction"] == {"method": "ocr", "ocr_pages": [1, 2], "empty": False}
     assert git(env.repo, "log", "-1", "--format=%s").startswith(f"extract: {sid}")
+
+
+async def test_password_flow(env, settings, extractor, nas, caplog):  # PROJ-155 AK-13, AK-16, AK-17, AK-20, AK-30
+    from cryptography.fernet import Fernet
+
+    env.reg.s.pdf_password_key = Fernet.generate_key().decode()
+    async with env.pool.acquire() as con:
+        await con.execute("TRUNCATE alice.pdf_passwords CASCADE")
+    path = make_pdf(nas / "share" / "bank.pdf", [DE], password="Zq9-pw")
+    sid = await env.register(path, "bank.pdf")
+    await run(env, env.make_worker(extractor))
+    assert (await stage(env, sid))["state"] == "failed_permanent"
+    await env.reg.pdf_pw_create("Zq9-pw", "Bank", "Anna")  # retries the source (AK-21)
+    assert (await stage(env, sid))["state"] == "pending"
+    await run(env, env.make_worker(extractor))
+    assert (await stage(env, sid))["state"] == "done"
+    assert (await stage(env, sid, "classify"))["state"] == "pending"
+    assert (await env.reg.pdf_pw_list())["items"][0]["decrypted_count"] == 1
+    async with env.pool.acquire() as con:
+        msgs = [r["message"] for r in await con.fetch("SELECT message FROM alice.source_events WHERE source_id = $1", sid)]
+    assert "Mit PDF-Passwort ‚Bank‘ entschlüsselt" in msgs
+    assert "Zq9-pw" not in (await doc(env, sid))["content"] and "Zq9-pw" not in " ".join(msgs)
+    assert "Zq9-pw" not in caplog.text

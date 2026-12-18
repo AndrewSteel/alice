@@ -67,6 +67,11 @@ class Runner:
             if rc == 0:
                 if not os.path.isfile(out) or os.path.getsize(out) == 0:
                     raise TransientError("Erstellung ohne Ergebnis beendet")
+                try:  # PROJ-155: entry of the PDF password list that opened the file
+                    with open(out + ".pw") as f:
+                        job["password_id"] = int(f.read().strip())
+                except (OSError, ValueError):
+                    pass
                 with open(out, "rb") as f:
                     return f.read()
             if rc == 3:

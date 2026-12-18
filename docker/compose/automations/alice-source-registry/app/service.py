@@ -22,6 +22,7 @@ from . import markdown as md
 from .config import Settings
 from .gitrepo import HAND, PIPELINE, GitError, GitRepo, RepoBusy, RepoForeign, RepoUnavailable
 from .text_check import looks_binary
+from .pdfpasswords import PdfPasswordMixin
 from .wiki import WikiMixin
 from .workqueue import WorkQueue
 
@@ -75,7 +76,7 @@ def _discarded(src: dict) -> dict:
     return {"id": src["id"], "path": src["path"], "changed": False, "commit": None, "reset": [], "discarded": True}
 
 
-class Registry(WikiMixin):
+class Registry(WikiMixin, PdfPasswordMixin):
     def __init__(self, settings: Settings, pool, redis_client=None):
         self.s = settings
         self.pool = pool

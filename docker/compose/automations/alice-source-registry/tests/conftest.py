@@ -75,7 +75,7 @@ async def pool():
 
     p = await asyncpg.create_pool(dsn=DSN, min_size=1, max_size=10)
     async with p.acquire() as con:
-        await con.execute("TRUNCATE alice.sources CASCADE")
+        await con.execute("TRUNCATE alice.sources, alice.pdf_passwords CASCADE")
         await con.execute("DELETE FROM alice.pipeline_stages WHERE NOT (name = ANY($1::text[]))",
                           list(DEFAULT_STAGES))
     yield p

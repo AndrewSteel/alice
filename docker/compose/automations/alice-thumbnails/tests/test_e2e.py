@@ -62,7 +62,7 @@ async def env(tmp_path, settings, nas):
     async with pool.acquire() as con:
         await con.execute(MIGRATION.read_text())  # idempotent on top of init-schema.sql
         await con.execute(MIGRATION.read_text())
-        await con.execute("TRUNCATE alice.sources CASCADE")
+        await con.execute("TRUNCATE alice.sources, alice.pdf_passwords CASCADE")
         await con.execute("TRUNCATE alice.thumbnail_state")
     repo = tmp_path / "sot"
     repo.mkdir()
@@ -326,3 +326,24 @@ async def test_deleted_keeps_thumbnail_and_reappears(env):  # AK-29
                            complete=True)
     assert not (await env.reg.get_source(sid))["deleted"]
     assert (await stage(env, sid))["state"] == "done" and os.path.exists(file_of(env, sid))
+
+
+async def test_password_pdf_decrypted(env):  # PROJ-155 AK-14, AK-15, AK-16
+    from cryptography.fernet import Fernet
+
+    env.reg.s.pdf_password_key = Fernet.generate_key().decode()
+    async with env.pool.acquire() as con:
+        await con.execute("TRUNCATE alice.pdf_passwords CASCADE")
+    ok = await env.register("bank.pdf", maker=lambda p: make_pdf(p, password="Zq9-pw"))
+    other = await env.register("fremd.pdf", maker=lambda p: make_pdf(p, password="nope"))
+    await run_all(env.w)
+    assert (await stage(env, ok))["state"] == "failed_permanent"  # empty list
+    await env.reg.pdf_pw_create("unused", None, "Anna")
+    await env.reg.pdf_pw_create("Zq9-pw", "Bank", "Anna")
+    await run_all(env.w)
+    a, b = await stage(env, ok), await stage(env, other)
+    assert a["state"] == "done"
+    assert b["state"] == "failed_permanent" and b["last_error"] == "PDF ist passwortgeschützt"
+    counts = {i["label"]: i["decrypted_count"] for i in (await env.reg.pdf_pw_list())["items"]}
+    assert counts == {None: 0, "Bank": 1}
+    assert len(env.storage.files()) == 1

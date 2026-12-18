@@ -47,6 +47,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from . import markdown as md
 from .config import Settings
 from .gitrepo import RepoUnavailable
+from .pdfpasswords import Duplicate, KeyProblem
 from .wiki import WikiPathInvalid
 from .service import Conflict, Invalid, Locked, NotFound, Registry
 
@@ -140,6 +141,16 @@ async def _invalid(_, exc):
 async def _unavailable(_, exc):
     # Not a failed attempt: workers release their work and try again later (AK-30).
     return _error(503, "repo_unavailable", exc)
+
+
+@app.exception_handler(KeyProblem)
+async def _key_problem(_, exc):
+    return _error(503, "pdf_key_unavailable", exc)
+
+
+@app.exception_handler(Duplicate)
+async def _duplicate(_, exc):
+    return JSONResponse(status_code=409, content={"error": "duplicate", "detail": str(exc), "label": exc.label})
 
 
 @app.exception_handler(md.InvalidDocument)
@@ -486,6 +497,55 @@ async def rebuild_release(body: RebuildReleaseIn, request: Request):
 @app.post("/sources/{source_id}/events")
 async def add_event(source_id: str, body: EventIn, request: Request):
     return await _reg(request).add_event(source_id, body.level, body.event, body.message)
+
+
+class PdfPasswordIn(BaseModel):
+    password: str | None = None
+    label: str | None = None
+    admin: str = Field("admin", min_length=1, max_length=200)
+
+
+class PdfPasswordUsedIn(BaseModel):
+    password_id: int
+    stage: str = Field(..., pattern=STAGE_PATTERN)
+
+
+@app.get("/pdf-passwords")
+async def pdf_pw_list(request: Request):
+    return await _reg(request).pdf_pw_list()
+
+
+@app.post("/pdf-passwords")
+async def pdf_pw_create(body: PdfPasswordIn, request: Request):
+    if body.password is None:
+        raise Invalid("Das Passwort fehlt")
+    return await _reg(request).pdf_pw_create(body.password, body.label, body.admin)
+
+
+@app.put("/pdf-passwords/{pw_id}")
+async def pdf_pw_update(pw_id: int, body: PdfPasswordIn, request: Request):
+    return await _reg(request).pdf_pw_update(pw_id, body.password, body.label,
+                                             "label" in body.model_fields_set, body.admin)
+
+
+@app.delete("/pdf-passwords/{pw_id}")
+async def pdf_pw_delete(pw_id: int, request: Request):
+    return await _reg(request).pdf_pw_delete(pw_id)
+
+
+@app.get("/pdf-passwords/{pw_id}/reveal")
+async def pdf_pw_reveal(pw_id: int, request: Request):
+    return await _reg(request).pdf_pw_reveal(pw_id)
+
+
+@app.get("/sources/{source_id}/pdf-passwords")
+async def pdf_pw_candidates(source_id: str, request: Request):
+    return await _reg(request).pdf_pw_candidates(source_id)
+
+
+@app.post("/sources/{source_id}/pdf-passwords/used")
+async def pdf_pw_used(source_id: str, body: PdfPasswordUsedIn, request: Request):
+    return await _reg(request).pdf_pw_used(source_id, body.password_id, body.stage)
 
 
 @app.get("/maintenance/repo-check")

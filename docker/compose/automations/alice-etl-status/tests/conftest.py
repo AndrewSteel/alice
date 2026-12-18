@@ -217,7 +217,7 @@ async def env(tmp_path, settings, keys):
     rmain, rservice, rconfig = _load_registry()
     pool = await asyncpg.create_pool(dsn=DSN, min_size=1, max_size=20)
     async with pool.acquire() as con:
-        await con.execute("TRUNCATE alice.sources, alice.doc_documents CASCADE")
+        await con.execute("TRUNCATE alice.sources, alice.doc_documents, alice.pdf_passwords CASCADE")
         await con.execute("DELETE FROM alice.pipeline_stages WHERE NOT (name = ANY($1::text[]))", list(DEFAULT_STAGES))
         for uid, name, role in USERS.values():
             await con.execute("INSERT INTO alice.users (id, username, role, is_active) VALUES ($1::uuid, $2, $3, TRUE) "

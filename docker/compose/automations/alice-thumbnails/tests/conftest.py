@@ -88,6 +88,19 @@ class FakeRegistry:
         self.down = False
         self.claims: list[dict] = []
         self.conflict_done = False
+        self.passwords: list[list] = []
+        self.key_problem = False
+
+    async def pdf_passwords(self, sid):
+        from app.registry import RegistryKeyProblem
+
+        self.calls.append(("pdf_passwords", sid))
+        if self.key_problem:
+            raise RegistryKeyProblem("key")
+        return [list(p) for p in self.passwords]
+
+    async def pdf_password_used(self, sid, password_id):
+        self.calls.append(("used", sid, password_id))
 
     def add(self, sid, kind="document", path=None, created=None, title=None, content="", frontmatter=None,
             paths=None):

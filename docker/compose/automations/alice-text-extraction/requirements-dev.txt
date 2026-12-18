@@ -5,4 +5,5 @@ pytest-asyncio>=0.23,<0.25
 # end-to-end tests load the real register code (../alice-source-registry) in-process
 asyncpg>=0.29,<0.31
 PyYAML>=6.0,<7.0
+cryptography>=42,<46
 tzdata

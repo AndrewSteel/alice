@@ -268,3 +268,35 @@ export const etlApi = {
   gaps: (id: number, level: number, limit: number, offset: number) =>
     request<Page<ReconcileGap>>(`/reconcile/results/${id}/gaps`, {}, { level, limit, offset }),
 };
+
+// ---------------------------------------------------------------- PDF passwords (PROJ-155)
+export interface PdfPasswordEntry {
+  id: number;
+  label: string | null;
+  decrypted_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PdfPasswordList {
+  key_ok: boolean;
+  items: PdfPasswordEntry[];
+}
+
+export const pdfPasswordsApi = {
+  list: () => request<PdfPasswordList>("/pdf-passwords"),
+  create: (password: string, label: string | null) =>
+    request<{ id: number; retried: number }>("/pdf-passwords", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password, label }),
+    }),
+  update: (id: number, changes: { password?: string; label?: string | null }) =>
+    request<{ id: number; retried: number }>(`/pdf-passwords/${id}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(changes),
+    }),
+  remove: (id: number) => request<{ id: number }>(`/pdf-passwords/${id}`, { method: "DELETE" }),
+  reveal: (id: number) => request<{ id: number; password: string }>(`/pdf-passwords/${id}/reveal`),
+};

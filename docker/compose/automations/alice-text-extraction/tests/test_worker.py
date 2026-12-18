@@ -97,7 +97,7 @@ async def test_transient_error(settings, registry, nas):  # AK-23
 
 async def test_unexpected_error_is_transient(settings, registry, nas):
     class Boom:
-        def extract(self, path, progress=None):
+        def extract(self, path, progress=None, passwords=None):
             raise MemoryError()
 
     registry.add("src000000001", [write(nas / "share" / "a.txt", "x")])
@@ -146,7 +146,7 @@ async def test_deleted_while_reading(settings, registry, nas):  # EC-9
     path = write(nas / "share" / "a.txt", "x")
 
     class Vanish:
-        def extract(self, p, progress=None):
+        def extract(self, p, progress=None, passwords=None):
             os.remove(p)
             raise FileNotFoundError(p)
 
@@ -264,3 +264,21 @@ def test_http_health_unhealthy_without_registry(monkeypatch):  # AK-35 via the i
         assert "Register nicht erreichbar" in h.json()["errors"][0]
         s = c.get("/status").json()
         assert s["concurrency"] == 2 and s["active"] == []
+
+
+async def test_password_found_reports_entry(settings, registry, extractor, nas):  # PROJ-155 AK-13, AK-16, AK-17
+    path = make_pdf(nas / "share" / "s.pdf", [DE], password="A")
+    registry.passwords = [(1, "X"), (2, "A")]
+    registry.add("src000000001", [path])
+    await drain(worker(settings, registry, extractor))
+    assert registry.state["src000000001"] == "done"
+    assert [c for c in registry.calls if c[0] == "used"] == [("used", "src000000001", 2)]
+    assert "A" not in registry.written["src000000001"]["fields"].get("extraction", {}).values()
+
+
+async def test_password_key_problem_is_transient(settings, registry, extractor, nas):  # PROJ-155 EC-8
+    path = make_pdf(nas / "share" / "s.pdf", [DE], password="A")
+    registry.key_problem = True
+    registry.add("src000000001", [path])
+    await drain(worker(settings, registry, extractor))
+    assert [c for c in registry.calls if c[0] == "fail"] == [("fail", "src000000001", "PDF ist passwortgeschützt", False)]

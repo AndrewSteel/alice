@@ -80,6 +80,20 @@ class FakeRegistry:
         self.running = 0
         self.max_running = 0
         self.claim_kinds = []
+        self.passwords: list[tuple[int, str]] = []
+        self.key_problem = False
+
+    async def pdf_passwords(self, sid):
+        from app.registry import RegistryKeyProblem
+
+        self.calls.append(("pdf_passwords", sid))
+        if self.key_problem:
+            raise RegistryKeyProblem("key")
+        return list(self.passwords)
+
+    async def pdf_password_used(self, sid, password_id):
+        self.calls.append(("used", sid, password_id))
+        return {"recorded": True}
 
     def add(self, sid, paths, title="doc"):
         self.sources[sid] = {"id": sid, "kind": "document", "title": title,

@@ -13,6 +13,19 @@ logger = logging.getLogger("alice-text-extraction.pdf")
 # ocr(png_bytes, page_number) -> text
 OcrFn = Callable[[bytes, int], str]
 Progress = Callable[[str], None]
+# () -> [(entry id, password)], tried in this order; only called for a PDF that needs a password
+Passwords = Callable[[], "list[tuple[int, str]]"]
+
+
+def unlock(doc, passwords: Passwords | None) -> int | None:
+    """Opens a PDF that needs a password with the stored ones (PROJ-155). Returns the id of the entry that
+    fitted, None if the PDF needs no password. Nothing about the passwords ends up in messages."""
+    if not doc.needs_pass:
+        return None
+    for pw_id, password in (passwords() if passwords else []):
+        if doc.authenticate(password):  # 0 = wrong; 2/4/6 = user and/or owner password
+            return pw_id
+    raise PermanentError("PDF ist passwortgeschützt")
 
 
 def _check_complete(path: str) -> None:
@@ -38,7 +51,7 @@ def _blank(page) -> bool:
 
 
 def extract_pdf(path: str, *, ocr: OcrFn, dpi: int, min_chars: int, min_quality: float,
-                progress: Progress | None = None) -> Result:
+                progress: Progress | None = None, passwords: Passwords | None = None) -> Result:
     import pymupdf
 
     _check_complete(path)
@@ -47,10 +60,9 @@ def extract_pdf(path: str, *, ocr: OcrFn, dpi: int, min_chars: int, min_quality:
     except Exception as exc:
         raise PermanentError(f"PDF ist beschädigt und kann nicht geöffnet werden ({exc.__class__.__name__})") from None
     try:
-        if doc.needs_pass:
-            raise PermanentError("PDF ist passwortgeschützt")
+        password_id = unlock(doc, passwords)
         total = doc.page_count
-        result = Result()
+        result = Result(password_id=password_id)
         text_pages: list[int] = []
         ocr_tried = False
         for i in range(total):

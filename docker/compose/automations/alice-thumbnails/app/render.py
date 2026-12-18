@@ -19,7 +19,7 @@ import zipfile
 
 from PIL import Image, ImageDraw, ImageFont, ImageOps, UnidentifiedImageError
 
-from .errors import PermanentError, TransientError
+from .errors import PROTECTED, PermanentError, TransientError
 from .formats import IMAGE, MAIL, OFFICE, PDF, TEXT
 
 try:  # HEIC/HEIF (pillow-heif)
@@ -164,7 +164,7 @@ def clean(text: str) -> str:
 
 
 # =============================================================== PDF
-def pdf_first_page(path: str, output: str) -> None:
+def pdf_first_page(path: str, output: str, passwords: list | None = None) -> None:
     import pymupdf
 
     with open(path, "rb") as f:
@@ -177,7 +177,14 @@ def pdf_first_page(path: str, output: str) -> None:
         raise PermanentError(f"PDF ist beschädigt und kann nicht geöffnet werden ({exc.__class__.__name__})") from None
     try:
         if doc.needs_pass:
-            raise PermanentError("PDF ist passwortgeschützt")
+            # stored passwords (PROJ-155): the entry that fits is noted next to the output for the parent
+            for pw_id, password in passwords or []:
+                if doc.authenticate(password):
+                    with open(output + ".pw", "w") as f:
+                        f.write(str(int(pw_id)))
+                    break
+            else:
+                raise PermanentError(PROTECTED)
         if doc.page_count < 1:
             raise PermanentError("PDF enthält keine Seite")
         try:
@@ -373,7 +380,7 @@ def render(job: dict) -> None:
     way, output = job["way"], job["output"]
     chars = int(job.get("text_chars") or 2000)
     if way == PDF:
-        pdf_first_page(job["input"], output)
+        pdf_first_page(job["input"], output, job.get("passwords"))
     elif way == OFFICE:
         office_first_page(job["input"], job["ext"], output)
     elif way == TEXT:

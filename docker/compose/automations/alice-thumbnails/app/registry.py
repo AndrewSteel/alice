@@ -13,6 +13,10 @@ class RegistryUnavailable(Exception):
     """Register (or its repo) not reachable: nothing counts as a failed attempt."""
 
 
+class RegistryKeyProblem(Exception):
+    """The key of the PDF password list is missing or wrong (PROJ-155 EC-8)."""
+
+
 class RegistryConflict(Exception):
     """409: markdown locked by an invalid hand edit or missing, or the claim is no longer ours."""
 
@@ -37,6 +41,8 @@ class RegistryClient:
             r = await self.http.request(method, path, json=json)
         except httpx.TransportError as exc:
             raise RegistryUnavailable(f"Register nicht erreichbar: {exc.__class__.__name__}") from exc
+        if r.status_code == 503 and '"pdf_key_unavailable"' in r.text:
+            raise RegistryKeyProblem("Schlüssel für PDF-Passwörter fehlt oder ist falsch")
         if r.status_code in (502, 503, 504):
             raise RegistryUnavailable(f"Register antwortet {r.status_code}: {r.text[:300]}")
         if r.status_code == 409:
@@ -80,3 +86,12 @@ class RegistryClient:
 
     async def heartbeat(self, source_id: str, stage: str, token: str) -> dict:
         return await self._call("POST", self._stage(source_id, stage, "heartbeat"), json={"token": token})
+
+    async def pdf_passwords(self, source_id: str) -> list[list]:
+        """Stored PDF passwords in clear text, the one that opened this source before first (PROJ-155)."""
+        res = await self._call("GET", f"/sources/{source_id}/pdf-passwords")
+        return [[i["id"], i["password"]] for i in res["items"]]
+
+    async def pdf_password_used(self, source_id: str, password_id: int) -> dict:
+        return await self._call("POST", f"/sources/{source_id}/pdf-passwords/used",
+                                json={"password_id": password_id, "stage": THUMBNAIL})
