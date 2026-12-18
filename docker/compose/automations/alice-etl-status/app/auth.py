@@ -63,3 +63,18 @@ class Auth:
         if row is None or not row["is_active"] or row["role"] != "admin":
             raise Forbidden("Admin-Zugriff erforderlich")
         return {"id": row["id"], "name": row["username"]}
+
+    async def dms_manager(self, pool, authorization: str | None) -> dict:
+        """{id, name} of the active user who holds can_manage_dms_folders (PROJ-155): the same right as
+        the DMS folder management, read from the database on every request."""
+        user_id = self.verify(authorization)
+        try:
+            row = await pool.fetchrow(
+                "SELECT u.id::text AS id, u.username, u.is_active, COALESCE(p.can_manage_dms_folders, FALSE) AS ok "
+                "FROM alice.users u LEFT JOIN alice.permissions_system p ON p.user_id = u.id "
+                "WHERE u.id = $1::uuid", user_id)
+        except (ValueError, TypeError):
+            raise Unauthorized("Token ungültig")
+        if row is None or not row["is_active"] or not row["ok"]:
+            raise Forbidden("Recht zur Verwaltung der DMS-Ordner erforderlich")
+        return {"id": row["id"], "name": row["username"]}

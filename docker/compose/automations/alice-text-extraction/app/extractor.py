@@ -31,15 +31,17 @@ class Extractor:
         if size > limit:
             raise PermanentError(f"Datei zu groß ({size / 1024 / 1024:.0f} MB, Grenze {self.s.max_file_mb:g} MB)")
 
-    def extract(self, path: str, progress: Callable[[str], None] | None = None) -> Result:
-        result = self._extract(path, progress)
+    def extract(self, path: str, progress: Callable[[str], None] | None = None,
+                passwords: Callable[[], list[tuple[int, str]]] | None = None) -> Result:
+        result = self._extract(path, progress, passwords)
         for section in result.sections:  # binary data is never written as text: same as "no text"
             section.body = strip_private_use(section.body)
             if looks_binary(section.body):
                 section.body = ""
         return result
 
-    def _extract(self, path: str, progress: Callable[[str], None] | None = None) -> Result:
+    def _extract(self, path: str, progress: Callable[[str], None] | None = None,
+                 passwords: Callable[[], list[tuple[int, str]]] | None = None) -> Result:
         ext = extension(path)
         if ext not in SUPPORTED:
             raise PermanentError(f"Format .{ext or '(ohne Endung)'} wird nicht unterstützt")
@@ -47,7 +49,7 @@ class Extractor:
         try:
             if ext == "pdf":
                 return pdf.extract_pdf(path, ocr=self.ocr, dpi=self.s.ocr_dpi, min_chars=self.s.text_min_chars,
-                                       min_quality=self.s.text_min_quality, progress=progress)
+                                       min_quality=self.s.text_min_quality, progress=progress, passwords=passwords)
             if ext in ("txt", "md"):
                 return plain.extract_text_file(path, ext)
             if ext == "csv":

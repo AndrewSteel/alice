@@ -336,3 +336,13 @@ def test_16bit_grey_png(tmp_path):
     Image.new("I;16", (40, 40), 40000).save(path)
     c = colour(run(tmp_path, way=IMAGE, input=str(path)), (0, 0, 400, 400))
     assert near(c, (156, 156, 156), 10)
+
+
+def test_pdf_password_list(tmp_path):  # PROJ-155 AK-14
+    path = make_pdf(tmp_path / "geheim.pdf", password="Pässwörd")
+    img = run(tmp_path, way=PDF, input=path, passwords=[[1, "X"], [2, "Pässwörd"]])
+    assert colour(img, (100, 100, 300, 300))[0] > 200  # first page (red) is rendered
+    assert (tmp_path / "out.jpg.pw").read_text() == "2"
+    with pytest.raises(PermanentError) as e:
+        run(tmp_path, way=PDF, input=path, passwords=[[1, "X"]])
+    assert str(e.value) == "PDF ist passwortgeschützt"

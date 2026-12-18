@@ -11,3 +11,5 @@ class PermanentError(RenderError):
 
 class TransientError(RenderError):
     """Timeout, crash of the converter / renderer, out of memory, unexpected → backoff of the register."""
+
+PROTECTED = "PDF ist passwortgeschützt"  # PDF needs a password and none of the stored ones fits

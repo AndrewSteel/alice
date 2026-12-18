@@ -12,6 +12,7 @@ import { FoldersTable } from "./FoldersTable";
 import { AddFolderDialog } from "./AddFolderDialog";
 import { EditFolderDialog } from "./EditFolderDialog";
 import { DeleteFolderDialog } from "./DeleteFolderDialog";
+import { PdfPasswordsSection } from "./PdfPasswordsSection";
 import type {
   DmsFolder,
   CreateFolderInput,
@@ -213,6 +214,8 @@ export function DmsSection() {
           onConfirm={handleDelete}
         />
       )}
+
+      <PdfPasswordsSection />
     </div>
   );
 }

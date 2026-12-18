@@ -591,6 +591,43 @@ def test_extractor_keeps_words_of_music_page(tmp_path, extractor, monkeypatch): 
     from app.formats import pdf as pdfmod
     from app.text import Result, Section
     body = "" * 60 + " Titel Komponist Bariton Klavier " + "" * 60
-    monkeypatch.setattr(extractor, "_extract", lambda path, progress=None: Result(sections=[Section(None, body)]))
+    monkeypatch.setattr(extractor, "_extract", lambda path, progress=None, passwords=None: Result(sections=[Section(None, body)]))
     r = extractor.extract(str(tmp_path / "x.pdf"))
     assert not r.empty and "Bariton" in r.markdown() and "" not in r.markdown()
+
+
+def test_pdf_password_list(tmp_path, extractor):  # PROJ-155 AK-13
+    path = make_pdf(tmp_path / "secret.pdf", [DE, EN], password="A")
+    asked = []
+
+    def passwords():
+        asked.append(1)
+        return [(1, "X"), (2, "A"), (3, "Y")]
+
+    r = extractor.extract(path, None, passwords)
+    assert r.password_id == 2 and len(r.sections) == 2 and "Seite 2" in r.markdown()
+    assert asked == [1]
+    assert open(path, "rb").read() == open(path, "rb").read()  # the original is only read
+
+
+def test_pdf_password_umlaut_and_owner(tmp_path, extractor):  # PROJ-155 EC-3, EC-4
+    path = make_pdf(tmp_path / "u.pdf", [DE], password="Pässwörd€ß")
+    assert extractor.extract(path, None, lambda: [(1, "Pässwörd€ß")]).password_id == 1
+    path = make_pdf(tmp_path / "o.pdf", [DE], password="user")  # owner password is "userx"
+    assert extractor.extract(path, None, lambda: [(5, "userx")]).password_id == 5
+
+
+def test_pdf_password_none_fits(tmp_path, extractor):  # PROJ-155 AK-15
+    path = make_pdf(tmp_path / "secret.pdf", [DE], password="geheim")
+    for pws in ([], [(1, "x"), (2, "GEHEIM")]):
+        with pytest.raises(PermanentError) as e:
+            extractor.extract(path, None, lambda pws=pws: pws)
+        assert str(e.value) == "PDF ist passwortgeschützt"
+
+
+def test_pdf_without_password_does_not_ask(tmp_path, extractor):  # PROJ-155 AK-19
+    def boom():
+        raise AssertionError("must not be called")
+
+    r = extractor.extract(make_pdf(tmp_path / "a.pdf", [DE]), None, boom)
+    assert r.password_id is None

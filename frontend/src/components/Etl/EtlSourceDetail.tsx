@@ -121,6 +121,11 @@ function DetailBody({ id }: { id: string }) {
                   {s.error}
                 </pre>
               )}
+              {s.error === "PDF ist passwortgeschützt" && (
+                <a href="/settings/dms#pdf-passwords" className="text-sm text-blue-400 underline" data-testid="etl-add-pdf-password">
+                  {t("etl.detail.addPdfPassword")}
+                </a>
+              )}
             </li>
           ))}
         </ul>

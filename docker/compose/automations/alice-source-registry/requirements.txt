@@ -5,3 +5,4 @@ asyncpg>=0.29,<0.31
 redis>=5.0,<6.0
 PyYAML>=6.0,<7.0
 tzdata
+cryptography>=42,<46

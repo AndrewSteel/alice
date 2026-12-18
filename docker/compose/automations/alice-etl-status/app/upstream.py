@@ -46,6 +46,8 @@ class Client:
             body = r.json()
         except ValueError:
             body = {"detail": r.text[:500]}
+        if r.status_code == 503 and isinstance(body, dict) and body.get("error") == "pdf_key_unavailable":
+            raise Rejected(503, body)  # PROJ-155 EC-8: key missing/wrong, not an outage
         if r.status_code >= 500 and not (ok_5xx and isinstance(body, dict) and "status" in body):
             raise Unavailable(self.service, f"{self.service} antwortet {r.status_code}")
         if 400 <= r.status_code < 500:

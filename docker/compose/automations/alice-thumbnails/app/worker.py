@@ -13,8 +13,8 @@ from datetime import datetime
 
 from . import formats
 from .config import Settings
-from .errors import PermanentError, TransientError
-from .registry import (THUMBNAIL, RegistryClient, RegistryConflict, RegistryError, RegistryNotFound,
+from .errors import PROTECTED, PermanentError, TransientError
+from .registry import (THUMBNAIL, RegistryClient, RegistryConflict, RegistryError, RegistryKeyProblem, RegistryNotFound,
                        RegistryUnavailable)
 from .storage import Storage
 
@@ -286,6 +286,28 @@ class Thumbnailer:
         self.storage_paused_until = time.monotonic() + self.s.nas_retry_seconds
         return await self.release(sid, token)
 
+    async def _render(self, sid: str, job: dict) -> bytes:
+        """Render; a PDF that needs a password is tried again with the stored passwords (PROJ-155)."""
+        try:
+            return await self.renderer(job)
+        except PermanentError as exc:
+            if job["way"] != formats.PDF or str(exc) != PROTECTED:
+                raise
+        try:
+            passwords = await self.registry.pdf_passwords(sid)
+        except RegistryKeyProblem:
+            logger.warning("PDF password list not readable (key missing or wrong) for %s", sid)
+            raise TransientError(PROTECTED) from None  # not final: works again once the key is fixed (EC-8)
+        except RegistryError:
+            raise RegistryUnavailable("register error") from None
+        if not passwords:
+            raise PermanentError(PROTECTED)
+        job["passwords"] = passwords  # the runner notes the fitting entry as job["password_id"]
+        try:
+            return await self.renderer(job)
+        finally:
+            job.pop("passwords", None)
+
     async def _process(self, item: dict) -> str:
         sid, token, kind = item["source_id"], item["token"], item.get("kind")
         reason = await asyncio.to_thread(self.storage.probe)
@@ -319,7 +341,10 @@ class Thumbnailer:
             job = {"way": way, "ext": ext, "input": path}
 
         try:
-            jpeg = await self.renderer(job)
+            jpeg = await self._render(sid, job)
+        except RegistryUnavailable as exc:  # only the password list is missing: nothing counts as failed
+            logger.warning("PDF passwords of %s not available now: %s", sid, exc.__class__.__name__)
+            return await self.release(sid, token, 60)
         except (PermanentError, TransientError) as exc:
             if paths:  # the original may have vanished meanwhile (NAS gone): not the file's fault (AK-18)
                 state, _ = await asyncio.to_thread(self.find, paths)
@@ -334,5 +359,10 @@ class Thumbnailer:
         except OSError as exc:
             return await self._storage_problem(sid, token, f"Schreiben fehlgeschlagen ({exc.strerror or exc})")
         self.storage_reason = ""
+        if job.get("password_id") is not None:
+            try:
+                await self.registry.pdf_password_used(sid, job["password_id"])
+            except Exception as exc:  # only the counter is missing
+                logger.warning("Could not report the used PDF password of %s: %s", sid, exc.__class__.__name__)
         logger.info("Thumbnail of %s (%s) written", sid, job["way"])
         return await self.done(sid, token)

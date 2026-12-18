@@ -18,6 +18,12 @@ Endpoints:
   POST /etl/rebuilds/{id}/pause|resume|cancel
   POST /etl/reconcile, /etl/reconcile/full-rehash
   GET  /etl/reconcile/results, /etl/reconcile/results/{id}, /etl/reconcile/results/{id}/gaps
+  PDF passwords (PROJ-155, right can_manage_dms_folders instead of the role; passed on to the register):
+  GET  /etl/pdf-passwords                         list without plain text, count of decrypted documents
+  POST /etl/pdf-passwords                         {password, label}
+  PUT  /etl/pdf-passwords/{id}                    {password?, label?}
+  DELETE /etl/pdf-passwords/{id}
+  GET  /etl/pdf-passwords/{id}/reveal             plain text of one entry
 """
 from __future__ import annotations
 
@@ -106,6 +112,8 @@ async def _unavailable(_, exc):
 @app.exception_handler(Rejected)
 async def _rejected(_, exc):
     body = {"error": exc.body.get("error") or "rejected", "detail": str(exc)}
+    if "label" in exc.body:  # duplicate PDF password: label of the existing entry (PROJ-155)
+        body["label"] = exc.body["label"]
     return JSONResponse(status_code=exc.status, content=body)
 
 
@@ -139,6 +147,11 @@ async def _db(_, exc):
 async def admin(request: Request, authorization: str | None = Header(default=None)) -> dict:
     svc = _svc(request)
     return await svc.auth.admin(svc.pool, authorization)
+
+
+async def dms_manager(request: Request, authorization: str | None = Header(default=None)) -> dict:
+    svc = _svc(request)
+    return await svc.auth.dms_manager(svc.pool, authorization)
 
 
 # ---------------------------------------------------------------- health
@@ -399,3 +412,36 @@ async def gaps(result_id: int, request: Request, user: dict = Depends(admin),
                offset: int = Query(0, ge=0)):
     return await _svc(request).rebuild.call("GET", f"/reconcile/results/{result_id}/gaps",
                                             params={"level": level, "limit": limit, "offset": offset})
+
+
+# ---------------------------------------------------------------- PDF passwords (PROJ-155)
+class PdfPasswordBody(BaseModel):
+    password: str | None = None
+    label: str | None = None
+
+
+@app.get("/etl/pdf-passwords")
+async def pdf_pw_list(request: Request, user: dict = Depends(dms_manager)):
+    return await _svc(request).registry.call("GET", "/pdf-passwords")
+
+
+@app.post("/etl/pdf-passwords")
+async def pdf_pw_create(body: PdfPasswordBody, request: Request, user: dict = Depends(dms_manager)):
+    return await _svc(request).registry.call(
+        "POST", "/pdf-passwords", json={"password": body.password, "label": body.label, "admin": user["name"]})
+
+
+@app.put("/etl/pdf-passwords/{pw_id}")
+async def pdf_pw_update(pw_id: int, body: PdfPasswordBody, request: Request, user: dict = Depends(dms_manager)):
+    payload = {**body.model_dump(exclude_unset=True), "admin": user["name"]}
+    return await _svc(request).registry.call("PUT", f"/pdf-passwords/{pw_id}", json=payload)
+
+
+@app.delete("/etl/pdf-passwords/{pw_id}")
+async def pdf_pw_delete(pw_id: int, request: Request, user: dict = Depends(dms_manager)):
+    return await _svc(request).registry.call("DELETE", f"/pdf-passwords/{pw_id}")
+
+
+@app.get("/etl/pdf-passwords/{pw_id}/reveal")
+async def pdf_pw_reveal(pw_id: int, request: Request, user: dict = Depends(dms_manager)):
+    return await _svc(request).registry.call("GET", f"/pdf-passwords/{pw_id}/reveal")

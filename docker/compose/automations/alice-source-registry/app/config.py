@@ -19,6 +19,7 @@ class Settings:
     batch_max_files: int = 500
     batch_max_seconds: int = 300
     timezone: str = "Europe/Berlin"
+    pdf_password_key: str = ""
 
     @property
     def tz(self) -> ZoneInfo:
@@ -39,4 +40,5 @@ class Settings:
             batch_max_files=int(env.get("SOT_BATCH_MAX_FILES") or 500),
             batch_max_seconds=int(env.get("SOT_BATCH_MAX_SECONDS") or 300),
             timezone=env.get("SOT_TIMEZONE") or "Europe/Berlin",
+            pdf_password_key=env.get("PDF_PASSWORD_KEY", ""),
         )
