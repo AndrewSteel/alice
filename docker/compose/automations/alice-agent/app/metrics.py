@@ -26,3 +26,8 @@ TOOL_CALLS_TOTAL = Counter(
     "Tool invocations during streaming",
     ["tool", "outcome"],  # outcome: success | error | timeout
 )
+
+CHAT_LLM_STALLED_TOTAL = Counter(
+    "chat_llm_stalled_total",
+    "LLM rounds aborted because they made no progress for LLM_STALL_SECONDS (PROJ-156)",
+)

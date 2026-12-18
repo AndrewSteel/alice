@@ -245,3 +245,12 @@ def test_min_rate_exit_code(monkeypatch):
                         lambda url, token, timeout, path: chat(
                             lambda r: httpx.Response(200, json={"answer": "nix", "sources": []})))
     assert measure.main(["--target", "chat-stream", "--url", "http://t", "--min-rate", "80"]) == 1
+
+
+def test_chat_stream_keepalive_and_queue_wait_do_not_change_the_answer():  # PROJ-156 AK-2
+    def handler(request):
+        body = (b": keepalive\n\n" + sse({"type": "queue_wait", "anrede": "du"}) + b": keepalive\n\n"
+                + sse({"type": "token", "content": "Antwort"}) + b": keepalive\n\n" + sse("[DONE]"))
+        return httpx.Response(200, content=body, headers={"content-type": "text/event-stream"})
+    ans = ChatStreamTarget("http://t", "tok", 5, mock_client(handler)).ask("Frage?")
+    assert ans.text == "Antwort" and ans.tool_calls == []

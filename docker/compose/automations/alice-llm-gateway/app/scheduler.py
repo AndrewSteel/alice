@@ -30,6 +30,7 @@ _ENDED_MEMORY = 2048  # ended reservation ids remembered so a late call cannot r
 class _Waiter:
     fut: asyncio.Future
     preempt: asyncio.Event | None
+    rid: str | None = None  # chat reservation of the waiting call (PROJ-156)
 
 
 @dataclass
@@ -51,6 +52,8 @@ class SlotScheduler:
         self._queues: dict[str, deque[_Waiter]] = {t: deque() for t in TIERS}
         self._busy = False
         self._holder_preempt: asyncio.Event | None = None  # set while a background request holds the slot
+        self._holder_rid: str | None = None  # PROJ-156: reservation of the call that holds the slot
+        self._holder_since = 0.0
         self._reservations: dict[str, Reservation] = {}
         self._ended: OrderedDict[str, None] = OrderedDict()
         self._max_seconds = reservation_max_seconds
@@ -68,18 +71,21 @@ class SlotScheduler:
         return bool(self._reservations)
 
     # -- slot ---------------------------------------------------------------
-    def _grant(self, tier: str, preempt: asyncio.Event | None) -> None:
+    def _grant(self, tier: str, preempt: asyncio.Event | None, rid: str | None = None) -> None:
         self._busy = True
         self._holder_preempt = preempt if tier == BACKGROUND else None
+        self._holder_rid = rid
+        self._holder_since = time.monotonic()
 
-    async def acquire(self, tier: str, preempt: asyncio.Event | None = None) -> None:
+    async def acquire(self, tier: str, preempt: asyncio.Event | None = None, rid: str | None = None) -> None:
         """Wait until the slot is ours. Cancelling the caller drops the request
         from the queue (or hands the slot on if it was granted concurrently).
-        `preempt` is set when a reservation wants the slot of a background holder."""
+        `preempt` is set when a reservation wants the slot of a background holder.
+        `rid` is the chat reservation of the call (PROJ-156: only for `status`)."""
         if not self._busy and not (tier == BACKGROUND and self._reservations):
-            self._grant(tier, preempt)
+            self._grant(tier, preempt, rid)
             return
-        waiter = _Waiter(asyncio.get_running_loop().create_future(), preempt)
+        waiter = _Waiter(asyncio.get_running_loop().create_future(), preempt, rid)
         queue = self._queues[tier]
         queue.append(waiter)
         try:
@@ -99,6 +105,7 @@ class SlotScheduler:
         """Free the slot and grant it to the next waiting request, if any."""
         self._busy = False
         self._holder_preempt = None
+        self._holder_rid = None
         self._dispatch()
 
     def _dispatch(self) -> None:
@@ -111,11 +118,26 @@ class SlotScheduler:
             while queue:
                 waiter = queue.popleft()
                 if not waiter.fut.done():
-                    self._grant(tier, waiter.preempt)
+                    self._grant(tier, waiter.preempt, waiter.rid)
                     waiter.fut.set_result(None)  # slot stays busy, ownership moves on
                     return
 
     # -- reservations -------------------------------------------------------
+    def status(self, rid: str) -> dict:
+        """PROJ-156: where the LLM call of reservation `rid` stands. `phase`: `running` (the gateway handed it
+        to the LLM, `running_s` since then), `queued` (waits for the slot; `behind_chat` when the slot is held
+        by, or a call queued ahead belongs to, another chat request) or `idle`. Never names the other request."""
+        if self._busy and self._holder_rid == rid:
+            return {"phase": "running", "behind_chat": False, "running_s": time.monotonic() - self._holder_since}
+        queue = self._queues[INTERACTIVE]
+        for index, waiter in enumerate(queue):
+            if waiter.rid == rid and not waiter.fut.done():
+                ahead = list(queue)[:index]
+                behind = (self._busy and self._holder_rid is not None) or any(
+                    w.rid is not None and not w.fut.done() for w in ahead)
+                return {"phase": "queued", "behind_chat": behind, "running_s": 0.0}
+        return {"phase": "idle", "behind_chat": False, "running_s": 0.0}
+
     def reserve(self, rid: str, owner: str) -> tuple[Reservation | None, bool, bool]:
         """Register an LLM call of reservation `rid`. Returns (reservation, is_new, preempted).
         Ids that already ended (or expired) never start a new reservation (None -> no reservation)."""

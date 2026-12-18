@@ -20,10 +20,12 @@ We cap the number of tool rounds to avoid infinite loops.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
 import re
+import time
 import uuid
 from typing import Any, AsyncIterator
 
@@ -77,6 +79,122 @@ class Reservation:
                 await client.delete(f"{OLLAMA_URL}/v1/reservations/{self.id}", headers=_auth_headers())
         except Exception as exc:  # the gateway ends the reservation by itself after its time limit
             logger.warning("LLM reservation %s not released: %r", self.id, exc)
+
+
+# PROJ-156: upper limit per LLM round. It counts the time without progress (no answer, thinking or tool-call
+# data) from the moment the gateway has handed the call to the LLM; the wait for the slot does not count.
+LLM_STALL_SECONDS = float(os.environ.get("LLM_STALL_SECONDS", "90"))
+# PROJ-156: a call that waits behind another chat request this long is announced once per request
+QUEUE_NOTICE_SECONDS = float(os.environ.get("QUEUE_NOTICE_SECONDS", "3"))
+# PROJ-156: how often the gateway is asked while a call has not been answered yet
+LLM_STATUS_POLL_SECONDS = float(os.environ.get("LLM_STATUS_POLL_SECONDS", "1"))
+STALL_ERROR_CODE = "llm_stalled"
+_STALL_MESSAGE = "Das Sprachmodell hat zu lange nicht geantwortet."
+
+
+class _Stalled(Exception):
+    """The LLM round made no progress for LLM_STALL_SECONDS."""
+
+
+_END = object()
+
+
+async def _next_line(lines):
+    """Next element of an async iterator, `_END` at its end (StopAsyncIteration cannot cross a task)."""
+    try:
+        return await lines.__anext__()
+    except StopAsyncIteration:
+        return _END
+
+
+class _RoundWatch:
+    """PROJ-156: watches the LLM calls of one chat request. While a call waits for its answer it asks the gateway
+    where the call stands (queued behind another chat request / handed to the LLM), yields the one-time wait
+    notice and raises `_Stalled` when the call made no progress for LLM_STALL_SECONDS."""
+
+    def __init__(self, client: Any, reservation: "Reservation | None", anrede: str = "du") -> None:
+        self.client = client
+        self.anrede = anrede
+        self.reservation = reservation
+        self.notice_sent = False
+        self.value: Any = None
+        self.begin()
+
+    def begin(self) -> None:
+        """A new LLM call starts."""
+        self.started = time.monotonic()
+        self.running_since: float | None = None  # when the gateway gave the call to the LLM
+        self.last_progress: float | None = None  # set once the answer begins (response start / data)
+        self.status_known = False
+
+    def progress(self) -> None:
+        self.last_progress = time.monotonic()
+
+    def _stall_start(self) -> float | None:
+        return self.last_progress if self.last_progress is not None else self.running_since
+
+    def next_timeout(self) -> float:
+        start = self._stall_start()
+        if start is None:
+            return LLM_STATUS_POLL_SECONDS
+        return max(0.05, min(LLM_STATUS_POLL_SECONDS if self.last_progress is None else LLM_STALL_SECONDS,
+                             start + LLM_STALL_SECONDS - time.monotonic()))
+
+    async def _status(self) -> dict | None:
+        if self.reservation is None or not self.reservation.used:
+            return None
+        try:
+            resp = await self.client.get(f"{OLLAMA_URL}/v1/reservations/{self.reservation.id}",
+                                         headers=_auth_headers(), timeout=2.0)
+            if resp.status_code != 200:
+                return None
+            data = resp.json()
+            return data if isinstance(data, dict) else None
+        except Exception:
+            return None
+
+    async def tick(self) -> list[bytes]:
+        """Called when the awaited call did not finish within `next_timeout()`. Returns notices to send."""
+        now = time.monotonic()
+        notices: list[bytes] = []
+        if self.last_progress is None:
+            status = await self._status()
+            now = time.monotonic()
+            if status is None:
+                # no information from the gateway: the limit counts from the start of the call
+                if self.running_since is None and not self.status_known:
+                    self.running_since = self.started
+            else:
+                self.status_known = True
+                if status.get("phase") == "running":
+                    self.running_since = now - float(status.get("running_s") or 0.0)
+                elif status.get("phase") == "queued" and not self.notice_sent and status.get("behind_chat") \
+                        and now - self.started >= QUEUE_NOTICE_SECONDS:
+                    self.notice_sent = True
+                    notices.append(_sse({"type": "queue_wait", "anrede": self.anrede}))
+        start = self._stall_start()
+        if start is not None and now - start >= LLM_STALL_SECONDS:
+            raise _Stalled()
+        return notices
+
+    async def run(self, awaitable):
+        """Async generator over the notices; the result of `awaitable` ends up in `self.value`."""
+        task = asyncio.ensure_future(awaitable)
+        try:
+            while True:
+                done, _ = await asyncio.wait({task}, timeout=self.next_timeout())
+                if done:
+                    self.value = task.result()
+                    return
+                for notice in await self.tick():
+                    yield notice
+        finally:
+            if not task.done():
+                task.cancel()
+                try:
+                    await task
+                except BaseException:  # the aborted call; its outcome does not matter any more
+                    pass
 
 
 # PROJ-37: stream the model's reasoning tokens (delta.reasoning_content) to the
@@ -483,7 +601,11 @@ async def stream_chat(
     markers = answer_quality.MarkerFilter()
     terms = answer_quality.user_terms(user_message) if archive_access else []
 
-    async with httpx.AsyncClient(timeout=OLLAMA_TIMEOUT_SECONDS) as client:
+    # PROJ-156: the LLM calls have no read timeout of their own: the wait in the gateway may be long, the
+    # round watch (LLM_STALL_SECONDS) guards them instead.
+    async with httpx.AsyncClient(timeout=OLLAMA_TIMEOUT_SECONDS) as client, httpx.AsyncClient(
+            timeout=httpx.Timeout(OLLAMA_TIMEOUT_SECONDS, read=None)) as llm_client:
+        watch = _RoundWatch(client, reservation, anrede)
         # PROJ-134: tools of the MCP servers this role may use (no network without configured servers)
         mcp = mcp_client.manager()
         mcp_view = None
@@ -494,6 +616,7 @@ async def stream_chat(
             base_tools = base_tools + mcp_view.schemas
         while rounds <= MAX_TOOL_ROUNDS:
             rounds += 1
+            watch.begin()
             payload: dict[str, Any] = {
                 "model": CHAT_MODEL,
                 "messages": messages,
@@ -542,12 +665,17 @@ async def stream_chat(
             done_flag = False
             degenerate = False
             try:
-                async with client.stream(
+                stream_cm = llm_client.stream(
                     "POST",
                     CHAT_COMPLETIONS_URL,
                     json=payload,
                     headers=_auth_headers(reservation),
-                ) as resp:
+                )
+                async for notice in watch.run(stream_cm.__aenter__()):
+                    yield (notice, {})
+                resp = watch.value
+                watch.progress()
+                try:
                     if resp.status_code != 200:
                         body = (await resp.aread()).decode("utf-8", errors="replace")[:500]
                         logger.error("LLM HTTP %s: %s", resp.status_code, body)
@@ -558,13 +686,20 @@ async def stream_chat(
                             yield (_sse({"type": "error", "message": f"LLM error {resp.status_code}"}), {})
                             return
 
-                    async for line in (_no_lines() if overflow else resp.aiter_lines()):
+                    lines = _no_lines() if overflow else resp.aiter_lines()
+                    while True:
+                        async for notice in watch.run(_next_line(lines)):
+                            yield (notice, {})
+                        line = watch.value
+                        if line is _END:
+                            break
                         if not line:
                             continue
                         # llama.cpp streams SSE frames: "data: {json}" / "data: [DONE]".
                         # Non-data lines (event:, comments, blanks) are skipped.
                         if not line.startswith("data:"):
                             continue
+                        watch.progress()  # PROJ-156: data of the model counts as progress
                         data = line[len("data:"):].strip()
                         if not data:
                             continue
@@ -623,7 +758,22 @@ async def stream_chat(
                         if choice.get("finish_reason"):
                             done_flag = True
                             # don't break — a usage-only chunk may still follow
+                finally:
+                    await stream_cm.__aexit__(None, None, None)
 
+            except _Stalled:
+                # PROJ-156 AK-9/10/11: abort (the open call is closed in the finally above, so the gateway
+                # frees the slot; the caller releases the reservation), tell the client, log and count it.
+                waited = time.monotonic() - watch.started
+                logger.warning(
+                    "LLM round stalled: round=%s prompt_chars=%s waited_s=%.1f limit_s=%s",
+                    rounds, len(json.dumps(payload.get("messages") or [], ensure_ascii=False)), waited, LLM_STALL_SECONDS)
+                metrics.CHAT_LLM_STALLED_TOTAL.inc()
+                yield (_sse({"type": "error", "message": _STALL_MESSAGE, "code": STALL_ERROR_CODE}), {})
+                side = {"final_text": accumulated_text, "thinking_text": "".join(thinking_accumulator),
+                        "tool_calls": tool_call_log, "usage": usage}
+                yield (b"data: [DONE]\n\n", side)
+                return
             except httpx.TimeoutException:
                 logger.warning("LLM stream timed out after %ss", OLLAMA_TIMEOUT_SECONDS)
                 yield (_sse({"type": "error", "message": "Zeitüberschreitung beim LLM."}), {})

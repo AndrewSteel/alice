@@ -235,6 +235,23 @@ async def end_reservation(request):
     return JSONResponse({"ended": res is not None})
 
 
+async def reservation_status(request):
+    """GET /v1/reservations/{id} (PROJ-156) — whether the call of this reservation waits for the LLM or has been
+    handed to it. Only callers with the `reserve` right; carries no information about other requests' owners."""
+    token = _bearer(request.scope)
+    client = config.find_client(state.clients, token) if token else None
+    if client is None:
+        metrics.REJECTED_TOTAL.labels("unauthorized").inc()
+        return JSONResponse({"error": {"code": 401, "message": "Invalid API Key", "type": "authentication_error"}}, 401)
+    if not client.reserve:
+        metrics.REJECTED_TOTAL.labels("reserve_denied").inc()
+        return JSONResponse({"error": {"code": 403, "message": "Not allowed to reserve", "type": "permission_error"}}, 403)
+    rid = request.path_params["rid"]
+    if not _RESERVATION_ID.match(rid):
+        return JSONResponse({"error": {"code": 400, "message": "Invalid reservation id", "type": "invalid_request_error"}}, 400)
+    return JSONResponse(state.scheduler.status(rid))
+
+
 async def proxy(scope, receive, send, uses_slot: bool) -> None:
     path = scope["path"]
     token = _bearer(scope)
@@ -259,7 +276,10 @@ async def proxy(scope, receive, send, uses_slot: bool) -> None:
     tier = client.tier
     preempt: asyncio.Event | None = asyncio.Event() if (uses_slot and tier == BACKGROUND) else None
     rid = _reservation_id(scope) if uses_slot else None
+    slot_rid = None  # PROJ-156: reservation shown in the status of the call
     if rid is not None:
+        if client.reserve:
+            slot_rid = rid
         if not client.reserve:
             # Only the key of alice-agent may reserve; for everybody else the header is void.
             metrics.REJECTED_TOTAL.labels("reserve_denied").inc()
@@ -278,7 +298,7 @@ async def proxy(scope, receive, send, uses_slot: bool) -> None:
     disconnected = asyncio.create_task(_wait_disconnect(receive))
     try:
         if uses_slot:
-            acquire = asyncio.create_task(state.scheduler.acquire(tier, preempt))
+            acquire = asyncio.create_task(state.scheduler.acquire(tier, preempt, slot_rid))
             done, _ = await asyncio.wait({acquire, disconnected}, return_when=asyncio.FIRST_COMPLETED)
             if acquire not in done:
                 acquire.cancel()
@@ -406,6 +426,7 @@ _routes = Starlette(
         Route("/health", health),
         Route("/metrics", get_metrics),
         Route("/v1/reservations/{rid}", end_reservation, methods=["DELETE"]),
+        Route("/v1/reservations/{rid}", reservation_status, methods=["GET"]),
     ],
     lifespan=lifespan,
 )

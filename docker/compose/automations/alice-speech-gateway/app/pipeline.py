@@ -300,6 +300,7 @@ class VoicePipeline:
         accumulator = SentenceAccumulator()
         conversation_ended = False
         greeting_pending = greeting  # consumed on the first relevant event
+        wait_announced = False  # PROJ-156: the "waits behind another request" sentence replaces the waiting message
 
         # Pipeline parallelism (spec criterion 4.4). Three concurrent stages:
         #   1. LLM token loop (here)  — splits tokens into sentences, queues them
@@ -339,8 +340,13 @@ class VoicePipeline:
                         greeting_pending = None
                     for sentence in accumulator.feed(event.text):
                         await sentence_queue.put(sentence)
+                elif event.kind == "queue_wait":
+                    if not self._interrupt.is_set() and not wait_announced:
+                        wait_announced = True
+                        queue_msg = config.SPEECH_QUEUE_WAIT.get(event.text, config.SPEECH_QUEUE_WAIT["du"])
+                        await sentence_queue.put(_ThinkingMessage(queue_msg))
                 elif event.kind == "thinking_start":
-                    if not self._interrupt.is_set():
+                    if not self._interrupt.is_set() and not wait_announced:
                         if greeting_pending:
                             # llm path: use greeting as the waiting message
                             name = greeting_pending.rstrip(",").replace("Hallo ", "")
