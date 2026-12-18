@@ -88,3 +88,9 @@ Deploy-Schritte für den Menschen:
 - Vorschaubild: Der Kindprozess bekommt die Passwörter nur im zweiten Durchlauf (erst ohne, dann mit Liste) über die Job-Datei im privaten Temp-Ordner und meldet den passenden Eintrag über eine Datei neben dem Ergebnis zurück.
 - Schlüssel-Problem (EC-8): Register antwortet 503 mit `pdf_key_unavailable`; Text-Extraktion und Vorschaubild melden einen vorübergehenden Fehler "PDF ist passwortgeschützt" (Backoff), die Liste zeigt eine Warnung.
 - Das Ereignis "Mit PDF-Passwort … entschlüsselt" schreibt das Register nur für die Stufe Text-Extraktion (ein Ereignis je Lauf).
+
+## Deployment (2026-12-18)
+- Deploy auf `dev` nach Merge von PR #70. Die Migration schlug zuerst fehl, weil `BEGIN` ohne Semikolon stand (psql las `BEGIN … CREATE TABLE` als ein Statement). Behoben in `fix(PROJ-155)`; danach lief die Migration sauber. Die Factory-Tests laden `sql/init-schema.sql` und prüfen die Migrationsdatei nicht.
+- `PDF_PASSWORD_KEY` ist im Register gesetzt. `alice-source-registry`, `alice-etl-status`, `alice-text-extraction` und `alice-thumbnails` sind neu gebaut und gesund. nginx ist neu geladen (`alice.conf`: PUT/DELETE für `/api/etl/`), das Frontend ist deployt.
+- **AK-35 bestanden:** Vor dem Deploy standen 103 Quellen in Text-Extraktion und Vorschaubild mit „PDF ist passwortgeschützt“ auf `failed_permanent`. Der Admin hat 3 Passwörter angelegt; danach wurden 99 Quellen entschlüsselt und sind in beiden Stufen `done`. 4 Quellen bleiben gesperrt, weil für sie noch kein Passwort vorliegt. Die Stichprobe hat der Admin abgenommen.
+- Noch offen: das `.pptx`-Vorschaubild nach dem Image-Neubau von `alice-thumbnails` (leere Folien mit LibreOffice 26.8.3.1, siehe PR #70). Bisher nicht an einer echten Datei geprüft.
