@@ -56,6 +56,10 @@ Ein vollständiger Neuaufbau aller Daten aus den Originalen ist ausdrücklich ak
 | P1 | Antwortzeit des Chats — Thinking nur in der ersten und der Antwortrunde, weniger Runden, Messung unter Alltagsbedingungen (PROJ-152) | 4.4 | Verworfen (ersetzt durch PROJ-154) |
 | P1 | Vorrang für den Chat im LLM-Gateway — Hintergrundanfragen abbrechen, LLM für die Agenten-Anfrage reservieren (PROJ-154) | 4.4 | Deployed |
 | P2 | Lücken im HA-Schnellweg — Fehlerkennung, Berechtigungsprüfung erst nach besserer Sprechererkennung (PROJ-153) | 4.4 | Roadmap |
+| P1 | Lebenszeichen im Chat-Stream bei langer Prompt-Verarbeitung (PROJ-156) | 4.4 | Roadmap |
+| P1 | Erfundene Whisper-Texte in der Folgefrage verwerfen (PROJ-157) | 4.4 | Roadmap |
+| P2 | Timer-Schnellweg nur mit Timer-Bezug (PROJ-158) | 4.4 | Roadmap |
+| P2 | Sprachausgabe sauber vorlesen — Satztrennung an Daten, kein Markdown (PROJ-159) | 4.4 | Roadmap |
 | P1 | Planung und Sub-Agents (PROJ-148) | 4.4 | Verworfen |
 | P2 | Ausführungsprotokoll mit Admin-Ansicht (PROJ-149) | 4.4 | Roadmap |
 | P2 | Home Assistant über MCP — Sensoren, Verlauf, Automationen (PROJ-150) | 4.4 | Roadmap |
