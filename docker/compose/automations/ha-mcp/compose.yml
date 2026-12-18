@@ -1,0 +1,27 @@
+# PROJ-150: Home Assistant MCP server (ha-mcp, HTTP transport). Only alice-agent talks to it (network "automation").
+# The tool allow-list and the roles are enforced in alice-agent (MCP_SERVERS), not here: this server knows no
+# rights, its token has full Home Assistant access. Use a dedicated long-lived token for it.
+services:
+  ha-mcp:
+    image: ghcr.io/homeassistant-ai/ha-mcp:latest
+    container_name: ha-mcp
+    labels:
+      - "com.centurylinklabs.watchtower.enable=false"
+    env_file:
+      - .env
+    # The image starts in stdio mode by default; HTTP mode needs the fastmcp-http config (PROJ-82).
+    command: ["fastmcp", "run", "fastmcp-http.json"]
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import socket; socket.create_connection(('localhost', 8086), 2)\" || exit 1"]
+      interval: 30s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+    networks:
+      automation:
+        aliases: [ha-mcp]
+
+networks:
+  automation:
+    external: true
+    name: automation
