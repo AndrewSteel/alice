@@ -45,3 +45,9 @@
 
 ## 8. Live-Messung (AK-24, nach Deploy)
 Im Befund aus PROJ-154: dritte Runde mit 20.740 Tokens (zwei `search_emails`-Ergebnisse), 14,5 s Einlesen. Dauer und Prompt-Länge der längsten Runde nach dem Deploy werden hier nachgetragen (Log `chat completed`, `llm_request` im Gateway).
+
+## Deployment (2026-12-18)
+- Deploy auf `dev` nach Merge von PR #72, in der Reihenfolge des PR: `alice-llm-gateway`, `alice-agent`, `alice-speech-gateway` neu gebaut und gesund; Frontend deployt (die neuen i18n-Texte `queueWait` und `llmStalled` liegen auf dem Server).
+- `AI_TIMEOUT_SECONDS` in der `.env` des Speech-Gateways von der Übergangslösung 60 s zurück auf 15 s gesetzt (AK-22); im Container nachgeprüft: 15.
+- Nach dem Deploy: keine Fehler im Log von `alice-agent`, keine 5xx in nginx.
+- **Live-Tests offen:** AK-24 (Archivfrage per Voice PE mit 15 s Timeout; dabei Dauer und Prompt-Länge der längsten Runde notieren) und AK-25 (zwei Nutzer gleichzeitig, Warte-Hinweis bei mehr als 3 s Wartezeit). AK-15 und AK-19 (Statuszeile und Fehlermeldung in der WebApp) sind bisher nur per Typprüfung und Build belegt und noch nicht im Browser gesehen; sie lassen sich mit AK-25 zusammen prüfen.
