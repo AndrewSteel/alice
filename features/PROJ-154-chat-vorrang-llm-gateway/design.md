@@ -41,10 +41,32 @@ Im Test mit Fake-LLM nachgewiesen: Der Abbruch schließt die Upstream-Verbindung
 3. Optional `RESERVATION_MAX_SECONDS` in der `.env` des Gateways.
 
 ## 8. Live-Messung (AK-20 bis AK-24)
-Noch offen. Die Messung mit `alice-agent-eval` (AK-20 bis AK-22) folgt nach dem Urlaub, wenn das Wiki-Fenster wieder auf `01:00-06:00` steht: Die Referenz (60,96 s) wurde tagsüber ohne laufenden Wiki-Ingest gemessen, bis dahin läuft er rund um die Uhr (`WIKI_BACKLOG_WINDOW=00:00-23:59`). Abweichung gegenüber der Referenz, die in die Bewertung gehört: Der LLM-Server läuft seit 2026-12-09 mit 65.536 Tokens Kontext und `q8_0`-KV-Cache statt 32.768 und f16.
+Messung 2026-12-18, 08:45 bis 09:54 UTC, `alice-agent-eval`, 30 Fragen, 3 Läufe, Thinking an, Wiki-Fenster wieder `01:00-06:00`.
+
+**Abweichungen gegenüber der Referenz (60,96 s), die in die Bewertung gehören:**
+
+- Keine Hintergrundlast: Der Bild-Backlog ist seit 2026-12-13 abgearbeitet (letzte Anfrage `image-processing` 21:00 UTC), der Wiki-Ingest lag außerhalb seines Fensters. Im Messfenster kamen alle 353 Gateway-Aufrufe von `chat-stream`, keine einzige Hintergrundanfrage, also auch kein Abbruch. Die Referenz lief mit laufender Bildverarbeitung.
+- Der LLM-Server läuft seit 2026-12-09 mit 65.536 Tokens Kontext und `q8_0`-KV-Cache statt 32.768 und f16.
+
+| AK | Ziel | Ergebnis | Bewertung |
+| --- | --- | --- | --- |
+| AK-20 Median der Antwortzeit | ≤ 30 s | 36,98 s (Läufe: 34,18 / 39,12 / 37,66 s), Maximum im Mittel 150,47 s (Referenz 60,96 s / 159,81 s) | **verfehlt**, schon ohne Hintergrundlast |
+| AK-21 Wartezeit Chat-Aufrufe (`wait_ms`) | Median < 1 s | Median 0 ms, 90 % ≤ 770 ms, Maximum 1.129 ms (353 Aufrufe, 90 Reservierungen) | erfüllt, aber ohne Konkurrenz kaum aussagekräftig; unter Last belegt durch den Funktionstest (Abschnitt 9: 0 bis 1 ms statt 8 bis 11 s) |
+| AK-22 Qualität | Inhalt ≥ 90 %, Quelle ≥ 85 %, Mail-Inhalt ≥ 75 %, 0 Zahlen ohne Tool | Inhalt 96,7 %, Quelle 96,7 %, Mail-Inhalt 88,9 %, 0 von 90 (jede Antwort mit mindestens einem Tool-Aufruf) | erfüllt |
+
+Werte je Kategorie (Inhalt / Quelle, Median / Maximum der Antwortzeit über alle 3 Läufe):
+
+- Dokument: 100 % / 100 %, 25,5 s / 50,5 s
+- Mehrschrittig: 96,7 % / 93,3 %, 25,7 s / 155,0 s (Grundlage PROJ-148)
+- Mail: 88,9 % / 94,4 %, 57,5 s / 161,8 s
+- Wiki: 100 % / 100 %, 39,7 s / 100,8 s
+
+Fehlschläge: `meh-10` (Lauf 1 Quelle, Lauf 2 Inhalt und Quelle), `mail-4` (Lauf 1 Inhalt), `mail-1` (Lauf 3 Inhalt und Quelle). Langsamste Antworten sind Mail-Fragen mit 6 bis 8 Tool-Aufrufen (bis 161,8 s). 9 Chat-Aufrufe endeten mit `client_abort` (der Agent hat den Stream selbst beendet), keiner davon führte zu einem Messfehler.
+
+**Folgerung:** Der Vorrang wirkt (Wartezeit 0), die verbleibende Antwortzeit ist reine Rechenzeit des LLM (Thinking und mehrere Tool-Runden). Das 30-s-Ziel ist mit Vorrang allein nicht erreichbar.
 
 ## 9. Deployment (2026-12-09)
 
 - **Reihenfolge** (abweichend vom PR, damit keine Hintergrundanfrage abgebrochen wird, bevor ihr Dienst den neuen Fehler kennt): `sync-compose` → `alice-image-processing`, `alice-wiki-ingest`, `alice-mail-import`, `alice-document-classify` neu gebaut → Mensch hängt `reserve` an die Zeile `chat-stream` der Schlüsseldatei → `alice-llm-gateway` neu gebaut (Schlüssel `chat-stream` mit Reservierungsrecht geladen, `/health` meldet `reserved`) → `alice-agent` neu gebaut, nginx neu geladen. Alle Dienste healthy, keine Migration, keine neuen Variablen.
 - **Funktionstest (WebApp, Archivfrage, 21:28 UTC):** `llm_reservation_start` mit `preempted_running: true`; die laufende Wiki-Anfrage endete mit `outcome: preempted`; Wiki-Ingest meldete „aborted for a chat request, handed back“, die Quelle hat danach 0 Fehlversuche und wurde neu übernommen (AK-1, AK-13 live). Beide Chat-Aufrufe warteten 1 ms bzw. 0 ms (vorher 8 bis 11 s). Während der Reservierung lief keine Hintergrundanfrage; die nächste Bildanfrage wartete bis zum Ende (AK-2). Reservierung nach 27,9 s mit 2 LLM-Aufrufen beendet, Ende gemeldet per `DELETE` (AK-3, AK-18). Die anschließende Titelerzeugung lief ohne Reservierung und wartete 8,6 s hinter einer Bildanfrage (AK-7, wie spezifiziert).
-- **Offen:** AK-20 bis AK-22 (Messung nach dem Urlaub), AK-23 (Fehlversuche der Hintergrunddienste nach dem Messzeitraum), AK-24 (Sprachtest über Voice PE).
+- **Offen:** AK-24 (Sprachtest über Voice PE). AK-20 bis AK-22 gemessen am 2026-12-18 (Abschnitt 8). AK-23 im Messzeitraum gegenstandslos, weil keine Hintergrundanfrage lief und also nichts abgebrochen wurde.
