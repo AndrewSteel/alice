@@ -64,7 +64,7 @@ Ein vollständiger Neuaufbau aller Daten aus den Originalen ist ausdrücklich ak
 | P1 | Planung und Sub-Agents (PROJ-148) | 4.4 | Verworfen |
 | P2 | Ausführungsprotokoll mit Admin-Ansicht (PROJ-149) | 4.4 | Roadmap |
 | P2 | Home Assistant über MCP — Sensoren, Verlauf, Automationen (PROJ-150) | 4.4 | Roadmap |
-| P1 | Agent-Schritte im Chat sichtbar (PROJ-135) | 4.4 | Roadmap |
+| P1 | Agent-Schritte im Chat sichtbar (PROJ-135) | 4.4 | Planned |
 | P1 | Cloud-Recherche — Recherche-Sub-Agent, austauschbarer Provider, Start mit `claude -p` (PROJ-136) | 4.4 | Roadmap |
 | P2 | Cloud-Provider per API mit Budget-Stopp, Freigabe für `haushalt` (PROJ-137) | 4.4 | Roadmap |
 | P2 | Session-API + Session-Cleanup als Service (PROJ-138) | 4.5 | Roadmap |
