@@ -44,6 +44,10 @@ _NOT_OWN_DATA = re.compile(
     r"hauptstadt|einwohner|uebersetz|was bedeutet|was heisst|erklaer|definition|capital of|translate|"
     r"\blicht\b|\blampe|leuchte|heizung|thermostat|rollo|jalousie|steckdose|\bschalte|\bdimm|\bheller\b|"
     r"\bdunkler\b|\bmach\b.*\b(an|aus|auf|zu)\b$|turn (on|off)|\blights?\b|"
+    # PROJ-150: states and sensors of the smart home (answered by the Home Assistant tools)
+    r"wie (warm|kalt|feucht)|temperatur|luftfeuchtigkeit|\bsensor|automation|stromverbrauch|"
+    r"(fenster|tuer|\btor|garage)\w*\b.*\b(offen|auf|zu|geschlossen|abgeschlossen)\b|"
+    r"how (warm|cold|humid)|humidity|\b(window|door)\b.*\b(open|closed)\b|"
     r"kalender|\btermin|calendar|appointment|meeting|"
     r"einkaufsliste|\bliste\b|aufgabe|\btodo|\bsetz\b.*\bauf die\b|shopping list|"
     r"\btimer\b|wecker|stoppuhr|erinnere mich|remind me|in \d+ minuten"

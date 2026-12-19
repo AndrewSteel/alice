@@ -40,7 +40,18 @@ NOT_OWN_DATA = [
     "Schalte die Heizung im Bad auf 21 Grad", "Mach es mal heller", "Wann ist mein nächster Termin?",
     "Was kannst du alles?", "Rechne 12 * 7", "Wecker auf 6 Uhr", "Rollo im Wohnzimmer runter",
     "Erinner mich in 10 Minuten an die Wäsche", "Übersetze Guten Tag ins Englische", "Turn off the lights",
+    # PROJ-150: smart home states and sensors
+    "Wie warm ist es im Esszimmer?", "Wie war die Durchschnittstemperatur im Wohnzimmer letzte Woche?",
+    "Ist das Fenster im Büro offen?", "Wann war die Haustür zuletzt offen?", "Wie hoch ist die Luftfeuchtigkeit?",
+    "Welche Automationen gibt es für das Licht im Flur?", "How warm is it in the kitchen?",
 ]
+
+
+@pytest.mark.parametrize("text", ["Was hat die Heizungswartung gekostet?",
+                                  "Rechnung für den Temperatursensor",
+                                  "Gibt es eine Mail zur Automation der Garage?"])
+def test_own_data_words_still_win_over_smart_home_states(text):
+    assert aq.needs_search(text) is True, text
 
 
 @pytest.mark.parametrize("text", OWN_DATA)
