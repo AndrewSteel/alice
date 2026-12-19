@@ -46,6 +46,11 @@ export function useChatSessionsContext(): ChatSessions {
   return useDashboardContext().chat;
 }
 
+/** Chat sessions, or null outside ChatSessionsProvider (e.g. the chat archive in the settings). */
+export function useOptionalChatSessionsContext(): ChatSessions | null {
+  return useContext(DashboardContext)?.chat ?? null;
+}
+
 export function useVisionPanelContext(): UseVisionPanelReturn {
   return useDashboardContext().vision;
 }

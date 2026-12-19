@@ -5,7 +5,7 @@ import remarkGfm from "remark-gfm";
 import rehypeHighlight from "rehype-highlight";
 import { cn } from "@/lib/utils";
 import { Message } from "../types";
-import { useChatSessionsContext } from "../ChatSessionsProvider";
+import { useOptionalChatSessionsContext } from "../ChatSessionsProvider";
 import { isWikiPageDelivered, wikiPageIdOf } from "@/lib/wikiLinks";
 
 interface AssistantMessageProps {
@@ -65,7 +65,8 @@ function componentsFor(sessionId: string | null): Components {
 
 export function AssistantMessage({ message }: AssistantMessageProps) {
   const { content, streaming } = message;
-  const { activeSessionId } = useChatSessionsContext();
+  // Also rendered by the chat archive in the settings, outside ChatSessionsProvider.
+  const activeSessionId = useOptionalChatSessionsContext()?.activeSessionId ?? null;
 
   return (
     <div className="px-4 py-3 min-w-0">
