@@ -566,6 +566,7 @@ async def stream_chat(
     reservation: Reservation | None = None,
     session_id: str | None = None,
     tool_log: list[dict] | None = None,
+    exclude_tools: frozenset[str] = frozenset(),
 ) -> AsyncIterator[tuple[bytes, dict]]:
     """
     Yields (sse_bytes, side_effect_dict). side_effect_dict carries data the
@@ -584,9 +585,10 @@ async def stream_chat(
     `reservation` (PROJ-154): reserves the LLM in the gateway with the first call; the caller releases it.
     `tool_log` (PROJ-135): list the caller keeps; every step is appended as it ends, so the steps survive a stream
     that is cut off (client gone) before the final side-effect dict.
+    `exclude_tools` (PROJ-162): own tools not offered for this request (e.g. `home_assistant` for status questions).
     """
     # PROJ-121: archive tools only for admin / haushalt.
-    base_tools = tools.tool_schema(archive_access)
+    base_tools = [t for t in tools.tool_schema(archive_access) if t["function"]["name"] not in exclude_tools]
     messages: list[dict] = [{"role": "system", "content": system_prompt}]
     messages.extend(history)
     messages.append({"role": "user", "content": user_message})
@@ -912,7 +914,10 @@ async def stream_chat(
                     start_evt["args_raw"] = steps.sanitize_raw(args_raw)
                 yield (_sse(start_evt), {})
 
-                if calendar_tools.is_calendar_tool(tool_name) and calendar is not None:
+                if tool_name in exclude_tools:
+                    # PROJ-162: never run a tool that was withheld, even if the model calls it anyway
+                    result = {"error": "tool_not_available"}
+                elif calendar_tools.is_calendar_tool(tool_name) and calendar is not None:
                     result = await calendar_tools.execute(tool_name, args, client, calendar)
                     # PROJ-87: phrase calendar outcomes from a template instead
                     # of another LLM round (short, never an invented success).
