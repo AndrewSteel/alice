@@ -11,6 +11,12 @@ Configuration: env MCP_SERVERS = JSON list, one object per server:
   - roles     roles that may use the server's tools; missing or empty = only `admin`
   - cloud     true = the server is a cloud service (PROJ-135: its steps are marked in the chat); optional `provider`
   - tools     optional restriction to these tool names (the server's own names)
+  - write     optional (PROJ-150): write tools with enforced confirmation, {tool: {"action": "upsert|delete|toggle",
+              "get_tool", "id_arg", "config_arg", "state_arg"}} (see mcp_guard.py). They are offered only to
+              `write_roles` (default only admin), never for voice requests unless "voice_write" is true, and a
+              call is previewed first and sent only after the user's confirmation in a later message.
+              Write tools are allowed even if `tools` does not list them.
+  - prompt_rules  true = the rules of mcp_guard.prompt_rules (Home Assistant) are added to the system prompt
 
 The tools of a server are listed per request (cached briefly), only for a user whose role is allowed. An
 unreachable server contributes no tools (short negative cache, so a down server does not slow every request) and
@@ -26,6 +32,8 @@ import re
 import time
 from dataclasses import dataclass, field
 from typing import Any
+
+from . import mcp_guard
 
 logger = logging.getLogger("alice-agent.mcp")
 
@@ -47,6 +55,13 @@ class ServerConfig:
     token_env: str = ""
     roles: frozenset = frozenset({"admin"})
     tools: frozenset | None = None
+    write: dict = field(default_factory=dict)            # tool name -> mcp_guard.WriteSpec
+    write_roles: frozenset = frozenset({"admin"})
+    voice_write: bool = False
+    prompt_rules: bool = False
+
+    def permitted(self, name: str) -> bool:
+        return name in self.write or self.tools is None or name in self.tools
     cloud: bool = False
     provider: str | None = None
 
@@ -85,9 +100,18 @@ def parse_config(raw: str) -> list[ServerConfig]:
             raise ValueError(f"MCP_SERVERS: server name {name!r} is used twice")
         roles = frozenset(str(r) for r in (e.get("roles") or [])) or frozenset({"admin"})
         tools = e.get("tools")
+        write: dict[str, mcp_guard.WriteSpec] = {}
+        for tname, w in (e.get("write") or {}).items():
+            if not isinstance(w, dict) or w.get("action") not in ("upsert", "delete", "toggle"):
+                raise ValueError(f"MCP_SERVERS[{i}].write.{tname}: action must be upsert, delete or toggle")
+            write[str(tname)] = mcp_guard.WriteSpec(**{k: str(v) for k, v in w.items() if k in (
+                "action", "get_tool", "id_arg", "config_arg", "state_arg")})
         out.append(ServerConfig(
             name=name, url=str(e["url"]).strip(), token_env=str(e.get("token_env") or "").strip(), roles=roles,
             tools=frozenset(str(t) for t in tools) if isinstance(tools, list) and tools else None,
+            write=write,
+            write_roles=frozenset(str(r) for r in (e.get("write_roles") or [])) or frozenset({"admin"}),
+            voice_write=bool(e.get("voice_write")), prompt_rules=bool(e.get("prompt_rules"))))
             cloud=e.get("cloud") is True, provider=str(e["provider"]).strip() or None if e.get("provider") else None))
     return out
 
@@ -213,11 +237,19 @@ class McpManager:
     def _allowed(self, srv: _Server, role: str | None) -> bool:
         return bool(role) and role in srv.cfg.roles
 
-    async def view(self, client: Any, role: str | None, own_names: set[str]) -> "McpView":
+    @staticmethod
+    def _visible(srv: _Server, name: str, role: str | None, voice: bool) -> bool:
+        """Read tools: the server's roles. Write tools: only write_roles and (unless allowed) never by voice."""
+        if name in srv.cfg.write:
+            return bool(role) and role in srv.cfg.write_roles and (srv.cfg.voice_write or not voice)
+        return True
+
+    async def view(self, client: Any, role: str | None, own_names: set[str], voice: bool = False,
+                   guard: "mcp_guard.GuardCtx | None" = None) -> "McpView":
         """Tools of all reachable servers the role may use, for ONE request. The exposed names depend on the role
         (a collision only exists between the servers the role may use), so the mapping lives per request."""
         if not self.enabled:
-            return McpView(self, role, [], {})
+            return McpView(self, role, [], {}, voice, guard)
         usable: list[tuple[_Server, dict]] = []
         for srv in self.servers.values():
             if not self._allowed(srv, role):
@@ -231,7 +263,7 @@ class McpManager:
                     logger.warning("MCP server %s: tool %r skipped (invalid parameter description)",
                                    srv.cfg.name, name)
                     continue
-                if srv.cfg.tools is not None and name not in srv.cfg.tools:
+                if not srv.cfg.permitted(name) or not self._visible(srv, name, role, voice):
                     continue
                 usable.append((srv, t))
         counts: dict[str, int] = {}
@@ -252,22 +284,34 @@ class McpManager:
             params.setdefault("properties", {})
             out.append({"type": "function", "function": {
                 "name": exposed, "description": str(t.get("description") or ""), "parameters": params}})
-        return McpView(self, role, out, mapping)
+        return McpView(self, role, out, mapping, voice, guard)
 
     async def _call(self, client: Any, target: tuple[str, str], exposed: str, args: dict, role: str | None,
-                    timeout: float) -> dict:
+                    timeout: float, voice: bool = False, guard: "mcp_guard.GuardCtx | None" = None) -> dict:
         """Run a tool; the role is checked again, a rejected call never reaches the server (AK-6)."""
         srv = self.servers[target[0]]
         if not self._allowed(srv, role):
             return {"error": "access_denied", "message": "Keine Berechtigung für dieses Werkzeug."}
-        if srv.cfg.tools is not None and target[1] not in srv.cfg.tools:
+        if not srv.cfg.permitted(target[1]):
             return {"error": "access_denied", "message": "Dieses Werkzeug ist nicht freigegeben."}
+        spec = srv.cfg.write.get(target[1])
+        if spec is not None:
+            if not self._visible(srv, target[1], role, voice) or guard is None:
+                return {"error": "access_denied", "message": "Keine Berechtigung für dieses Werkzeug.",
+                        "executed": False}
+
+            async def execute(tool: str, a: dict) -> dict:
+                return await self._exec(client, srv, tool, tool, a, timeout)
+            return await mcp_guard.run_write(target[1], spec, args, guard, execute)
+        return await self._exec(client, srv, target[1], exposed, args, timeout)
+
+    async def _exec(self, client: Any, srv: _Server, tool: str, exposed: str, args: dict, timeout: float) -> dict:
         try:
-            result = await self._request(client, srv, "tools/call", {"name": target[1], "arguments": args}, timeout)
+            result = await self._request(client, srv, "tools/call", {"name": tool, "arguments": args}, timeout)
         except Exception as exc:
             srv.failed_at, srv.listed, srv.tools = time.monotonic(), False, []
             srv.init_done = False
-            logger.warning("MCP call %s on %s failed: %s", target[1], srv.cfg.name, type(exc).__name__)
+            logger.warning("MCP call %s on %s failed: %s", tool, srv.cfg.name, type(exc).__name__)
             return {"error": "mcp_unavailable", "tool": exposed,
                     "message": f"Der MCP-Server {srv.cfg.name} ist gerade nicht erreichbar."}
         return _to_result(result, exposed)
@@ -277,8 +321,20 @@ class McpView:
     """The MCP tools one request sees."""
 
     def __init__(self, mgr: McpManager, role: str | None, schemas: list[dict],
-                 mapping: dict[str, tuple[str, str]]) -> None:
+                 mapping: dict[str, tuple[str, str]], voice: bool = False,
+                 guard: "mcp_guard.GuardCtx | None" = None) -> None:
         self._mgr, self._role, self.schemas, self._mapping = mgr, role, schemas, mapping
+        self._voice, self._guard = voice, guard
+
+    def prompt_rules(self, lang: str) -> str:
+        """Rules of the servers that asked for them (PROJ-150) and contribute tools to this request."""
+        parts = []
+        for name in {s for s, _ in self._mapping.values()}:
+            cfg = self._mgr.servers[name].cfg
+            if cfg.prompt_rules:
+                has_write = any(t in cfg.write for s, t in self._mapping.values() if s == name)
+                parts.append(mcp_guard.prompt_rules(lang, self._role, self._voice, has_write))
+        return "\n".join(parts)
 
     def owns(self, exposed: str) -> bool:
         return exposed in self._mapping
@@ -295,7 +351,8 @@ class McpView:
         return status_text(server, tool, lang)
 
     async def call(self, client: Any, exposed: str, args: dict, timeout: float) -> dict:
-        return await self._mgr._call(client, self._mapping[exposed], exposed, args, self._role, timeout)
+        return await self._mgr._call(client, self._mapping[exposed], exposed, args, self._role, timeout,
+                                    self._voice, self._guard)
 
 
 def _to_result(result: dict, exposed: str) -> dict:

@@ -631,6 +631,7 @@ async def stream_chat_endpoint(
                 role=role,
                 lang=lang,
                 reservation=reservation,
+                session_id=session_id,
                 tool_log=tool_calls_log,
                 # PROJ-132: no URLs in spoken answers (Voice PE)
                 strip_links=bool(source and (source == "esphome" or source.startswith("esphome:"))),
