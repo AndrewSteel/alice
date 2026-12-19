@@ -18,7 +18,7 @@ import logging
 import os
 import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Callable
 
 logger = logging.getLogger("alice-agent.mcp")
@@ -223,6 +223,19 @@ def _state_of(res: dict) -> dict:
 async def run_write(tool: str, spec: WriteSpec, args: dict, ctx: GuardCtx, execute: Exec) -> dict:
     """Preview or execute one write call. `execute` talks to the server (it is the only way to reach it)."""
     ident = str(args.get(spec.id_arg) or "").strip()
+    if spec.action == "upsert":
+        # Only arguments the preview can show: a transform expression or other content would be confirmed unseen.
+        extra = sorted(k for k, v in args.items()
+                       if v is not None and k not in (spec.id_arg, spec.config_arg, spec.state_arg, "wait"))
+        if extra:
+            return {"error": "unsupported_arguments", "executed": False,
+                    "message": f"Arguments {extra} are not allowed. Read the automation with {spec.get_tool or 'the get tool'}"
+                               f" and send the complete definition in {spec.config_arg!r}."}
+        if not _as_dict(args.get(spec.config_arg)):
+            if not (ident and spec.state_arg in args):
+                return {"error": "config_missing", "executed": False,
+                        "message": f"Send the complete automation definition in {spec.config_arg!r}."}
+            spec = replace(spec, action="toggle")   # only on/off for an existing automation
     if spec.action != "upsert" and not ident:
         return {"error": "automation_not_found", "executed": False,
                 "message": "Which automation is meant? Ask the user; list the automations to find the candidates."}
