@@ -81,3 +81,21 @@ um den bestehenden Aufruf. Alle bisherigen Felder des Streams und des Logs bleib
 - Fehlertext und Zusammenfassung werden aus sprachneutralen Schlüsseln gebildet; unbekannte Schlüssel (z. B. künftige Tools)
   fallen auf den mitgelieferten deutschen Text zurück statt zu brechen.
 - Der Cloud-Hinweis wird in der WebApp aus den Schritten der Anfrage berechnet (nicht gespeichert), das gilt live und nach dem Neuladen gleich.
+
+## Deployment (2026-12-19)
+- Deploy auf `dev` nach Merge von PR #75, in der Reihenfolge des PR: n8n-Workflow `alice-session-api` neu importiert (liefert `steps`), `alice-agent` neu gebaut und gesund, Frontend deployt.
+- Nach dem Deploy war im Browser zunächst noch der alte Frontend-Build aktiv (Browser-Cache). Das sah aus wie ein Fehler beim Neuladen (Schritte nicht zusammengefasst bzw. verschwunden); Datenbank, n8n-Ausführungen und der Build auf dem Server waren korrekt. Nach vollständigem Leeren des Browser-Caches lief alles wie vorgesehen.
+
+### Live-Tests (2026-12-19, nach Deploy)
+- **AK-37 bestanden:** Archivfrage („Was hat die Stromrechnung 2025 insgesamt gekostet?“) mit 3 bzw. 11 Tool-Aufrufen: Sammelzeile, Suchbegriffe, Zusammenfassungen und Dauer korrekt, nach Sitzungswechsel und Neuladen gleich. Die Sammelzeile steht beim Neuladen unter dem gesamten Thinking-Text vor der Antwort, weil das Thinking einer Anfrage als ein Text gespeichert wird (ohne Positionen der Aufrufe); live stehen Thinking-Abschnitte und Schritte abwechselnd. Von der Spec nicht festgelegt, so akzeptiert.
+- **AK-38 bestanden:** Spracheinstellung Englisch, Anfrage auf Englisch: alle Schritt-Texte auf Englisch.
+- **AK-39 nicht anwendbar (Abweichung):** Ein Schnellweg-Befehl beendet das Voice-Gespräch (`conversation_end`), eine weitere Anfrage braucht ein neues Wakeword und startet eine neue Sitzung. Eine Sitzung nur mit Schnellweg-Befehlen bleibt `ha_only`, und `ha_only`-Sitzungen bleiben in der Sitzungsliste der WebApp ausgeblendet (Entscheidung des Nutzers, 2026-12-19). Der Schnellweg-Schritt ist daher in der WebApp nicht zu sehen. Geprüft in der Datenbank: Er wird mit Befehl, Gerät (`light.buro_burolicht`), Aktion (`light.turn_on`), Ergebnis und Dauer gespeichert.
+- **AK-27 live:** Schnellweg-Befehle nach den Korrekturen in 79–131 ms (6 Befehle).
+
+### Korrekturen nach dem Deploy
+- **Schnellweg fiel auf das LLM durch** (`df0495a`, `fix(PROJ-135)`): `... as steps:` aus PROJ-156 machte `steps` in `event_generator` zur lokalen Variable. `steps.ha_fast_step(...)` warf `UnboundLocalError`, nachdem Home Assistant den Befehl schon ausgeführt hatte. Folge: jeder Schnellweg-Befehl zusätzlich über das LLM (4–5 s, Begrüßung „Hallo Gast,“, bei erkannten Sprechern zweite Ausführung über das Tool `home_assistant`), gespeichert fälschlich als `HA_FAST`. Variable in `stream_steps` umbenannt, AST-Regressionstest `test_main_no_shadowing.py` (kein lokaler Name in `main.py` verdeckt ein importiertes Modul).
+- **Aktion im Schnellweg-Schritt als `[hidden]`** (`e0e0db3`, `fix(PROJ-135)`): `ha_fast_step` setzte die Domäne doppelt vor den Dienst (`light.light.turn_on`), das zu lockere JWT-Muster hielt das für ein Token (hätte auch Suchbegriffe wie `mail.example.com` verborgen). Dienst wird unverändert übernommen; ein JWT wird nur erkannt, wenn Kopf und Nutzlast mit `eyJ` beginnen. Test-Fakes nutzen jetzt das echte Dienst-Format.
+- **Chat-Archiv in den Einstellungen stürzte ab** (`8bb17d4`, `fix(PROJ-132)`, älter als PROJ-135): `AssistantMessage` las die aktive Sitzung mit einem Hook, der außerhalb von `ChatSessionsProvider` wirft; jede Sitzung mit LLM-Antwort ergab „Application error“. Neuer Hook `useOptionalChatSessionsContext()`; im Archiv sind Wiki-Links reiner Text. Live geprüft: Archiv funktioniert. Das Archiv zeigt die Schritte aus PROJ-135 nicht (eigener Ladeweg, von der Spec nicht verlangt).
+
+### Folge-Features
+- **PROJ-162** (Roadmap): „Ist der Brunnen eingeschaltet?“ schaltete den Brunnen über den Schnellweg ein; der Schnellweg erkennt keine Fragen (älter als PROJ-135, gleiche Fehlerklasse wie PROJ-158).
