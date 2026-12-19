@@ -634,8 +634,8 @@ async def stream_chat_endpoint(
                 tool_log=tool_calls_log,
                 # PROJ-132: no URLs in spoken answers (Voice PE)
                 strip_links=bool(source and (source == "esphome" or source.startswith("esphome:"))),
-            ))) as steps:
-                async for step in steps:
+            ))) as stream_steps:
+                async for step in stream_steps:
                     # Detect client disconnect — stop iterating gracefully.
                     if await request.is_disconnected():
                         logger.info("Client disconnected mid-stream", extra=log_extra)
