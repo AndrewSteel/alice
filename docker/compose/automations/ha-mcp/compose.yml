@@ -9,8 +9,10 @@ services:
       - "com.centurylinklabs.watchtower.enable=false"
     env_file:
       - .env
-    # The image starts in stdio mode by default; HTTP mode needs the fastmcp-http config (PROJ-82).
-    command: ["fastmcp", "run", "fastmcp-http.json"]
+    # The image starts in stdio mode by default (CMD "ha-mcp"); "ha-mcp-web" serves streamable HTTP on
+    # MCP_PORT under MCP_SECRET_PATH. This mode checks no bearer token: protection is the internal network
+    # (no published port) plus the secret path.
+    command: ["ha-mcp-web"]
     healthcheck:
       test: ["CMD-SHELL", "python -c \"import socket; socket.create_connection(('localhost', 8086), 2)\" || exit 1"]
       interval: 30s

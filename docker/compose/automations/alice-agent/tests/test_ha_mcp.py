@@ -377,4 +377,4 @@ def test_unlisted_tool_call_gets_error_result_and_chat_answers(monkeypatch):
 def test_env_example_documents_ha_mcp():
     from pathlib import Path
     text = (Path(__file__).parent.parent / ".env.example").read_text()
-    assert "ha_config_set_automation" in text and "MCP_HA_TOKEN=your-" in text
+    assert "ha_config_set_automation" in text and "ha-mcp:8086/your-random-secret-path" in text
