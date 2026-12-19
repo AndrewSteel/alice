@@ -111,7 +111,7 @@ def parse_config(raw: str) -> list[ServerConfig]:
             tools=frozenset(str(t) for t in tools) if isinstance(tools, list) and tools else None,
             write=write,
             write_roles=frozenset(str(r) for r in (e.get("write_roles") or [])) or frozenset({"admin"}),
-            voice_write=bool(e.get("voice_write")), prompt_rules=bool(e.get("prompt_rules"))))
+            voice_write=bool(e.get("voice_write")), prompt_rules=bool(e.get("prompt_rules")),
             cloud=e.get("cloud") is True, provider=str(e["provider"]).strip() or None if e.get("provider") else None))
     return out
 
