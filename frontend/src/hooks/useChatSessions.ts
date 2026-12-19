@@ -11,8 +11,15 @@ import {
   renameSessionApi,
   deleteSessionApi,
   VisionResult,
+  ToolStartInfo,
+  ToolEndInfo,
 } from "@/services/api";
 import { Message } from "@/components/Chat/types";
+import {
+  stepFromStart,
+  stepWithEnd,
+  storedStepMessages,
+} from "@/lib/steps";
 import i18n from "@/i18n/config";
 import { addWikiPages } from "@/lib/wikiLinks";
 
@@ -84,8 +91,15 @@ type MessagesAction =
       createdAt: number;
       tool: string;
       status?: string;
+      info?: ToolStartInfo;
     }
-  | { type: "tool_end"; sessionId: string; tool: string; summary?: string }
+  | {
+      type: "tool_end";
+      sessionId: string;
+      tool: string;
+      summary?: string;
+      info?: ToolEndInfo;
+    }
   | { type: "done"; sessionId: string }
   | {
       type: "error";
@@ -240,6 +254,7 @@ function messagesReducer(
         createdAt: action.createdAt,
         toolName: action.tool,
         toolStatus: "running",
+        step: stepFromStart(action.tool, action.status, action.info, action.createdAt),
       };
       return { ...state, [action.sessionId]: [...closed, toolMsg] };
     }
@@ -253,14 +268,16 @@ function messagesReducer(
       const next = current.slice();
       for (let i = next.length - 1; i >= 0; i--) {
         const m = next[i];
-        if (
-          m.role === "tool_call" &&
-          m.toolName === action.tool &&
-          m.toolStatus === "running"
-        ) {
+        // PROJ-135: match by step id (parallel calls of one tool, EC-1); older
+        // streams without ids fall back to the tool name.
+        const idMatches = action.info?.id
+          ? m.step?.id === action.info.id
+          : m.toolName === action.tool;
+        if (m.role === "tool_call" && idMatches && m.toolStatus === "running") {
           next[i] = {
             ...m,
-            toolStatus: "done",
+            toolStatus: action.info?.ok === false ? "error" : "done",
+            step: stepWithEnd(m.step, action.summary, action.info),
             content:
               action.summary && action.summary.length > 0
                 ? action.summary
@@ -552,14 +569,24 @@ export function useChatSessions(options: UseChatSessionsOptions = {}) {
                   role = m.role === "user" ? "user" : "assistant";
                 }
 
+                const createdAt = new Date(m.timestamp).getTime();
+                // PROJ-135: stored steps come before the answer of their request.
+                const stepMsgs = storedStepMessages(m.steps, createdAt, newId);
+                if (stepMsgs.length > 0 && msgType === "ha_result") {
+                  // The fast path stored its answer text with the step: show it as the answer.
+                  return [
+                    ...stepMsgs,
+                    { id: newId(), role: "assistant" as const, content: m.content, createdAt },
+                  ];
+                }
                 const msg: Message = {
                   id: newId(),
                   role,
                   content: m.content,
-                  createdAt: new Date(m.timestamp).getTime(),
+                  createdAt,
                   ...(toolStatus ? { toolStatus } : {}),
                 };
-                return [msg];
+                return [...stepMsgs, msg];
               });
               dispatch({ type: "reload", sessionId: id, messages: mapped });
             })
@@ -722,7 +749,11 @@ export function useChatSessions(options: UseChatSessionsOptions = {}) {
         });
       };
 
-      const handleToolStart = (tool: string, status?: string) => {
+      const handleToolStart = (
+        tool: string,
+        status?: string,
+        info?: ToolStartInfo
+      ) => {
         setQueueWaiting(false);
         dispatch({
           type: "tool_start",
@@ -731,11 +762,16 @@ export function useChatSessions(options: UseChatSessionsOptions = {}) {
           createdAt: Date.now(),
           tool,
           status,
+          info,
         });
       };
 
-      const handleToolEnd = (tool: string, summary?: string) => {
-        dispatch({ type: "tool_end", sessionId, tool, summary });
+      const handleToolEnd = (
+        tool: string,
+        summary?: string,
+        info?: ToolEndInfo
+      ) => {
+        dispatch({ type: "tool_end", sessionId, tool, summary, info });
       };
 
       const finishStream = () => {

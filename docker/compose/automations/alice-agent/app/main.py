@@ -26,7 +26,7 @@ from fastapi.responses import Response, StreamingResponse
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel, Field, field_validator
 
-from . import (admin_dashboard, calendar_tools, ha_path, ha_tool, liveness, lists_replies, lists_tools, mcp_client, memory,
+from . import (admin_dashboard, steps, calendar_tools, ha_path, ha_tool, liveness, lists_replies, lists_tools, mcp_client, memory,
                metrics, streaming, tools)
 from . import timer_scheduler as _timer_scheduler
 from . import timers as _timers
@@ -375,6 +375,7 @@ async def _persist_and_record_metrics(
                 user_id=user_id,
                 content=final_text or "",
                 tool_results=tool_results_meta,
+                tool_calls=tool_calls_log or None,
             )
         else:
             thinking_text = side.get("thinking_text", "")
@@ -464,6 +465,7 @@ async def stream_chat_endpoint(
     async def event_generator():
         path_label = "LLM_ONLY"
         final_text = ""
+        # PROJ-135: filled by stream_chat while the steps run, so a cut-off stream still persists them (EC-5)
         tool_calls_log: list[dict] = []
         usage = {"prompt_tokens": 0, "completion_tokens": 0}
         side: dict = {}
@@ -497,6 +499,8 @@ async def stream_chat_endpoint(
                             if reply.cancelled_expired:
                                 await scheduler.stop_if_nothing_ringing()
 
+                        ha_started_at = int(time.time() * 1000)
+                        ha_t0 = time.monotonic()
                         text, ha_results = await ha_path.execute_ha_intents(
                             decision.intents, client,
                             parts=decision.parts,
@@ -510,6 +514,8 @@ async def stream_chat_endpoint(
                         # value-bearing intent with no spoken number raises and
                         # we fall through to the LLM (PROJ-83).
                         path_label = "HA_FAST"
+                        ha_step = steps.ha_fast_step(decision.parts, decision.intents, ha_results, ha_started_at,
+                                                     steps.duration_ms(ha_t0, time.monotonic()))
                         # Signal the routing decision before the first token so
                         # downstream consumers (alice-speech-gateway) can react —
                         # e.g. suppress the personal greeting on the HA_FAST path
@@ -525,14 +531,14 @@ async def stream_chat_endpoint(
                                              ensure_ascii=False)
                                 + "\n\n"
                             ).encode("utf-8")
+                        # PROJ-135: the fast path as a step (ignored by speech gateway / eval)
+                        yield steps.ha_fast_events(ha_step)
                         # Stream HA result as a single token + done
                         yield f'data: {{"type":"token","content":{json.dumps(text, ensure_ascii=False)}}}\n\n'.encode("utf-8")
                         usage = {"prompt_tokens": 0, "completion_tokens": len(text)}
                         final_text = text
                         tool_calls_log = [{
-                            "tool": "home_assistant_fast",
-                            "arguments": {"parts": decision.parts},
-                            "ok": all(r.get("success") for r in ha_results) if ha_results else True,
+                            **ha_step,
                             "result_preview": json.dumps(ha_results, ensure_ascii=False)[:300],
                         }]
                         # Every HA_FAST reply (device commands, timers) is a
@@ -626,10 +632,11 @@ async def stream_chat_endpoint(
                 lang=lang,
                 reservation=reservation,
                 session_id=session_id,
+                tool_log=tool_calls_log,
                 # PROJ-132: no URLs in spoken answers (Voice PE)
                 strip_links=bool(source and (source == "esphome" or source.startswith("esphome:"))),
-            ))) as steps:
-                async for step in steps:
+            ))) as stream_steps:
+                async for step in stream_steps:
                     # Detect client disconnect — stop iterating gracefully.
                     if await request.is_disconnected():
                         logger.info("Client disconnected mid-stream", extra=log_extra)
@@ -643,7 +650,7 @@ async def stream_chat_endpoint(
                     if side_effect:
                         side = side_effect
             final_text = side.get("final_text", "")
-            tool_calls_log = side.get("tool_calls", [])
+            tool_calls_log = side.get("tool_calls") or tool_calls_log
             usage = side.get("usage", usage)
 
         except asyncio.CancelledError:
