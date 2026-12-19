@@ -23,7 +23,9 @@ _MAX_ITEMS = 20
 _SECRET_FIELD = re.compile(
     r"token|password|passwort|secret|api_?key|authorization|credential", re.IGNORECASE)
 _SECRET_ENV_NAME = re.compile(r"TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|CREDENTIAL|PRIVATE", re.IGNORECASE)
-_JWT = re.compile(r"^[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]*$")
+# A JWT's header and payload are base64url JSON, so both start with "eyJ" ({"). A looser
+# pattern hid ordinary dotted names such as "light.turn_on" or "mail.example.com".
+_JWT = re.compile(r"^eyJ[A-Za-z0-9_-]{5,}\.eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*$")
 _MIN_SECRET_LEN = 8
 
 
@@ -66,7 +68,7 @@ def sanitize_args(args: Any) -> dict:
 
 
 _BEARER = re.compile(r"Bearer\s+[\w.~+/=-]+")
-_JWT_IN_TEXT = re.compile(r"[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]*")
+_JWT_IN_TEXT = re.compile(r"eyJ[A-Za-z0-9_-]{5,}\.eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*")
 _SECRET_PAIR = re.compile(
     r"""(["']?[\w-]*(?:token|password|passwort|secret|api_?key|authorization|credential)[\w-]*["']?\s*[:=]\s*)"""
     r"""(?:"[^"]*"?|'[^']*'?|[^\s,;}&]+)""", re.IGNORECASE)
@@ -215,7 +217,8 @@ def ha_fast_step(parts: list[str], intents: list[Any], results: list[dict], star
     args: dict[str, Any] = {"command": commands}
     if entities:
         args["device"] = entities
-    actions = [_cut(f"{getattr(i, 'domain', '') or ''}.{i.service}") for i in intents if getattr(i, "service", None)]
+    # intent.service already carries the domain ("light.turn_on")
+    actions = [_cut(str(i.service)) for i in intents if getattr(i, "service", None)]
     if actions:
         args["action"] = actions
     return {

@@ -138,7 +138,7 @@ def test_mcp_config_cloud_flag():
 # ---- HA fast path ----------------------------------------------------------------------------------
 def test_ha_fast_step_events():
     class I:
-        domain, service = "light", "turn_on"
+        domain, service = "light", "light.turn_on"  # as delivered by ha_path (service carries the domain)
     step = steps.ha_fast_step(["Licht an"], [I()], [{"entity": "light.kueche", "success": True}], 1000, 3)
     assert step["ok"] and step["arguments"] == {"command": ["Licht an"], "device": ["light.kueche"],
                                                 "action": ["light.turn_on"]}
@@ -151,7 +151,7 @@ def test_ha_fast_events_are_cheap():
     import time
 
     class I:
-        domain, service = "light", "turn_on"
+        domain, service = "light", "light.turn_on"  # as delivered by ha_path (service carries the domain)
     t0 = time.perf_counter()
     for _ in range(200):
         step = steps.ha_fast_step(["Licht an"], [I()], [{"entity": "light.kueche", "success": True}], 1, 3)
@@ -173,3 +173,13 @@ def test_sanitize_raw_hides_secret_fields():
     out = steps.sanitize_raw('{"query": "Bearer abc.def.ghi", "token":"zzz')
     assert "zzz" not in out and "abc" not in out
     assert "hello" in steps.sanitize_raw('{"query": "hello"')
+
+
+def test_dotted_names_are_not_taken_for_jwts():
+    """Live finding after deploy: "light.light.turn_on" was hidden as a JWT."""
+    out = steps.sanitize_args({"action": "light.turn_on", "service": "switch.switch.turn_on",
+                               "query": "mail.example.com", "jwt": "eyJhbGciOi.eyJzdWIiOiIx.c2lnbmF0dXJl"})
+    assert out["action"] == "light.turn_on" and out["service"] == "switch.switch.turn_on"
+    assert out["query"] == "mail.example.com" and out["jwt"] == steps.HIDDEN
+    assert steps.sanitize_text("Suche mail.example.com") == "Suche mail.example.com"
+    assert steps.HIDDEN in steps.sanitize_text("t eyJhbGciOi.eyJzdWIiOiIx.c2lnbmF0dXJl x")
