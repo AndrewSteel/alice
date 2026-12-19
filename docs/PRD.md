@@ -65,6 +65,7 @@ Ein vollständiger Neuaufbau aller Daten aus den Originalen ist ausdrücklich ak
 | P2 | Ausführungsprotokoll mit Admin-Ansicht (PROJ-149) | 4.4 | Roadmap |
 | P2 | Home Assistant über MCP — Sensoren, Verlauf, Automationen (PROJ-150) | 4.4 | Planned |
 | P2 | Historische Sensordaten aus InfluxDB — Vorrang vor dem HA-Verlauf, HA als Fallback (PROJ-161) | 4.4 | Roadmap |
+| P1 | Schnellweg führt keine Fragen aus — Statusfragen gehen an das LLM statt einen Befehl auszulösen (PROJ-162) | 4.4 | Roadmap |
 | P1 | Agent-Schritte im Chat sichtbar (PROJ-135) | 4.4 | Planned |
 | P1 | Cloud-Recherche — Recherche-Sub-Agent, austauschbarer Provider, Start mit `claude -p` (PROJ-136) | 4.4 | Roadmap |
 | P2 | Cloud-Provider per API mit Budget-Stopp, Freigabe für `haushalt` (PROJ-137) | 4.4 | Roadmap |
