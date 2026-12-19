@@ -415,3 +415,13 @@ def test_null_optional_arguments_do_not_block_upsert():
     srv, net, view, _ = _setup()
     res = _call(view, net, "ha_config_set_automation", {**CREATE, "python_transform": None, "BestPracticeKey": None})
     assert res["status"] == "confirmation_required"
+
+
+def test_search_rule_and_household_hints_in_prompt(monkeypatch):
+    srv = HaServer()
+    monkeypatch.setitem(CFG, "hints", "TS = Raumsensor, HT = Heizkörperthermostat")
+    _chat(monkeypatch, srv, [_text_round("a")], role="haushalt")
+    assert "Raum und Messgröße" in _system() and "TS = Raumsensor, HT = Heizkörperthermostat" in _system()
+    monkeypatch.delitem(CFG, "hints")
+    _chat(monkeypatch, srv, [_text_round("a")], role="haushalt")
+    assert "Raum und Messgröße" in _system() and "Hinweise zu den Geräten" not in _system()

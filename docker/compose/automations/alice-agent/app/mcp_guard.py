@@ -283,6 +283,9 @@ _RULES = {
                  "- Passt die Frage auf mehrere Sensoren (z. B. mehrere Räume), nenne die Kandidaten oder frage "
                  "nach, statt einen zu raten. Gibt es die Entität nicht oder ist sie nicht verfügbar, sage das "
                  "ausdrücklich und nenne keinen Wert.",
+                 "- Suche Sensoren mit Raum und Messgröße (z. B. „Esszimmer Temperatur“, Domäne sensor), nicht mit "
+                 "einem Gerätenamen aus einem früheren Ergebnis. Ist eine Trefferliste gekürzt, suche genauer, bevor "
+                 "du einen Sensor wählst.",
                  "- Mittel-, Minimal-, Maximal- und Summenwerte eines Zeitraums nimmst du aus dem Statistik-Ergebnis "
                  "von Home Assistant und rechnest sie nie aus Rohdaten selbst. Nenne Zeitraum und Einheit. Gibt es "
                  "keine Daten, sage das und nenne keine Zahl.",
@@ -295,6 +298,7 @@ _RULES = {
         "admin_voice": "- Automationen anlegen, ändern, löschen oder umschalten geht nur in der WebApp. Sage das kurz.",
         "not_admin": "- Automationen anlegen, ändern, löschen oder umschalten darf nur der Admin. Sage das kurz.",
         "voice": "- Antworte hier kurz und ohne Markdown, die Antwort wird gesprochen.",
+        "hints": "- Hinweise zu den Geräten in diesem Haushalt: {h}",
     },
     "en": {
         "read": ["Home Assistant tools (read sensors, states, history, automations):",
@@ -303,6 +307,9 @@ _RULES = {
                  "without a unit.",
                  "- If the question fits several sensors (e.g. several rooms), name the candidates or ask, never "
                  "guess. If the entity does not exist or is unavailable, say so explicitly and give no value.",
+                 "- Search sensors by room and quantity (e.g. \"dining room temperature\", domain sensor), not by a "
+                 "device name seen in an earlier result. If a result list is truncated, search more precisely "
+                 "before choosing a sensor.",
                  "- Average, minimum, maximum and sum over a period come from the Home Assistant statistics result; "
                  "never compute them from raw data yourself. Name period and unit. If there is no data, say so "
                  "and give no number.",
@@ -315,17 +322,20 @@ _RULES = {
         "admin_voice": "- Creating, changing, deleting or switching automations only works in the web app. Say so briefly.",
         "not_admin": "- Only the admin may create, change, delete or switch automations. Say so briefly.",
         "voice": "- Answer briefly and without Markdown here, the answer is spoken.",
+        "hints": "- Notes on the devices in this household: {h}",
     },
 }
 
 
-def prompt_rules(lang: str, role: str | None, voice: bool, has_write: bool) -> str:
+def prompt_rules(lang: str, role: str | None, voice: bool, has_write: bool, hints: str = "") -> str:
     r = _RULES.get(lang) or _RULES["de"]
     lines = list(r["read"])
     if has_write:
         lines += r["write"]
     else:
         lines.append(r["admin_voice"] if role == "admin" and voice else r["not_admin"])
+    if hints:
+        lines.append(r["hints"].format(h=hints))
     if voice:
         lines.append(r["voice"])
     return "\n".join(lines)
