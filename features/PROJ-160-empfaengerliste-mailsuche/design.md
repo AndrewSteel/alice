@@ -18,3 +18,9 @@ Statt `to` (volle Liste) liefert jeder Mail-Treffer:
 
 ## Deploy
 `alice-search-tools` und `alice-agent` neu bauen.
+
+## Deployment (2026-12-20)
+- PR #87 gemerged, `alice-search-tools` und `alice-agent` neu gebaut und gestartet, nginx neu geladen. Keine Migration, keine neuen Variablen.
+- **AK-14 bestanden:** Frage mit Chor-Rundmails unter den Treffern in der WebApp, Antwort vollständig ohne Hinweis „Diese Antwort ist unvollständig“. Logs von `alice-agent` und `alice-search-tools` ohne Fehler; Alice holte die Empfänger bei Bedarf über `get_source_details` nach.
+- **AK-15 bestanden:** „An wen ging die letzte Mail vom Chor?“, keine erfundenen Empfänger.
+- **AK-16 bestanden:** DMS-Testkatalog (`alice-agent-eval`), Mittel über 3 Läufe: Inhalt 96,7 % (96,7 / 100,0 / 93,3), Quelle 92,2 % (90,0 / 96,7 / 90,0). Je Kategorie: Dokument 100,0 / 95,8, mehrschrittig 96,7 / 90,0, Mail 94,4 / 94,4, Wiki 94,4 / 88,9. Antwortzeit Median im Mittel 43,21 s, Maximum im Mittel 143,00 s.
