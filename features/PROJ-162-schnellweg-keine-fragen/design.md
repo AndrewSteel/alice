@@ -15,3 +15,8 @@ Reine Textprüfung am Teilanfang im `alice-agent` (kein LLM, kein Dienstaufruf, 
 
 ## Nebenbei behoben
 `app/mcp_client.py` hatte durch einen fehlerhaften Merge (PROJ-135/PROJ-150) einen Syntaxfehler (verwaiste Zeile `cloud=…`), der alle Agent-Tests blockierte. Zeile in den `ServerConfig(...)`-Aufruf eingefügt, sonst unverändert.
+
+## Deployment
+- 2026-12-20: PR #78 gemerged, `alice-agent` neu gebaut und gestartet (healthy, keine Fehler im Log). Keine Migration, keine n8n-Workflows, kein Frontend.
+- Auslöser des Deploys: Am 2026-12-20 hat der Schnellweg „Wie warm ist es im Badezimmer?“ als Befehl behandelt und `cover.open_cover` ausgeführt (Live-Test von PROJ-150). Das ist dieselbe Fehlerklasse wie der Brunnen-Fall vom 2026-12-19.
+- Live-Tests AK-23–25: noch offen. Sie laufen zusammen mit den Live-Tests von PROJ-150 (Statusfragen) und werden hier nachgetragen. Bis dahin Zustandsfragen nur in Räumen testen, in denen ein falsch ausgelöstes Schalten nicht stört.
