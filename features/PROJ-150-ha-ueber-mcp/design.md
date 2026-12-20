@@ -36,3 +36,29 @@ Der Chat (`alice-agent`) bindet den HA-MCP-Server `ha-mcp` über die MCP-Registr
 2. Compose syncen, `ha-mcp` starten, Tool-Liste prüfen und Namen abgleichen.
 3. In `alice-agent/.env` `MCP_SERVERS` und `MCP_HA_TOKEN` setzen, `alice-agent` neu bauen (`docker compose up -d --build`).
 4. Live-Tests AK-30 bis AK-33; Zeit bis zur Antwort per Sprache in diesen Abschnitt eintragen.
+
+## Deployment
+Deploy am 2026-12-19/20, PR #76. Nach dem Merge waren mehrere Korrekturen nötig, alle als `fix(PROJ-150)` auf `dev`.
+
+### Abweichungen von diesem Entwurf
+- **Startbefehl und Schutz:** `ha-mcp` läuft mit `ha-mcp-web`; das Image hat kein `fastmcp`. Der HTTP-Modus kennt kein Bearer-Token. Geschützt ist er durch das interne Netz `automation` und einen zufälligen Geheimpfad (`MCP_SECRET_PATH`). `MCP_HA_TOKEN` entfällt. Die Einstellungs-Oberfläche ist aus (`HA_MCP_DISABLE_SETTINGS_UI=true`).
+- **Best-Practice-Funktionen von ha-mcp sind aus:** `ENABLE_STRICT_MANDATORY_BPS=false` schaltet die Schreibsperre ab, die einen Schlüssel aus den Leitfäden verlangt. `ENABLE_MANDATORY_BPS=false` verhindert, dass die vollständigen Leitfäden an jedes Schreibergebnis gehängt werden. Diese Anhänge lagen über `TOOL_RESULT_MAX_CHARS` und wurden gekürzt.
+- **Echte Tool-Namen:** `ha_get_state`, `ha_search` (findet auch Automationen) und `ha_get_history` (Statistik mit `source="statistics"`) zum Lesen; `ha_config_get_automation`, `ha_config_set_automation` und `ha_config_remove_automation` für Automationen. Das Kennungsargument heißt `entity_id`. Ein-/Ausschalten läuft über `ha_config_set_automation` mit `entity_id` und `enabled`; ein eigenes Umschalt-Tool gibt es nicht.
+- **Ändern braucht den `config_hash`:** ha-mcp ersetzt eine bestehende Automation nur mit ihrem aktuellen `config_hash`. Der Guard nimmt den Hash aus seinem eigenen Lesevorgang vor der Vorschau und schickt ihn mit. Ein Hash vom LLM wird ersetzt.
+- **Was bei „derselbe Aufruf“ zählt:** Verglichen wird nur der Inhalt, den die Vorschau zeigt (Kennung, Konfiguration, Zustand). Steuerargumente wie `wait` und leere Felder zählen nicht.
+- **Pflichtaufruf nach „ja“:** Macht die Bestätigung einen Vorschlag scharf, bietet die erste LLM-Runde nur dieses Schreib-Tool an (`tool_choice=required`). Der Prompt nennt die Argumente der Vorschau wörtlich. Ohne das wiederholte das LLM den Aufruf mit abweichenden Argumenten oder meldete einen Erfolg ohne Aufruf.
+- **Weniger Parameter für Schreib-Tools:** Das LLM sieht nur die Argumente, die der Guard annimmt. `python_transform`, `BestPracticeKey`, `MandatoryBPS` und `force_replace` sind ausgeblendet.
+- **Schnellweg:** Eine reine Bestätigung („ja“) und jede Nachricht mit „Automation“ oder „Automatisierung“ umgehen den Schnellweg. Gefundene Fehler: „ja“ wurde als `switch.turn_off` erkannt; „Leg eine Automation an: um 23 Uhr Bürolicht aus“ schaltete das Bürolicht ein.
+- **Suchpflicht (PROJ-151):** Eine reine Bestätigung löst keine Archivsuche aus. Fragen nach Smart-Home-Zuständen (Temperatur, Luftfeuchtigkeit, Sensor, Automation, Stromverbrauch, Fenster/Tür offen) zählen nicht als Fragen nach eigenen Daten. Vorher erzwangen sie eine Archivsuche mit unpassenden Quellen.
+- **Prompt:** Neue Regeln: Sensoren nach Raum und Messgröße suchen; Schreibaktionen direkt über das Tool, keine eigene Vorschau. Neues Feld `hints` in `MCP_SERVERS` für Hinweise zum Haushalt (z. B. TS = Raumsensor, HT = Heizkörperthermostat).
+- **Logs (AK-4):** `httpx` schrieb die volle MCP-URL mit Geheimpfad ins Log. Der JSON-Formatter ersetzt jetzt jede konfigurierte MCP-URL durch `<mcp:Name>`, auch in Fehlertexten. Der Geheimpfad wurde danach neu erzeugt.
+- **Merge-Fehler:** Ein Merge auf `dev` hatte `app/mcp_client.py` zerbrochen (Syntaxfehler). Repariert.
+
+### Live-Tests
+- **AK-30:** bestanden in der WebApp. Esszimmer: 20,6 °C vom Raumsensor TS (zuerst wurde fälschlich das HT-Thermostat gewählt; behoben durch Suchregel und `hints`). Badezimmer: 22,12 °C in 26 s, ohne Archivquellen. Per Sprache wurde der Sprecher als Gast erkannt (PROJ-103); die MCP-Tools waren dabei korrekt ausgeblendet (AK-7). Zeit bis zur Antwort per Sprache: 46,5 s.
+- **AK-31:** bestanden. Büro, Woche 7.–13.12.: `ha_get_history` mit `source="statistics"`, Ergebnis Mittel 19,26 / Min 17,22 / Max 22,04 °C, unverändert aus HA übernommen. Ein eigener CSV-Export aus dem HA-Verlauf ergab 19,04 / 17,92 / 21,93: Messpunkte gleich gewichtet statt nach Zeit. **Offen:** Die Zeiten gehen ohne Zeitzone an ha-mcp, das Zeitfenster kann um eine Stunde verschoben sein. Bei „gestern“ würde das spürbar.
+- **AK-32:** bestanden nach den Korrekturen oben. Anlegen, Ausschalten, Ändern (23:00 → 23:30) und Löschen von „Test Alice“, jeweils mit Systemvorschau und einer Bestätigung. Antwortzeiten nach dem „ja“: 9–38 s.
+- **AK-33:** bestanden. Ein Nutzer mit Rolle `haushalt` wird beim Anlegen einer Automation abgelehnt, ohne Vorschau und ohne Aufruf von HA.
+
+### Neue Roadmap-Einträge
+PROJ-163 (Schrittanzeige meldet „Ausgeführt“ ohne Ausführung) und PROJ-164 (Schnellweg verwechselt die Schaltrichtung).
