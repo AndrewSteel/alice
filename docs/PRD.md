@@ -55,20 +55,23 @@ Ein vollständiger Neuaufbau aller Daten aus den Originalen ist ausdrücklich ak
 | P1 | Antwortqualität des Chats — Suchpflicht, Quellen vom System, bessere Mail-Treffer (PROJ-151) | 4.4 | Deployed |
 | P1 | Antwortzeit des Chats — Thinking nur in der ersten und der Antwortrunde, weniger Runden, Messung unter Alltagsbedingungen (PROJ-152) | 4.4 | Verworfen (ersetzt durch PROJ-154) |
 | P1 | Vorrang für den Chat im LLM-Gateway — Hintergrundanfragen abbrechen, LLM für die Agenten-Anfrage reservieren (PROJ-154) | 4.4 | Deployed |
-| P2 | Lücken im HA-Schnellweg — Fehlerkennung, Berechtigungsprüfung erst nach besserer Sprechererkennung (PROJ-153) | 4.4 | Roadmap |
+| P2 | Berechtigungsprüfung im HA-Schnellweg, erst nach besserer Sprechererkennung; Fehlerkennung aufgegangen in PROJ-164 (PROJ-153) | 4.4 | Roadmap |
 | P1 | Lebenszeichen im Chat-Stream bei langer Prompt-Verarbeitung (PROJ-156) | 4.4 | Deployed |
 | P1 | Erfundene Whisper-Texte in der Folgefrage verwerfen (PROJ-157) | 4.4 | Roadmap |
-| P2 | Timer-Schnellweg nur mit Timer-Bezug (PROJ-158) | 4.4 | Roadmap |
+| P2 | Timer-Schnellweg nur mit Timer-Bezug (PROJ-158) | 4.4 | Verworfen (aufgegangen in PROJ-164) |
 | P2 | Sprachausgabe sauber vorlesen — Satztrennung an Daten, kein Markdown (PROJ-159) | 4.4 | Roadmap |
 | P1 | Empfängerliste in `search_emails` nur bei Empfängersuche — keine gekürzten Antworten bei Rundmails (PROJ-160) | 4.4 | Roadmap |
 | P1 | Planung und Sub-Agents (PROJ-148) | 4.4 | Verworfen |
-| P2 | Ausführungsprotokoll mit Admin-Ansicht (PROJ-149) | 4.4 | Roadmap |
+| P2 | Ausführungsprotokoll mit Admin-Ansicht (PROJ-149) | 4.7 | Roadmap |
 | P2 | Home Assistant über MCP — Sensoren, Verlauf, Automationen (PROJ-150) | 4.4 | Deployed |
-| P2 | Historische Sensordaten aus InfluxDB — Vorrang vor dem HA-Verlauf, HA als Fallback (PROJ-161) | 4.4 | Roadmap |
+| P2 | Historische Sensordaten aus InfluxDB — Vorrang vor dem HA-Verlauf, HA als Fallback (PROJ-161) | 4.7 | Roadmap |
 | P1 | Schnellweg führt keine Fragen aus — Statusfragen gehen an das LLM statt einen Befehl auszulösen (PROJ-162) | 4.4 | Deployed |
 | P1 | Agent-Schritte im Chat sichtbar (PROJ-135) | 4.4 | Deployed |
-| P1 | Cloud-Recherche — Recherche-Sub-Agent, austauschbarer Provider, Start mit `claude -p` (PROJ-136) | 4.4 | Roadmap |
-| P2 | Cloud-Provider per API mit Budget-Stopp, Freigabe für `haushalt` (PROJ-137) | 4.4 | Roadmap |
+| P1 | Schrittanzeige meldet „Ausgeführt“ nur bei echter Ausführung (PROJ-163) | 4.4 | Roadmap |
+| P1 | Schnellweg führt nur aus, was zum Satz passt — Richtung, Timer-Bezug, Domäne/Raum (PROJ-164) | 4.4 | Roadmap |
+| P1 | Abgeschnittene LLM-Runde nicht wiederholen (PROJ-165) | 4.4 | Roadmap |
+| P1 | Cloud-Recherche — Recherche-Sub-Agent, austauschbarer Provider, Start mit `claude -p` (PROJ-136) | 4.7 | Roadmap |
+| P2 | Cloud-Provider per API mit Budget-Stopp, Freigabe für `haushalt` (PROJ-137) | 4.7 | Roadmap |
 | P2 | Session-API + Session-Cleanup als Service (PROJ-138) | 4.5 | Roadmap |
 | P2 | DMS-Ordner-API als Service (PROJ-139) | 4.5 | Roadmap |
 | P2 | Postfach-API als Service (PROJ-140) | 4.5 | Roadmap |
@@ -79,7 +82,7 @@ Ein vollständiger Neuaufbau aller Daten aus den Originalen ist ausdrücklich ak
 | P2 | Wiki-Nachlauf mit Bestand — Zuordnung gegen das gefüllte Wiki prüfen (PROJ-146) | 4.6 | Roadmap |
 | P2 | PDF-Passwörter — Passwortliste in den Einstellungen, geschützte PDFs werden entschlüsselt (PROJ-155) | 4.6 | Deployed |
 
-Unterphasen: **4.1** ETL-Kern · **4.2** Mail und Bilder · **4.3** RAG und Wiki · **4.4** Agent-Framework · **4.5** n8n-Ablösung · **4.6** Mail-Überblick und Wiki-Nachbesserung. Bau-Reihenfolge und Abhängigkeiten: `features/INDEX.md`.
+Unterphasen: **4.1** ETL-Kern · **4.2** Mail und Bilder · **4.3** RAG und Wiki · **4.4** Agent-Framework · **4.5** n8n-Ablösung · **4.6** Mail-Überblick und Wiki-Nachbesserung · **4.7** Agent-Erweiterungen (Cloud-Recherche, Ausführungsprotokoll, InfluxDB). Bau-Reihenfolge und Abhängigkeiten: `features/INDEX.md`.
 
 ### Produktentscheidungen
 
