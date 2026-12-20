@@ -1,4 +1,4 @@
-import type { Message, StepDetail } from "@/components/Chat/types";
+import type { Message, OutcomePart, StepDetail } from "@/components/Chat/types";
 import i18n, { intlLocale } from "@/i18n/config";
 
 // PROJ-135: helpers for the agent steps of the chat (tool calls). The backend
@@ -61,6 +61,9 @@ export function stepWithEnd(
         summaryParams?: Record<string, unknown>;
         errorKey?: string | null;
         errorParams?: Record<string, unknown>;
+        outcome?: "not_executed" | "partial";
+        outcomeReason?: string;
+        outcomeParts?: OutcomePart[];
       }
     | undefined
 ): StepDetail {
@@ -74,6 +77,9 @@ export function stepWithEnd(
     summaryParams: info?.summaryParams,
     errorKey: info?.errorKey,
     errorParams: info?.errorParams,
+    outcome: info?.outcome,
+    outcomeReason: info?.outcomeReason,
+    outcomeParts: info?.outcomeParts,
     durationMs: info?.durationMs,
     endedAt:
       startedAt !== undefined && info?.durationMs !== undefined
@@ -106,6 +112,9 @@ export function storedStepMessages(
       summaryText: typeof s.summary_text === "string" ? s.summary_text : undefined,
       errorKey: (s.error_key as string | null | undefined) ?? null,
       errorParams: asParams(s.error_params),
+      outcome: s.outcome === "not_executed" || s.outcome === "partial" ? s.outcome : undefined,
+      outcomeReason: typeof s.outcome_reason === "string" ? s.outcome_reason : undefined,
+      outcomeParts: Array.isArray(s.outcome_parts) ? (s.outcome_parts as OutcomePart[]) : undefined,
       ok,
       durationMs,
       startedAt,
@@ -151,7 +160,36 @@ export function stepSummaryText(m: Message): string {
   const st = m.step;
   if (!st) return "";
   if (st.ok === false) return stepErrorText(m);
+  if (st.outcome === "partial") return i18n.t("chat.step.outcome.partial") as string;
+  if (st.outcome === "not_executed") {
+    return st.outcomeReason
+      ? (i18n.t("chat.step.outcome.notExecutedReason", { reason: reasonText(st.outcomeReason) }) as string)
+      : (i18n.t("chat.step.outcome.notExecuted") as string);
+  }
   return lookup("chat.step.summary", st.summaryKey, st.summaryParams, st.summaryText ?? "");
+}
+
+/** PROJ-163: the step ran but Home Assistant did not (completely) execute the command. */
+export function stepWarn(m: Message): boolean {
+  return m.step?.ok !== false && (m.step?.outcome === "not_executed" || m.step?.outcome === "partial");
+}
+
+function reasonText(reason: string): string {
+  const key = `chat.step.reason.${reason}`;
+  return i18n.exists(key) ? (i18n.t(key) as string) : (i18n.t("chat.step.reason.unknown") as string);
+}
+
+/** One line per sub-command: "<command>: <result>" (command and device names stay as sent, EC-6). */
+export function stepPartLines(m: Message): string[] {
+  const parts = m.step?.outcomeParts ?? [];
+  return parts.map((p) => {
+    const key = `chat.step.part.${p.status}`;
+    const result = i18n.exists(key)
+      ? (i18n.t(key, { devices: p.devices ?? "" }) as string)
+      : (i18n.t("chat.step.part.unknown") as string);
+    const dev = p.devices && p.status !== "partial" ? ` (${p.devices})` : "";
+    return p.command ? `${p.command}: ${result}${dev}` : `${result}${dev}`;
+  });
 }
 
 export function stepErrorText(m: Message): string {
@@ -222,6 +260,7 @@ export interface TurnStepSummary {
   count: number;
   totalMs: number;
   hasError: boolean;
+  hasWarning: boolean;
   hasCloud: boolean;
 }
 
@@ -243,6 +282,7 @@ export function summarizeSteps(steps: Message[]): TurnStepSummary {
     count: steps.length,
     totalMs: Math.max(0, span),
     hasError: steps.some((m) => m.toolStatus === "error"),
+    hasWarning: steps.some((m) => stepWarn(m)),
     hasCloud: steps.some((m) => m.step?.cloud === true),
   };
 }

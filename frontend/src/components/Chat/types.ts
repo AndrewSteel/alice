@@ -21,6 +21,12 @@ export type ToolStatus = "running" | "done" | "error";
  * follow the current language setting (also after a reload). `statusText` / `summaryText` are the legacy texts of
  * the stream, the fallback for keys without a translation.
  */
+export interface OutcomePart {
+  command: string;
+  status: string;
+  devices?: string;
+}
+
 export interface StepDetail {
   id?: string;
   origin?: "own" | "mcp" | "ha_fast";
@@ -34,6 +40,10 @@ export interface StepDetail {
   summaryText?: string;
   errorKey?: string | null;
   errorParams?: Record<string, unknown>;
+  /** PROJ-163: Home Assistant command not or only partly executed (absent = as before). */
+  outcome?: "not_executed" | "partial";
+  outcomeReason?: string;
+  outcomeParts?: OutcomePart[];
   ok?: boolean;
   durationMs?: number;
   startedAt?: number;

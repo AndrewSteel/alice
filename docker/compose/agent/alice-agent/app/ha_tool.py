@@ -101,6 +101,7 @@ async def _run_part(part: str, user_id: str, client: Any, source: str | None) ->
         entry = _res(sub, "executed" if ok else "failed", text, device=", ".join(label(e) for e in allowed))
         if denied:
             entry["denied"] = f"Keine Berechtigung für {denied_names}; dafür wurde nichts ausgeführt."
+            entry["denied_devices"] = denied_names
         out.append(entry)
     return out
 

@@ -12,6 +12,8 @@ import {
   formatDuration,
   isPlainObject,
   stepLabel,
+  stepPartLines,
+  stepWarn,
   stepSummaryText,
   toolDisplayName,
 } from "@/lib/steps";
@@ -74,6 +76,8 @@ export function ToolCallMessage({ message, nested = false }: ToolCallMessageProp
   const provider = cloudProvider(message);
   const args = step?.args && Object.keys(step.args).length > 0 ? step.args : undefined;
   const done = effectiveStatus !== "running";
+  const warn = stepWarn(message);
+  const partLines = warn ? stepPartLines(message) : [];
   const detailId = `step-${message.id}`;
 
   const line = (
@@ -81,7 +85,10 @@ export function ToolCallMessage({ message, nested = false }: ToolCallMessageProp
       {effectiveStatus === "running" && (
         <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden="true" />
       )}
-      {effectiveStatus === "done" && (
+      {effectiveStatus === "done" && warn && (
+        <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-500" aria-hidden="true" />
+      )}
+      {effectiveStatus === "done" && !warn && (
         <Check className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
       )}
       {effectiveStatus === "error" && (
@@ -159,9 +166,18 @@ export function ToolCallMessage({ message, nested = false }: ToolCallMessageProp
             <>
               <div className={cn(effectiveStatus === "error" && "text-destructive")}>
                 <span className="font-medium">
-                  {t("chat.step.resultLabel")}:{" "}
+                  {warn ? t("chat.step.reasonLabel") : t("chat.step.resultLabel")}:{" "}
                 </span>
                 {stepSummaryText(message) || t("chat.step.noResult")}
+                {partLines.length > 0 && (
+                  <ul className="mt-0.5 space-y-0.5">
+                    {partLines.map((line, i) => (
+                      <li key={i} className="break-words">
+                        {line}
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </div>
               {step?.durationMs !== undefined && (
                 <div>

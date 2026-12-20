@@ -527,7 +527,8 @@ async def stream_chat_endpoint(
                         # we fall through to the LLM (PROJ-83).
                         path_label = "HA_FAST"
                         ha_step = steps.ha_fast_step(decision.parts, decision.intents, ha_results, ha_started_at,
-                                                     steps.duration_ms(ha_t0, time.monotonic()))
+                                                     steps.duration_ms(ha_t0, time.monotonic()),
+                                                     area_targets=decision.area_targets)
                         # Signal the routing decision before the first token so
                         # downstream consumers (alice-speech-gateway) can react —
                         # e.g. suppress the personal greeting on the HA_FAST path
