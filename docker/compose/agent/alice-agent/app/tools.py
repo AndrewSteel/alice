@@ -143,7 +143,9 @@ def _archive_schema() -> list[dict]:
             ["query"]),
         _fn("search_emails",
             "Durchsucht die E-Mails aller Postfächer des Haushalts. Spam ist ausgeschlossen, außer "
-            "category='spam' wird ausdrücklich gewünscht. Für Fragen wie 'Habe ich eine Mail von der "
+            "category='spam' wird ausdrücklich gewünscht. Treffer enthalten von den Empfängern nur Anzahl und "
+            "Vorschau (to_count, to_preview), bei 'recipient' zusätzlich die passenden Empfänger (to_matched); "
+            "die vollständige Empfängerliste (To und CC) kommt über get_source_details. Für Fragen wie 'Habe ich eine Mail von der "
             "Sparkasse?' oder 'Zeig mir die letzten Mails'." + _OUTAGE_RULE,
             {"query": {"type": "string", "description": _QUERY_RULE},
              "date_from": _DATE_FROM, "date_to": _DATE_TO,
