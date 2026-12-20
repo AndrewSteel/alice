@@ -35,6 +35,7 @@ class WriteSpec:
     id_arg: str = "identifier"      # argument naming the automation
     config_arg: str = "config"      # argument holding the automation definition (upsert)
     state_arg: str = "enabled"      # argument holding the new on/off state (toggle)
+    hash_arg: str = "config_hash"   # optimistic lock of the server; filled by the guard from its own fresh read
 
 
 @dataclass
@@ -237,13 +238,23 @@ def _state_of(res: dict) -> dict:
     return {}
 
 
+def _hash_of(res: dict, key: str) -> str | None:
+    """The server's lock value (e.g. config_hash) from a get-tool result, if it has one."""
+    for v in (res.get("result"), res.get("content")):
+        h = _as_dict(v).get(key)
+        if isinstance(h, str) and h:
+            return h
+    return None
+
+
 async def run_write(tool: str, spec: WriteSpec, args: dict, ctx: GuardCtx, execute: Exec) -> dict:
     """Preview or execute one write call. `execute` talks to the server (it is the only way to reach it)."""
     ident = str(args.get(spec.id_arg) or "").strip()
     if spec.action == "upsert":
         # Only arguments the preview can show: a transform expression or other content would be confirmed unseen.
         extra = sorted(k for k, v in args.items()
-                       if v is not None and k not in (spec.id_arg, spec.config_arg, spec.state_arg, "wait"))
+                       if v is not None and k not in (spec.id_arg, spec.config_arg, spec.state_arg, spec.hash_arg,
+                                                      "wait"))
         if extra:
             return {"error": "unsupported_arguments", "executed": False,
                     "message": f"Arguments {extra} are not allowed. Read the automation with {spec.get_tool or 'the get tool'}"
@@ -257,6 +268,7 @@ async def run_write(tool: str, spec: WriteSpec, args: dict, ctx: GuardCtx, execu
         return {"error": "automation_not_found", "executed": False,
                 "message": "Which automation is meant? Ask the user; list the automations to find the candidates."}
     old: dict | None = None
+    fresh_hash = None
     if spec.get_tool and ident:
         res = await execute(spec.get_tool, {spec.id_arg: ident})
         if res.get("error") == "mcp_unavailable":
@@ -267,6 +279,7 @@ async def run_write(tool: str, spec: WriteSpec, args: dict, ctx: GuardCtx, execu
                         "message": f"No automation found for {ident!r}. Tell the user, name candidates from the list."}
         else:
             old = _state_of(res)
+            fresh_hash = _hash_of(res, spec.hash_arg)
             if not old and spec.action != "upsert":
                 return {"error": "automation_not_found", "executed": False,
                         "message": f"No automation found for {ident!r}. Tell the user, name candidates from the list."}
@@ -285,7 +298,12 @@ async def run_write(tool: str, spec: WriteSpec, args: dict, ctx: GuardCtx, execu
                                "confirmed in their next message; then call it again with exactly the same arguments."}
     name = (_as_dict(args.get(spec.config_arg)).get("alias") if spec.action == "upsert" else None) \
         or (old or {}).get("alias") or ident or "?"
-    res = await execute(tool, args)
+    # Replacing an existing automation needs the server's lock value. The guard uses the one of its own read,
+    # which belongs to the old state the user saw in the preview (never a value the LLM passed).
+    call_args = {k: v for k, v in args.items() if k != spec.hash_arg}
+    if spec.action == "upsert" and old and fresh_hash:
+        call_args[spec.hash_arg] = fresh_hash
+    res = await execute(tool, call_args)
     ok = "error" not in res
     # log: user, kind of action, name only — no token, no full content (AK-24)
     logger.info("MCP write %s: user=%s action=%s automation=%s", "executed" if ok else "failed",

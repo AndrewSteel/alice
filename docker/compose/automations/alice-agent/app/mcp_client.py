@@ -108,7 +108,7 @@ def parse_config(raw: str) -> list[ServerConfig]:
             if not isinstance(w, dict) or w.get("action") not in ("upsert", "delete", "toggle"):
                 raise ValueError(f"MCP_SERVERS[{i}].write.{tname}: action must be upsert, delete or toggle")
             write[str(tname)] = mcp_guard.WriteSpec(**{k: str(v) for k, v in w.items() if k in (
-                "action", "get_tool", "id_arg", "config_arg", "state_arg")})
+                "action", "get_tool", "id_arg", "config_arg", "state_arg", "hash_arg")})
         out.append(ServerConfig(
             name=name, url=str(e["url"]).strip(), token_env=str(e.get("token_env") or "").strip(), roles=roles,
             tools=frozenset(str(t) for t in tools) if isinstance(tools, list) and tools else None,

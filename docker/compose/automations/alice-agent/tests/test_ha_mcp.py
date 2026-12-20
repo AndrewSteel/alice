@@ -548,3 +548,62 @@ def test_ha_mcp_env_example_turns_off_best_practice_guides():
     from pathlib import Path
     text = (Path(__file__).resolve().parents[2] / "ha-mcp" / ".env.example").read_text()
     assert "ENABLE_MANDATORY_BPS=false" in text
+
+
+# -- live test 2026-12-20: replacing an existing automation needs the server's config_hash ---------------------
+class HashServer(HaServer):
+    def handle(self, body, headers):
+        p = body.get("params") or {}
+        if body.get("method") == "tools/call" and p.get("name") == "ha_config_get_automation" \
+                and p["arguments"].get("identifier") in self.automations:
+            self.requests.append((body, dict(headers)))
+            self.calls.append(p)
+            cfg = self.automations[p["arguments"]["identifier"]]
+            text = json.dumps({"config": cfg, "config_hash": "h-" + cfg["alias"]})
+            return _Resp(200, {"jsonrpc": "2.0", "id": body.get("id"),
+                               "result": {"content": [{"type": "text", "text": text}]}})
+        return super().handle(body, headers)
+
+
+def _hash_setup():
+    srv = HashServer()
+    net = Net({"http://ha": srv})
+    return srv, net, _view(_mgr(), net, "admin")
+
+
+UPDATE = {"identifier": "automation.flur", "config": {**AUTO, "alias": "Flur Licht spät"}}
+
+
+def test_update_sends_the_hash_of_the_guards_own_read():
+    srv, net, view = _hash_setup()
+    assert _call(view, net, "ha_config_set_automation", UPDATE)["status"] == "confirmation_required"
+    _confirm("ja")
+    assert _call(view, net, "ha_config_set_automation", UPDATE)["executed"] is True
+    sent = srv.writes()[0]["arguments"]
+    assert sent["config_hash"] == "h-Flur Licht" and sent["config"]["alias"] == "Flur Licht spät"
+
+
+def test_hash_from_the_llm_is_allowed_but_replaced():
+    srv, net, view = _hash_setup()
+    with_hash = {**UPDATE, "config_hash": "stale"}
+    assert _call(view, net, "ha_config_set_automation", with_hash)["status"] == "confirmation_required"
+    _confirm("ja")
+    assert _call(view, net, "ha_config_set_automation", with_hash)["executed"] is True
+    assert srv.writes()[0]["arguments"]["config_hash"] == "h-Flur Licht"
+
+
+def test_create_and_toggle_send_no_hash():
+    srv, net, view = _hash_setup()
+    for args in (CREATE, {"identifier": "automation.flur", "enabled": False}):
+        _call(view, net, "ha_config_set_automation", args)
+        _confirm("ja")
+        assert _call(view, net, "ha_config_set_automation", args)["executed"] is True
+    assert all("config_hash" not in w["arguments"] for w in srv.writes()) and len(srv.writes()) == 2
+
+
+def test_transform_is_still_rejected_with_a_hash():
+    srv, net, view = _hash_setup()
+    res = _call(view, net, "ha_config_set_automation",
+                {"identifier": "automation.flur", "config_hash": "x", "python_transform": "config['alias'] = 'y'"})
+    assert res["error"] == "unsupported_arguments" and "python_transform" in res["message"]
+    assert "config_hash" not in res["message"]
