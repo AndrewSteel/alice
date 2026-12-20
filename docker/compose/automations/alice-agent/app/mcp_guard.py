@@ -102,6 +102,11 @@ class ProposalStore:
         else:
             p.armed = True
 
+    def armed_tool(self, user_id: str, session_id: str) -> str | None:
+        """Server tool of the proposal this request's message confirmed, if any."""
+        p = self._items.get((user_id, session_id))
+        return p.tool if p is not None and p.armed and not self._expired(p) else None
+
     def put(self, user_id: str, session_id: str, p: Proposal) -> None:
         self._items[(user_id, session_id)] = p          # only the latest proposal counts (EC-2)
 
@@ -180,19 +185,6 @@ def _block(cfg: dict, t: dict) -> list[str]:
             f"  {t['actions']}: {_compact(_part(cfg, 'actions', 'action'), t)}"]
 
 
-def _text_parts(cfg: dict) -> list[str]:
-    """Parts of an automation given as serialized text ("{'action': …}") instead of objects."""
-    bad = []
-    for key in ("triggers", "trigger", "conditions", "condition", "actions", "action"):
-        v = cfg.get(key)
-        items = v if isinstance(v, list) else [v]
-        # "{{ … }}" is HA's template condition shorthand, a valid string
-        if any(isinstance(i, str) and i.strip().startswith(("{", "[")) and not i.strip().startswith("{{")
-               for i in items):
-            bad.append(key)
-    return bad
-
-
 def _truthy(v: Any) -> bool:
     return v if isinstance(v, bool) else str(v).strip().lower() in ("true", "on", "1", "yes", "ja", "enable", "enabled")
 
@@ -244,12 +236,6 @@ async def run_write(tool: str, spec: WriteSpec, args: dict, ctx: GuardCtx, execu
             return {"error": "unsupported_arguments", "executed": False,
                     "message": f"Arguments {extra} are not allowed. Read the automation with {spec.get_tool or 'the get tool'}"
                                f" and send the complete definition in {spec.config_arg!r}."}
-        bad = _text_parts(_as_dict(args.get(spec.config_arg)))
-        if bad:
-            return {"error": "invalid_config", "executed": False,
-                    "message": f"{bad} contain text instead of objects. Send {spec.config_arg!r} as a JSON object "
-                               "whose triggers, conditions and actions are lists of JSON objects, e.g. "
-                               "{\"triggers\": [{\"trigger\": \"time\", \"at\": \"23:00:00\"}]}."}
         if not _as_dict(args.get(spec.config_arg)):
             if not (ident and spec.state_arg in args):
                 return {"error": "config_missing", "executed": False,
@@ -272,7 +258,10 @@ async def run_write(tool: str, spec: WriteSpec, args: dict, ctx: GuardCtx, execu
             if not old and spec.action != "upsert":
                 return {"error": "automation_not_found", "executed": False,
                         "message": f"No automation found for {ident!r}. Tell the user, name candidates from the list."}
-    args_key, old_key = _key(args), _key(old)
+    # "the same call" = the content the preview shows; control arguments (wait) and empty ones do not count
+    args_key = _key({k: v for k, v in args.items()
+                     if k in (spec.id_arg, spec.config_arg, spec.state_arg) and v is not None})
+    old_key = _key(old)
     if not STORE.take_armed(ctx.user_id, ctx.session_id, tool, args_key, old_key):
         STORE.put(ctx.user_id, ctx.session_id, Proposal(tool, args_key, old_key, STORE._clock()))
         return {"status": "confirmation_required", "executed": False,
@@ -314,8 +303,6 @@ _RULES = {
                   "das passende Werkzeug auf. Das System führt dann noch nichts aus, sondern liefert die Vorschau; "
                   "zeige sie und frage nach der Bestätigung. Schreibe nie eine eigene Vorschau ohne Werkzeugaufruf. "
                   "Nach dem „ja“ des Nutzers rufst du das Werkzeug mit genau denselben Argumenten noch einmal auf.",
-                  "- Die Automation übergibst du als JSON-Objekt; triggers, conditions und actions sind Listen von "
-                  "JSON-Objekten, nie Text.",
                   "- Ausgeführt wird erst nach der ausdrücklichen Bestätigung des Nutzers. Behaupte nie, etwas angelegt "
                   "oder geändert zu haben, wenn das Werkzeug es nicht mit executed=true gemeldet hat. Bei zu "
                   "allgemeinen Wünschen frage nach den fehlenden Angaben, statt eine Vorschau zu raten."],
@@ -343,8 +330,6 @@ _RULES = {
                   "directly. The system does not execute it yet but returns the preview; show it and ask for "
                   "confirmation. Never write a preview of your own without a tool call. After the user's \"yes\" "
                   "call the tool again with exactly the same arguments.",
-                  "- Pass the automation as a JSON object; triggers, conditions and actions are lists of JSON "
-                  "objects, never text.",
                   "- Nothing is executed before the user's explicit confirmation. Never claim something was created or changed unless the tool "
                   "reported executed=true. For requests that are too vague ask for the missing details instead of "
                   "guessing a preview."],
@@ -354,6 +339,18 @@ _RULES = {
         "hints": "- Notes on the devices in this household: {h}",
     },
 }
+
+
+_CONFIRMED = {
+    "de": "Der Nutzer hat die Vorschau eben bestätigt. Rufe jetzt {t} mit genau denselben Argumenten wie in der "
+          "Vorschau auf. Ob es geklappt hat, sagt erst das Ergebnis (executed).",
+    "en": "The user just confirmed the preview. Call {t} now with exactly the same arguments as in the preview. "
+          "Only the result (executed) tells whether it worked.",
+}
+
+
+def confirmed_hint(lang: str, exposed: str) -> str:
+    return (_CONFIRMED.get(lang) or _CONFIRMED["de"]).format(t=exposed)
 
 
 def prompt_rules(lang: str, role: str | None, voice: bool, has_write: bool, hints: str = "") -> str:

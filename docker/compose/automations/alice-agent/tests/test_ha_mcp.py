@@ -462,27 +462,10 @@ def test_redact_survives_broken_mcp_config(monkeypatch):
 
 
 # -- live test 2026-12-20: "ja" after a preview ---------------------------------------------------------------
-def test_automation_parts_as_text_are_rejected_without_proposal():
-    srv, net, view, _ = _setup()
-    bad = {"config": {"alias": "Test", "triggers": ["{'trigger': 'time', 'at': '23:00:00'}"], "conditions": [],
-                      "actions": ["{'action': 'light.turn_off', 'target': {'entity_id': 'light.buero'}}"]}}
-    res = _call(view, net, "ha_config_set_automation", bad)
-    assert res["executed"] is False and res["error"] == "invalid_config"
-    assert "triggers" in res["message"] and "actions" in res["message"]
-    _confirm()
-    assert _call(view, net, "ha_config_set_automation", bad)["executed"] is False
-    assert srv.writes() == []
-
-
-def test_template_condition_shorthand_is_not_rejected():
-    assert mcp_guard._text_parts({"conditions": ["{{ is_state('sun.sun', 'below_horizon') }}"]}) == []
-    assert mcp_guard._text_parts({"conditions": [{"condition": "state"}], "actions": {"action": "x"}}) == []
-
-
 def test_write_rule_says_the_tool_makes_the_preview():
     for lang, words in (("de", "Schreibe nie eine eigene Vorschau"), ("en", "Never write a preview of your own")):
         text = mcp_guard.prompt_rules(lang, "admin", False, True)
-        assert words in text and ("Listen von" in text if lang == "de" else "lists of JSON" in text)
+        assert words in text
 
 
 @pytest.mark.parametrize("msg", ["ja", "Ja", "ok, mach das", "yes please"])
@@ -491,3 +474,45 @@ def test_bare_confirmation_skips_fast_path(msg):
     from app import main
     assert mcp_guard.is_confirmation(msg)
     assert "skip_fast_path or mcp_guard.is_confirmation(user_message)" in inspect.getsource(main)
+
+
+def test_control_arguments_do_not_change_the_confirmed_call():
+    srv, net, view, _ = _setup()
+    assert _call(view, net, "ha_config_set_automation", CREATE)["status"] == "confirmation_required"
+    _confirm("Ja")
+    res = _call(view, net, "ha_config_set_automation", {**CREATE, "wait": True})
+    assert res["executed"] is True and len(srv.writes()) == 1
+
+
+def test_changed_content_after_confirmation_still_needs_a_new_preview():
+    srv, net, view, _ = _setup()
+    _call(view, net, "ha_config_set_automation", CREATE)
+    _confirm("ja")
+    other = {**CREATE, "config": {**CREATE["config"], "alias": "Anders"}, "wait": True}
+    assert _call(view, net, "ha_config_set_automation", other)["status"] == "confirmation_required"
+    assert srv.writes() == []
+
+
+def _names_in(payload):
+    return [t["function"]["name"] for t in payload.get("tools") or []]
+
+
+def test_confirmation_forces_the_write_call_in_round_one(monkeypatch):
+    srv = HaServer()
+    _chat(monkeypatch, srv, [_tool_call_round("ha_config_set_automation", CREATE), _text_round("Vorschau")],
+          message="Leg eine Automation an")
+    assert _FakeLLMClient.payloads[0].get("tool_choice") != "required"
+    _chat(monkeypatch, srv, [_tool_call_round("ha_config_set_automation", CREATE), _text_round("Angelegt.")],
+          message="Ja")
+    first = _FakeLLMClient.payloads[0]
+    assert _names_in(first) == ["ha_config_set_automation"] and first["tool_choice"] == "required"
+    assert "eben bestätigt" in _system() and len(srv.writes()) == 1
+    assert _FakeLLMClient.payloads[1].get("tool_choice") != "required"
+
+
+def test_yes_without_pending_preview_forces_nothing(monkeypatch):
+    srv = HaServer()
+    _chat(monkeypatch, srv, [_text_round("Wozu ja?")], message="ja", session_id="other")
+    first = _FakeLLMClient.payloads[0]
+    assert first.get("tool_choice") != "required" and "eben bestätigt" not in _system()
+    assert len(_names_in(first)) > 1

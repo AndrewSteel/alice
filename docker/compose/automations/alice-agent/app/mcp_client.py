@@ -343,6 +343,16 @@ class McpView:
     def owns(self, exposed: str) -> bool:
         return exposed in self._mapping
 
+    def confirmed_tool(self) -> str | None:
+        """Exposed name of the write tool whose preview this request's message confirmed (PROJ-150)."""
+        if self._guard is None:
+            return None
+        tool = mcp_guard.STORE.armed_tool(self._guard.user_id, self._guard.session_id)
+        for exposed, (srv, name) in self._mapping.items():
+            if name == tool and name in self._mgr.servers[srv].cfg.write:
+                return exposed
+        return None
+
     def server_tool(self, exposed: str) -> tuple[str, str]:
         return self._mapping[exposed]
 

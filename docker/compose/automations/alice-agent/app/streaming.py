@@ -624,6 +624,7 @@ async def stream_chat(
         # PROJ-134: tools of the MCP servers this role may use (no network without configured servers)
         mcp = mcp_client.manager()
         mcp_view = None
+        confirmed_tool = None
         if mcp.enabled:
             own = {t["function"]["name"] for t in base_tools} | {
                 t["function"]["name"] for t in calendar_tools.schema() + lists_tools.schema()}
@@ -637,6 +638,11 @@ async def stream_chat(
             rules = mcp_view.prompt_rules(lang) if mcp_view.schemas else ""
             if rules:
                 messages[0]["content"] = f"{messages[0]['content']}\n\n{rules}"
+            # PROJ-150: after "ja" to a preview the first round must repeat the write call (no free answer that
+            # could claim success without it)
+            confirmed_tool = mcp_view.confirmed_tool()
+            if confirmed_tool:
+                messages[0]["content"] += "\n\n" + mcp_guard.confirmed_hint(lang, confirmed_tool)
         while rounds <= MAX_TOOL_ROUNDS:
             rounds += 1
             watch.begin()
@@ -659,6 +665,9 @@ async def stream_chat(
             # accept a system message at the start).
             # PROJ-151: a question about own data starts with a search (and goes on searching the other stores
             # while nothing was found), enforced by tool_choice, not only by the prompt.
+            if confirmed_tool and rounds == 1:
+                round_tool_list = [t for t in base_tools if t["function"]["name"] == confirmed_tool]
+                tool_choice = "required"
             if force_search and tool_choice != "required" and rounds <= MAX_TOOL_ROUNDS:
                 available = {t["function"]["name"] for t in base_tools}
                 names = (search_state.first_round_tools(available) if rounds == 1
