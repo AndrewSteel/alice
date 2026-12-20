@@ -89,6 +89,10 @@ QUEUE_NOTICE_SECONDS = float(os.environ.get("QUEUE_NOTICE_SECONDS", "3"))
 # PROJ-156: how often the gateway is asked while a call has not been answered yet
 LLM_STATUS_POLL_SECONDS = float(os.environ.get("LLM_STATUS_POLL_SECONDS", "1"))
 STALL_ERROR_CODE = "llm_stalled"
+# PROJ-165: the fallback round gave no answer either
+NO_ANSWER_ERROR_CODE = "llm_no_answer"
+_NO_ANSWER_MESSAGE = {"de": "Ich konnte darauf gerade keine Antwort finden.",
+                      "en": "I could not find an answer to that right now."}
 _STALL_MESSAGE = "Das Sprachmodell hat zu lange nicht geantwortet."
 
 
@@ -606,6 +610,10 @@ async def stream_chat(
     voice = strip_links
     truncated_any = False
     overflow = False
+    # PROJ-165: reason of the pending fallback round (set after a forced round without tool call); after one
+    # fallback round no duty is set any more in this request.
+    fallback_pending: str | None = None
+    fallback_used = False
     found: list[str] = []
     # PROJ-151: search duty for questions about own data, references/sources of the hits
     force_search = archive_access and not (
@@ -658,6 +666,9 @@ async def stream_chat(
             # PROJ-87/106: calendar / lists tools when permitted; such a request
             # forces a matching tool call in the first round (no invented results).
             round_tool_list, tool_choice = lists_tools.round_tools(base_tools, calendar, lists, rounds)
+            duty = "none"
+            if tool_choice == "required":
+                duty = "lists" if (lists is not None and lists.enabled and lists.force_tool) else "calendar"
             # Last allowed round: no tools, so the model must answer from the
             # results so far — a tool call here would end the loop without any
             # reply (PROJ-99 BUG-4: Qwen3.8 chains search + several body fetches).
@@ -669,13 +680,25 @@ async def stream_chat(
             if confirmed_tool and rounds == 1:
                 round_tool_list = [t for t in base_tools if t["function"]["name"] == confirmed_tool]
                 tool_choice = "required"
-            if force_search and tool_choice != "required" and rounds <= MAX_TOOL_ROUNDS:
+                duty = "confirmation"
+            if force_search and not fallback_used and tool_choice != "required" and rounds <= MAX_TOOL_ROUNDS:
                 available = {t["function"]["name"] for t in base_tools}
                 names = (search_state.first_round_tools(available) if rounds == 1
                          else search_state.missing_tools(available))
                 if names:
                     round_tool_list = [t for t in base_tools if t["function"]["name"] in names]
                     tool_choice = "required"
+                    duty = "search"
+            fallback_round = fallback_pending is not None
+            if fallback_round:
+                # PROJ-165 AK-1: one fallback round — same messages, all tools of the role, no duty, no thinking
+                fallback_used = True
+                duty = "fallback"
+                round_tool_list, tool_choice = lists_tools.round_tools(base_tools, calendar, lists, 2)
+                if tool_choice == "required":
+                    tool_choice = None
+                if round_tool_list:
+                    tool_choice = "auto"
             if rounds > MAX_TOOL_ROUNDS:
                 round_tool_list, tool_choice = [], None
                 payload["messages"] = messages + [{"role": "user", "content": FINAL_ROUND_HINT}]
@@ -690,13 +713,16 @@ async def stream_chat(
             # PROJ-37: llama.cpp streams reasoning as delta.reasoning_content on
             # its own; when thinking is disabled we ask the chat template to skip
             # the phase entirely (qwen3 template honours enable_thinking).
-            if not OLLAMA_THINK:
+            if not OLLAMA_THINK or fallback_round:
                 payload["chat_template_kwargs"] = {"enable_thinking": False}
 
             pending_tool_calls: list[dict] = []
             assistant_chunk_text = ""
             done_flag = False
             degenerate = False
+            finish_reason: str | None = None
+            round_tokens: int | None = None
+            fallback_pending = None
             try:
                 stream_cm = llm_client.stream(
                     "POST",
@@ -750,6 +776,7 @@ async def stream_chat(
                         if chunk_usage:
                             usage["prompt_tokens"] = int(chunk_usage.get("prompt_tokens") or usage["prompt_tokens"])
                             usage["completion_tokens"] = int(chunk_usage.get("completion_tokens") or usage["completion_tokens"])
+                            round_tokens = int(chunk_usage.get("completion_tokens") or 0)
 
                         choices = chunk.get("choices") or []
                         if not choices:
@@ -789,6 +816,7 @@ async def stream_chat(
                             _merge_tool_call_delta(pending_tool_calls, tc_delta)
 
                         if choice.get("finish_reason"):
+                            finish_reason = choice["finish_reason"]
                             done_flag = True
                             # don't break — a usage-only chunk may still follow
                 finally:
@@ -816,6 +844,12 @@ async def stream_chat(
                 yield (_sse({"type": "error", "message": "Verbindungsfehler zum LLM."}), {})
                 return
 
+            # PROJ-165 AK-14: one line per round, without user message and tool results
+            logger.info(
+                "LLM round: round=%s tool_choice=%s duty=%s tools=%s finish_reason=%s tokens=%s tool_called=%s",
+                rounds, tool_choice or "none", duty, [t["function"]["name"] for t in round_tool_list],
+                finish_reason, round_tokens, bool(pending_tool_calls))
+
             if overflow:
                 break
 
@@ -839,7 +873,23 @@ async def stream_chat(
             # tool_choice=required): its text was dropped — let an unforced
             # round answer instead of ending with an empty reply.
             if suppress_text and not pending_tool_calls and not degenerate:
+                # PROJ-165: no repetition of the forced round — one fallback round instead
+                fallback_pending = "length" if finish_reason == "length" else "no_tool_call"
+                metrics.CHAT_LLM_FALLBACK_TOTAL.labels(reason=fallback_pending).inc()
                 continue
+
+            # PROJ-165 AK-6: the fallback round gave no answer either — abort, no further round
+            if fallback_round and not pending_tool_calls and not degenerate and (
+                    finish_reason == "length" or not assistant_chunk_text.strip()):
+                logger.warning("LLM fallback round without answer: round=%s finish_reason=%s tokens=%s",
+                               rounds, finish_reason, round_tokens)
+                metrics.CHAT_LLM_FALLBACK_ABORTED_TOTAL.inc()
+                yield (_sse({"type": "error", "code": NO_ANSWER_ERROR_CODE,
+                             "message": _NO_ANSWER_MESSAGE.get(lang) or _NO_ANSWER_MESSAGE["de"]}), {})
+                side = {"final_text": accumulated_text, "thinking_text": "".join(thinking_accumulator),
+                        "tool_calls": tool_call_log, "usage": usage}
+                yield (b"data: [DONE]\n\n", side)
+                return
 
             # No tool calls → final answer (a degenerate stream never runs tools)
             if degenerate or not pending_tool_calls:

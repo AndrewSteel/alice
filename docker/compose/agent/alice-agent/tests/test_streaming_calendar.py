@@ -143,4 +143,6 @@ def test_forced_round_without_tool_call_falls_back_to_free_answer(monkeypatch):
     ct = calendar_tools.CalendarTurn(enabled=True, force_tool=["calendar_list_events"], session_id="s", turn=1)
     events, calls = _run(monkeypatch, [_text_round("dropped"), _text_round("Freie Antwort.")], {}, ct)
     assert calls == [] and _tokens(events) == "Freie Antwort." and len(_FakeLLMClient.payloads) == 2
-    assert "tool_choice" not in _FakeLLMClient.payloads[1]
+    # PROJ-165: the fallback round is unforced (auto) and runs without thinking
+    assert _FakeLLMClient.payloads[1]["tool_choice"] == "auto"
+    assert _FakeLLMClient.payloads[1]["chat_template_kwargs"] == {"enable_thinking": False}
