@@ -1,0 +1,21 @@
+# PROJ-165: Design — Abgeschnittene LLM-Runde nicht wiederholen
+
+## Ansatz
+Alle Änderungen liegen im `alice-agent` (`streaming.py`, `answer_quality.py`, `metrics.py`). Kein neuer Container, keine neue Umgebungsvariable.
+
+- **Notversuch:** Endet eine Pflicht-Runde (`tool_choice=required`, egal aus welchem Grund) ohne Tool-Aufruf, wird sie nicht mehr wiederholt. Stattdessen läuft genau eine Notversuch-Runde: dieselben Nachrichten, alle Tools der Rolle (inkl. Kalender/Listen, wie in einer freien Runde), `tool_choice=auto`, `enable_thinking=false`. Der Grund (`length` bei `finish_reason=length`, sonst `no_tool_call`) wird gezählt.
+- **Keine Pflicht danach:** Nach dem Notversuch greift die Suchpflicht nicht mehr (`fallback_used`); Kalender/Listen erzwingen nur in Runde 1.
+- **Rundenzahl:** Der Notversuch ist eine normale Runde der bestehenden Schleife, die Obergrenze (`TOOL_MAX_ROUNDS` + Abschlussrunde) bleibt. Ist der Notversuch die Abschlussrunde, läuft er ohne Tools mit dem Abschluss-Hinweis.
+- **Abbruch:** Liefert der Notversuch keinen Tool-Aufruf und endet mit `length` oder ohne Text, sendet der Agent ein `error`-Event (Code `llm_no_answer`, Meldung Deutsch/Englisch nach Nutzersprache), zählt den Abbruch, loggt eine Warnung und beendet mit `[DONE]`. Das Speech-Gateway bleibt unverändert.
+- **Text:** Text aus Pflicht-Runden wird weiter verworfen; nur der Text des Notversuchs wird gestreamt.
+- **Floskeln:** `answer_quality.is_pleasantry` erkennt Nachrichten, die vollständig aus Dank-/Abschlusswörtern bestehen (max. 5 Wörter, Liste im Code, gefaltet ohne Umlaute/Satzzeichen). `needs_search` liefert dafür `False`. Jedes weitere Wort (Frage, Thema) hebt die Ausnahme auf, die Suchpflicht bleibt.
+- **Log je Runde:** `LLM round: round= tool_choice= duty= tools= finish_reason= tokens= tool_called=`, `duty` ∈ `search|calendar|lists|confirmation|fallback|none`. Keine Nutzernachricht, keine Tool-Ergebnisse.
+- **Metriken:** `chat_llm_fallback_total{reason}` und `chat_llm_fallback_aborted_total`.
+
+## Entscheidungen / Annahmen
+- Floskelliste als Wortmengen-Abgleich der ganzen Nachricht (statt fester Phrasen), damit Varianten wie „Okay, bye“ erkannt werden; zusätzliche Wörter wie „und“ sind erlaubt, „Danke, und wann kam …“ enthält aber Nicht-Listenwörter und sucht weiter.
+- Die Tokenzahl im Log stammt aus dem `usage`-Chunk der Runde (`None`, wenn das LLM keinen sendet).
+- Stall-Wächter (PROJ-156) greift unverändert vorher, ohne Notversuch.
+
+## Tests
+`tests/test_fallback_round.py` (Mock-LLM: immer `length` → genau 2 Aufrufe + Fehler; Notversuch-Payload; keine Pflicht danach; Floskeln/Frage). Ein bestehender Test (`test_streaming_calendar`) erwartet jetzt `tool_choice=auto` im Notversuch.

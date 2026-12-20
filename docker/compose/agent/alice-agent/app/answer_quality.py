@@ -56,12 +56,29 @@ _NOT_OWN_DATA = re.compile(
 )
 
 
+# PROJ-165: pure courtesy / closing phrases ("Vielen Dank.", "Okay, bye"): the whole message consists of these
+# words only. Any other word (a question, a topic) makes it a normal message again.
+_PLEASANTRY_WORDS = frozenset({
+    "vielen", "dank", "danke", "schoen", "dankeschoen", "sehr", "super", "alles", "klar", "okay", "ok", "passt",
+    "prima", "bis", "spaeter", "dann", "tschuess", "tschues", "tschau", "ciao", "gute", "nacht", "gut", "und",
+    "thank", "you", "thanks", "a", "lot", "bye", "goodbye", "good", "night", "great", "much", "so", "very",
+})
+
+
+def is_pleasantry(text: str) -> bool:
+    """True when the folded message is only a thanks / closing phrase (at most 5 words, all from the list)."""
+    words = re.sub(r"[^a-z0-9]+", " ", text).split()
+    return 0 < len(words) <= 5 and all(w in _PLEASANTRY_WORDS for w in words)
+
+
 def needs_search(message: str) -> bool:
     """True when the question concerns the household's own data, so the first round must run a search.
     Own-data words win over everything (mixed requests, EC-3); clear non-data requests are no search; every
     unsure case searches (a superfluous search costs seconds, an invented number costs trust)."""
     text = fold((message or "").strip())
     if not text or mcp_guard.is_confirmation(message):    # PROJ-150: "ja" answers Alice, it asks nothing
+        return False
+    if is_pleasantry(text):    # PROJ-165: a thanks is answered freely, no search
         return False
     if _OWN_DATA.search(text):
         return True
