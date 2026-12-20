@@ -266,12 +266,16 @@ Speaker recognition identifies the active user from voice embeddings stored in P
 ```text
 alice/
 ├── docker/compose/          # Docker Compose files per service category
-│   ├── ai/                  # llama-3090 (llama.cpp), Ollama (Jupyter), Whisper, OpenWebUI
-│   ├── automations/         # alice-agent, alice-speech-gateway,
-│   │                        #   alice-mail-reader, alice-dms-thumbnailer,
-│   │                        #   alice-ha-sync, n8n, Weaviate, MQTT, DMS extractors
-│   ├── data/                # PostgreSQL, Redis
-│   └── infra/               # nginx, Prometheus, Grafana
+│   ├── ai/                  # llama-3090 (llama.cpp), Ollama (Jupyter), Whisper, OpenWebUI, alice-llm-gateway
+│   ├── infra/               # nginx, Prometheus, Grafana, MQTT
+│   ├── data/                # PostgreSQL, Redis, Weaviate
+│   ├── etl/                 # ETL pipeline (source registry → extraction → classification → RAG/wiki), alice-ha-sync
+│   ├── communication/       # alice-speech-gateway, alice-tts, hassil-parser, alice-auth, alice-wiki-view
+│   ├── agent/               # alice-agent, alice-agent-eval
+│   ├── tools/               # alice-calendar, alice-lists, alice-search-tools, alice-google-connect
+│   ├── mcps/                # ha-mcp
+│   ├── automations/         # n8n, alice-mail-reader, legacy DMS extractors/thumbnailer
+│   └── nas-volumes.yml      # shared NAS mounts (from nas-volumes.example.yml)
 ├── features/                # INDEX.md + one folder per feature (spec.md, design.md, qa-report.md); old/ = history up to PROJ-114
 ├── frontend/                # React + TypeScript + Tailwind PWA
 │   └── src/components/
@@ -301,7 +305,7 @@ alice/
 ```bash
 # 1. Copy and fill in environment file, list your NAS shares
 cp .env.n8n.example docker/compose/automations/n8n/.env
-cp docker/compose/automations/nas-volumes.example.yml docker/compose/automations/nas-volumes.yml
+cp docker/compose/nas-volumes.example.yml docker/compose/nas-volumes.yml
 
 # 2. Apply PostgreSQL schema
 docker exec -i postgres psql -U user -d alice < sql/init-schema.sql
@@ -343,7 +347,7 @@ ssh user@your-server "docker exec nginx nginx -s reload"
 ./scripts/sync-compose.sh      # syncs to server (both steps required)
 
 # Rebuild a container after code changes (example)
-ssh user@your-server "docker compose -f /srv/compose/automations/alice-agent/compose.yml up -d --build --force-recreate"
+ssh user@your-server "docker compose -f /srv/compose/agent/alice-agent/compose.yml up -d --build --force-recreate"
 
 # One-time: generate thumbnails for all existing Weaviate documents
 curl -X POST https://alice.happy-mining.de/api/webhook/alice-dms-thumbnailer-backfill

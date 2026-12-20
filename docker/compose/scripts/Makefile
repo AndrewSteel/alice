@@ -9,38 +9,38 @@ STACKS ?= \
   infra/gotify \
   infra/watchtower \
   infra/kanboard \
+  infra/mqtt \
   data/database \
+  data/weaviate \
   automations/n8n \
-  automations/hassil-parser \
-  automations/alice-ha-sync \
-  automations/alice-auth \
-  automations/ha-mcp \
-  automations/alice-agent \
-  automations/alice-speech-gateway \
-  automations/mqtt \
-  automations/weaviate \
   automations/alice-mail-reader \
-  automations/alice-google-connect \
-  automations/alice-calendar \
-  automations/alice-lists \
-  automations/alice-source-registry \
-  automations/alice-file-detection \
-  automations/alice-text-extraction \
-  automations/alice-llm-gateway \
-  automations/alice-document-classify \
-  automations/alice-document-database \
-  automations/alice-etl-rebuild \
-  automations/alice-etl-status \
-  automations/alice-mail-import \
-  automations/alice-tts \
-  automations/alice-image-processing \
-  automations/alice-thumbnails \
-  automations/alice-rag-index \
-  automations/alice-search-tools \
-  automations/alice-wiki-ingest \
-  automations/alice-wiki-view \
+  communication/alice-auth \
+  communication/hassil-parser \
+  communication/alice-speech-gateway \
+  communication/alice-tts \
+  communication/alice-wiki-view \
+  mcps/ha-mcp \
+  agent/alice-agent \
+  tools/alice-google-connect \
+  tools/alice-calendar \
+  tools/alice-lists \
+  tools/alice-search-tools \
+  etl/alice-ha-sync \
+  etl/alice-source-registry \
+  etl/alice-file-detection \
+  etl/alice-text-extraction \
+  etl/alice-document-classify \
+  etl/alice-document-database \
+  etl/alice-etl-rebuild \
+  etl/alice-etl-status \
+  etl/alice-mail-import \
+  etl/alice-image-processing \
+  etl/alice-thumbnails \
+  etl/alice-rag-index \
+  etl/alice-wiki-ingest \
   ai/ollama \
   ai/llama-3090 \
+  ai/alice-llm-gateway \
   ai/openwebui \
   ai/jupyter
 

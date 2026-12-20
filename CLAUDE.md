@@ -118,7 +118,21 @@ Logging: never use `console.log` in n8n workflows (Code/Function nodes) — it o
 
 ### Docker
 
-Each service has its own compose file under `docker/compose/<category>/`. Use `./scripts/sync-compose.sh` to sync compose files to the server. First time: copy `docker/compose/automations/nas-volumes.example.yml` to `nas-volumes.yml` and list your NAS shares (gitignored, used by all DMS containers).
+Each service has its own folder `docker/compose/<component>/<service>/` (compose.yml, Dockerfile, code, tests). Components:
+
+| Folder           | Contents                                                                 |
+| ---------------- | ------------------------------------------------------------------------ |
+| `ai/`            | LLM/speech inference: llama-3090, ollama, openwebui, jupyter, alice-llm-gateway |
+| `infra/`         | nginx, prometheus, gotify, kanboard, watchtower, mqtt                    |
+| `data/`          | database (PostgreSQL, Redis), weaviate                                   |
+| `etl/`           | ETL pipeline: source registry, detection, extraction, classification, RAG/wiki ingest, thumbnails, mail import, ha-sync, etl-rebuild/-status |
+| `communication/` | voice and WebApp access: alice-speech-gateway, alice-tts, hassil-parser, alice-auth, alice-wiki-view |
+| `agent/`         | alice-agent, alice-agent-eval                                            |
+| `tools/`         | agent tool services: alice-calendar, alice-lists, alice-search-tools, alice-google-connect |
+| `mcps/`          | MCP servers: ha-mcp                                                      |
+| `automations/`   | n8n and legacy services that fit nowhere else (removed with PROJ-142)    |
+
+Use `./scripts/sync-compose.sh` to sync compose files to the server. First time: copy `docker/compose/nas-volumes.example.yml` to `nas-volumes.yml` and list your NAS shares (gitignored, included via `extends` by the ETL containers and n8n).
 
 ---
 

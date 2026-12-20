@@ -1,15 +1,11 @@
-"""Derives test and staging compose files from a service's production compose.yml.
+"""Derives a test compose file from a service's production compose.yml.
 
-Used by scripts/test-containers.sh (throwaway test run) and scripts/stage.sh
-(staging next to production on the server). Never reads .env files: it only
-writes paths to them (staging) or builds a test env from .env.example.
+Used by scripts/test-containers.sh (throwaway test run). Never reads .env files:
+it builds a test env from .env.example.
 
   python compose_service.py test  <svc-dir> <image> <out-dir>
       writes <out-dir>/compose.json and <out-dir>/test.env, prints three lines:
       service name, test profiles, secret files under /run/secrets (space-separated)
-
-  python compose_service.py stage <svc-dir> <image> <compose-root> <out-file>
-      writes the staging compose file, prints two lines: staging service name, networks
 """
 
 import json
@@ -103,39 +99,9 @@ def test(svc_dir, image, out_dir):
     print(name, " ".join(profiles), " ".join(secret_targets(svc)), sep="\n")
 
 
-def stage(svc_dir, image, compose_root, out_file):
-    doc, name, svc = load(svc_dir)
-    rel = os.path.relpath(os.path.abspath(svc_dir), os.path.abspath(os.path.join(svc_dir, "..", "..")))
-    prod_dir = os.path.join(compose_root, rel)  # e.g. /srv/compose/automations/alice-lists
-    staged = f"{name}-staging"
-
-    out = {k: v for k, v in svc.items() if k not in ("container_name", "ports", "restart", "networks", "depends_on", "env_file", "labels")}
-    # build stays relative: the staging file is written next to the service's compose.yml
-    out.update(image=image, container_name=staged, restart="no")
-    # Real .env of the production service (read by docker compose on the server, never copied).
-    env_files = svc.get("env_file") or []
-    env_files = [env_files] if isinstance(env_files, (str, dict)) else env_files
-    out["env_file"] = [os.path.join(prod_dir, e if isinstance(e, str) else e["path"]) for e in env_files]
-    out["labels"] = {"com.centurylinklabs.watchtower.enable": "false", "alice.staging": name}
-    # Same networks as production, but WITHOUT aliases: otherwise the staging container
-    # would answer requests meant for the production service.
-    nets = svc.get("networks") or []
-    nets = list(nets) if isinstance(nets, list) else list(nets.keys())
-    out["networks"] = {n: {} for n in nets}
-    top = {n: (doc.get("networks") or {}).get(n) or {} for n in nets}
-    result = {"services": {staged: out}}
-    if top:
-        result["networks"] = top
-    with open(out_file, "w") as f:
-        json.dump(result, f, indent=2)
-    print(staged, " ".join(nets), sep="\n")
-
-
 if __name__ == "__main__":
     cmd, args = sys.argv[1], sys.argv[2:]
     if cmd == "test" and len(args) == 3:
         test(*args)
-    elif cmd == "stage" and len(args) == 4:
-        stage(*args)
     else:
         sys.exit(__doc__)

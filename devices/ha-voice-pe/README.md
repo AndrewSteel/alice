@@ -130,7 +130,7 @@ esphome run devices/ha-voice-pe/espHome.yaml --device <device-ip>
 
 The gateway identifies the device by its **source IP**. Give the Voice PE a
 **DHCP reservation** in your router, then add it to
-`docker/compose/automations/alice-speech-gateway/config/device-mapping.yaml`:
+`docker/compose/communication/alice-speech-gateway/config/device-mapping.yaml`:
 
 ```yaml
 devices:

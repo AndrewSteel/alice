@@ -30,7 +30,7 @@ Follow the order from the PR. Typical steps, each one shown to the user before i
    `ssh ki.lan 'docker exec -i postgres psql -U <user> -d alice -v ON_ERROR_STOP=1' < sql/migrations/<file>.sql`
    Migrations are idempotent by convention; still ask before running.
 3. **Compose files to the server:** `./scripts/sync-compose.sh` (mirrors `docker/compose/` to `/srv/compose/`; check the rsync output for unexpected deletions).
-4. **Containers:** for each changed service: `ssh ki.lan make -C /srv/compose/scripts rebuild s=automations/<service>`, then `ssh ki.lan make -C /srv/compose/scripts health s=automations/<service>`. If the service sits behind nginx (e.g. `alice-agent`, `alice-auth`), reload nginx after every rebuild or recreate: `ssh ki.lan 'docker exec nginx nginx -t && docker exec nginx nginx -s reload'`. nginx caches the old container IP, so the WebApp returns 502 while health checks stay green.
+4. **Containers:** for each changed service: `ssh ki.lan make -C /srv/compose/scripts rebuild s=<component>/<service>`, then `ssh ki.lan make -C /srv/compose/scripts health s=<component>/<service>`. If the service sits behind nginx (e.g. `alice-agent`, `alice-auth`), reload nginx after every rebuild or recreate: `ssh ki.lan 'docker exec nginx nginx -t && docker exec nginx nginx -s reload'`. nginx caches the old container IP, so the WebApp returns 502 while health checks stay green.
 5. **n8n workflows:** for each changed JSON in `workflows/`, import it in the n8n UI (Workflows → Import from File), keep it active if it was active, check credentials and webhook paths.
 6. **Frontend** (if `frontend/` changed): `./scripts/deploy-frontend.sh` (builds into the nginx html directory), then `./scripts/sync-compose.sh`.
 7. **nginx** (if `docker/compose/infra/nginx/` changed): after the sync `ssh ki.lan docker exec nginx nginx -t && ssh ki.lan docker exec nginx nginx -s reload`.
@@ -46,7 +46,7 @@ Follow the order from the PR. Typical steps, each one shown to the user before i
 - Optional tag: `git tag -a deploy-PROJ-X-YYYY-MM-DD -m "Deploy PROJ-X: <Feature>"` and push it
 
 ## Rollback
-1. **Service:** `git checkout <previous commit> -- docker/compose/automations/<service>`, sync, rebuild, then restore the files to main again. Or revert the merge commit on main and deploy again.
+1. **Service:** `git checkout <previous commit> -- docker/compose/<component>/<service>`, sync, rebuild, then restore the files to main again. Or revert the merge commit on main and deploy again.
 2. **n8n workflow:** import the previous JSON from git history.
 3. **Database:** only with a rollback migration written for that purpose; never improvise destructive SQL.
 4. **Frontend:** `git revert` the change, `./scripts/deploy-frontend.sh`, sync.

@@ -9,9 +9,8 @@ paths:
 
 ## Docker Container
 
-- Use 'docker/compose/automations/{dockername}/compose.yml' for development
-- Use 'docker/compose/automations/{dockername}/Dockerfile' for custom container setup
-- Use 'docker/compose/automations/{dockername}/.env.example' for container-specific environment variables
+- Each container lives in 'docker/compose/{component}/{dockername}/' (compose.yml, Dockerfile, .env.example, code, tests)
+- Pick the component by the service's role (table in CLAUDE.md, section Docker): 'etl' (pipeline stages), 'communication' (voice/WebApp access), 'agent', 'tools' (agent tool services), 'mcps' (MCP servers), 'ai' / 'infra' / 'data' (platform). New services never go to 'automations' (n8n and legacy only)
 - All files belonging to the container are located in the same directory as the Dockerfile
 - Expand 'STACKS' in 'docker/compose/scripts/Makefile' to add new containers
 - Use 'docker/compose/scripts/Makefile' for common commands (build, up, down, logs)

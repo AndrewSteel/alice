@@ -15,7 +15,7 @@ Verbindlich für die Software Factory und für die lokale Entwicklung. Details z
 
 | Bereich | Technik | Ort im Repo |
 |---|---|---|
-| Dienste | Python 3.12 (FastAPI/Starlette), je ein Docker-Container | `docker/compose/automations/<dienst>/` |
+| Dienste | Python 3.12 (FastAPI/Starlette), je ein Docker-Container | `docker/compose/<komponente>/<dienst>/` (Komponenten siehe `CLAUDE.md`, Abschnitt Docker) |
 | Orchestrierung | n8n-Workflows (JSON-Export, Deploy macht der Mensch) | `workflows/` |
 | Frontend | Next.js 15, statischer Export (`output: "export"`), Tailwind, Radix/shadcn, react-i18next | `frontend/` |
 | Relationale Daten | PostgreSQL 16, Schema `alice` | `sql/init-schema.sql` |
@@ -40,13 +40,13 @@ Beschlossen in der Phasenplanung 2026-11-20 (`docs/PRD.md`). Was noch nicht geba
 
 - Dienste: `scripts/test-services.sh` (pytest pro Dienst; Integrationstests gegen Wegwerf-Postgres/Redis aus `docker/test/compose.test.yml`)
 - Container: `scripts/test-containers.sh` (baut jeden geänderten Dienst aus seinem `Dockerfile`, startet ihn mit den Wegwerf-Datenbanken, wartet auf den Healthcheck; Testwerte in `tests/container.env`, `tests/container-secrets/`, Rauchtest `tests/container-smoke.sh`)
-- Kein Staging (entschieden 2026-11-24): nach dem Merge wird direkt deployt, Live-Tests laufen in Produktion. In den „Deploy-Schritte“ des PRs keine `scripts/stage.sh`-Schritte aufführen; was live zu prüfen ist, steht unter den Live-Tests
+- Kein Staging (entschieden 2026-11-24): nach dem Merge wird direkt deployt, Live-Tests laufen in Produktion. Was live zu prüfen ist, steht in den „Deploy-Schritte“ des PRs unter den Live-Tests
 - n8n: `scripts/check-workflows.sh` (Struktur, Verbindungen, kein `console.log`)
 - Frontend: `npx tsc --noEmit`, `npm run build`
 
 ## Was die Factory nie tut
 
-- Nichts deployen: keine n8n-Workflows importieren, keine Container auf dem Server neu starten, kein `sync-compose.sh`, kein `deploy-frontend.sh`, kein `stage.sh`.
-- `.factory/setup.json`, `scripts/test-services.sh`, `scripts/test-containers.sh`, `scripts/stage.sh` und `scripts/lib/` nicht ändern (geschützt, der Bau wird sonst abgelehnt).
+- Nichts deployen: keine n8n-Workflows importieren, keine Container auf dem Server neu starten, kein `sync-compose.sh`, kein `deploy-frontend.sh`.
+- `.factory/setup.json`, `scripts/test-services.sh`, `scripts/test-containers.sh` und `scripts/lib/` nicht ändern (geschützt, der Bau wird sonst abgelehnt).
 - Keine echte Datenbank, kein echtes Weaviate, kein Home Assistant, kein produktives LLM ansprechen.
 - Keine `.env`-Dateien anlegen oder lesen. Neue Variablen kommen als Platzhalter in die `.env.example` des Dienstes.

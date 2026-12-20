@@ -24,7 +24,7 @@ Interview the user until you reach a **complete shared understanding**:
 ## Before Starting
 1. Read `docs/PRD.md` (current phase: vision, target users, roadmap table, metrics, constraints, non-goals) and skim the archived phases `docs/PRD.Phase*.md`.
 2. Read `features/INDEX.md` (next free ID, open `Roadmap` entries) and `features/old/INDEX.md` (history up to PROJ-114).
-3. Read `docs/stack.md` and `CLAUDE.md` (architecture, services, constraints). Skim `ls docker/compose/automations/`, `ls workflows/`, `docs/planning/`.
+3. Read `docs/stack.md` and `CLAUDE.md` (architecture, services, constraints). Skim `ls docker/compose/*/`, `ls workflows/`, `docs/planning/`.
 4. Read the briefing: `docs/briefing.md`, or the file the user passed as argument (e.g. a document under `docs/planning/`). It is the main input for a new phase. Note what it already answers and ask **only the gaps** — do not re-ask what the briefing says. Archived briefings of earlier phases (`docs/briefing.Phase*.md`) are context only.
 5. The briefing gets committed and the repo is public: if it contains real hostnames, IPs, e-mail addresses, names of household members or other personal data, point it out and suggest neutral wording before anything is written.
 

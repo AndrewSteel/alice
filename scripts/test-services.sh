@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs the pytest suites of the Alice services (docker/compose/automations/*/tests).
+# Runs the pytest suites of the Alice services (docker/compose/<component>/*/tests).
 #
 # DB-backed integration tests (LISTS_TEST_DSN, CALENDAR_TEST_DSN) run against a
 # throwaway PostgreSQL from docker/test/compose.test.yml with sql/init-schema.sql
@@ -20,13 +20,15 @@
 set -uo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
+# Service folder by name: docker/compose/<component>/<service>
+svc_dir() { local d=(docker/compose/*/"$1"); echo "${d[0]}"; }
 
 SERVICES=("$@")
 if [ ${#SERVICES[@]} -eq 0 ]; then
-  for d in docker/compose/automations/*/tests; do
+  for d in docker/compose/*/*/tests; do
     svc=$(basename "$(dirname "$d")")
     [[ " ${SKIP:-} " == *" $svc "* ]] && { echo "• skipped: $svc"; continue; }
-    dir="docker/compose/automations/$svc"
+    dir=$(dirname "$d")
     [ -f "$dir/requirements.txt" ] || [ -f "$dir/requirements-dev.txt" ] || { echo "• not a Python service: $svc"; continue; }
     SERVICES+=("$svc")
   done
@@ -62,7 +64,7 @@ fi
 
 FAILED=()
 for svc in "${SERVICES[@]}"; do
-  dir="docker/compose/automations/$svc"
+  dir=$(svc_dir "$svc")
   [ -d "$dir/tests" ] || { echo "✗ $svc: no tests/ directory"; FAILED+=("$svc"); continue; }
   echo "▶ $svc"
   (

@@ -1,7 +1,7 @@
 services:
   alice-dms-thumbnailer:
     extends:
-      file: ../nas-volumes.yml
+      file: ../../nas-volumes.yml
       service: nas-base
     build:
       context: .

@@ -20,7 +20,11 @@
 set -uo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
-AUTOMATIONS=docker/compose/automations
+COMPOSE=docker/compose
+# Service folder by name: docker/compose/<component>/<service>
+svc_dir() { local d=("$COMPOSE"/*/"$1"); echo "${d[0]}"; }
+# Folders scanned for changed Alice services (third-party stacks in ai/, infra/, data/ are not)
+SCAN=("$COMPOSE"/{agent,automations,communication,etl,mcps,tools} "$COMPOSE/ai/alice-llm-gateway")
 TIMEOUT="${CT_TIMEOUT:-240}"
 
 SERVICES=("$@")
@@ -30,13 +34,13 @@ if [ ${#SERVICES[@]} -eq 0 ]; then
   while read -r svc; do
     [ -n "$svc" ] || continue
     [[ " ${SKIP:-} " == *" $svc "* ]] && { echo "• skipped (SKIP): $svc"; continue; }
-    d="$AUTOMATIONS/$svc"
+    d=$(svc_dir "$svc")
     if [ ! -f "$d/compose.yml" ] || ! grep -qE '^[[:space:]]+build:' "$d/compose.yml"; then
       echo "• not a built service, nothing to test: $svc"; continue
     fi
     SERVICES+=("$svc")
-  done < <({ git diff --name-only "$MB" -- "$AUTOMATIONS"; git ls-files --others --exclude-standard -- "$AUTOMATIONS"; } \
-           | cut -d/ -f4 | sort -u)
+  done < <({ git diff --name-only "$MB" -- "${SCAN[@]}"; git ls-files --others --exclude-standard -- "${SCAN[@]}"; } \
+           | awk -F/ 'NF >= 5 {print $4}' | sort -u)
   if [ ${#SERVICES[@]} -eq 0 ]; then echo "✓ No changed service with a Dockerfile, no container test needed."; exit 0; fi
 fi
 for tool in docker uv openssl; do
@@ -49,7 +53,7 @@ RUN="$(date +%s)-$$"
 FAILED=()
 test_service() {
   # No "local": test_service runs in a subshell, and the EXIT trap below still needs these.
-  svc="$1"; dir="$AUTOMATIONS/$1"
+  svc="$1"; dir=$(svc_dir "$1")
   work=$(mktemp -d)
   tag="alice-ct/$svc:$RUN"
   # unique per run like the tag: parallel factory jobs must not share networks/containers
@@ -113,7 +117,7 @@ test_service() {
 
 for svc in "${SERVICES[@]}"; do
   echo "▶ $svc"
-  [ -d "$AUTOMATIONS/$svc" ] || { echo "  ✗ $AUTOMATIONS/$svc not found"; FAILED+=("$svc"); continue; }
+  [ -d "$(svc_dir "$svc")" ] || { echo "  ✗ $COMPOSE/*/$svc not found"; FAILED+=("$svc"); continue; }
   ( test_service "$svc" ) || FAILED+=("$svc")
 done
 
