@@ -607,3 +607,38 @@ def test_transform_is_still_rejected_with_a_hash():
                 {"identifier": "automation.flur", "config_hash": "x", "python_transform": "config['alias'] = 'y'"})
     assert res["error"] == "unsupported_arguments" and "python_transform" in res["message"]
     assert "config_hash" not in res["message"]
+
+
+# -- live test 2026-12-20: write tools show only accepted arguments; automation requests skip the fast path ----
+def test_write_tools_show_only_the_arguments_the_guard_accepts():
+    props = {k: {"type": "string"} for k in ("identifier", "config", "enabled", "config_hash", "wait",
+                                             "python_transform", "BestPracticeKey", "MandatoryBPS", "force_replace")}
+    srv = HaServer()
+    srv.tools = [dict(t, inputSchema={"type": "object", "properties": dict(props),
+                                      "required": ["identifier", "python_transform"]}) for t in srv.tools]
+    net = Net({"http://ha": srv})
+    view = _view(_mgr(), net, "admin")
+    schema = {t["function"]["name"]: t["function"]["parameters"] for t in view.schemas}
+    assert set(schema["ha_config_set_automation"]["properties"]) == {"identifier", "config", "enabled",
+                                                                     "config_hash", "wait"}
+    assert schema["ha_config_set_automation"]["required"] == ["identifier"]
+    assert set(schema["ha_config_remove_automation"]["properties"]) == {"identifier", "wait"}
+    assert set(schema["ha_get_state"]["properties"]) == set(props)      # read tools stay untouched
+
+
+@pytest.mark.parametrize("msg,hit", [
+    ("Leg eine Automation an: um 23 Uhr Bürolicht aus", True),
+    ("Lösche die Automatisierung Flurlicht", True),
+    ("create an automation that turns off the porch light", True),
+    ("Welche Automationen gibt es?", True),
+    ("Mach das Bürolicht aus", False),
+    ("Automatik-Modus der Heizung an", False)])
+def test_automation_requests_are_recognised(msg, hit):
+    assert mcp_guard.mentions_automation(msg) is hit
+
+
+def test_automation_request_skips_the_fast_path():
+    import inspect
+    from app import main
+    src = inspect.getsource(main)
+    assert "mcp_guard.mentions_automation(user_message)" in src and "fast path skipped: automation request" in src

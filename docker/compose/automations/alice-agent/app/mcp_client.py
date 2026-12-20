@@ -286,6 +286,13 @@ class McpManager:
             params = dict(t["inputSchema"])
             params.setdefault("type", "object")
             params.setdefault("properties", {})
+            spec = srv.cfg.write.get(name)
+            if spec is not None:
+                # PROJ-150: only the arguments the guard accepts (no python_transform, BestPracticeKey, …)
+                keep = mcp_guard.visible_args(spec)
+                params["properties"] = {k: v for k, v in params["properties"].items() if k in keep}
+                if isinstance(params.get("required"), list):
+                    params["required"] = [r for r in params["required"] if r in keep]
             out.append({"type": "function", "function": {
                 "name": exposed, "description": str(t.get("description") or ""), "parameters": params}})
         return McpView(self, role, out, mapping, voice, guard)

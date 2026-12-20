@@ -487,6 +487,11 @@ async def stream_chat_endpoint(
             # PROJ-150 — a bare "ja" confirms a preview in the LLM path; the stateless fast path
             # would match it to a random command (2026-12-20: "ja" -> switch.turn_off).
             skip_fast_path = skip_fast_path or mcp_guard.is_confirmation(user_message)
+            # PROJ-150 — "Leg eine Automation an: um 23 Uhr Bürolicht aus" matched "Bürolicht einschalten"
+            # (2026-12-20); requests about automations always go to the LLM.
+            if not skip_fast_path and mcp_guard.mentions_automation(user_message):
+                logger.info("fast path skipped: automation request", extra=log_extra)
+                skip_fast_path = True
 
             # --- HA Fast-Path ---
             try:

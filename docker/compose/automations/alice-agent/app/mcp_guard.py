@@ -56,6 +56,24 @@ class Proposal:
     args: dict | None = None        # the previewed arguments, repeated to the LLM after "ja"
 
 
+def visible_args(spec: WriteSpec) -> set[str]:
+    """Arguments of a write tool the LLM gets to see: only those the guard accepts and the preview can show."""
+    keys = {spec.id_arg, "wait"}
+    if spec.action == "upsert":
+        keys |= {spec.config_arg, spec.state_arg, spec.hash_arg}
+    elif spec.action == "toggle":
+        keys.add(spec.state_arg)
+    return keys
+
+
+_AUTOMATION_RE = re.compile(r"\bautomati(on|sierung)", re.IGNORECASE)
+
+
+def mentions_automation(message: str) -> bool:
+    """The message is about automations (de/en): never a direct switching command for the fast path."""
+    return bool(_AUTOMATION_RE.search(message or ""))
+
+
 # --- confirmation of the user ------------------------------------------------------------------------------
 _YES = {"ja", "jap", "jo", "jup", "ok", "okay", "yes", "yep", "yeah", "sure", "confirm", "confirmed", "bestätige",
         "bestätigt", "bestätigen", "genau", "passt", "gerne", "klar", "mach", "machs", "mach's", "go", "ausführen",
