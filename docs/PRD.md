@@ -57,7 +57,7 @@ Ein vollständiger Neuaufbau aller Daten aus den Originalen ist ausdrücklich ak
 | P1 | Vorrang für den Chat im LLM-Gateway — Hintergrundanfragen abbrechen, LLM für die Agenten-Anfrage reservieren (PROJ-154) | 4.4 | Deployed |
 | P2 | Berechtigungsprüfung im HA-Schnellweg, erst nach besserer Sprechererkennung; Fehlerkennung aufgegangen in PROJ-164 (PROJ-153) | 4.4 | Roadmap |
 | P1 | Lebenszeichen im Chat-Stream bei langer Prompt-Verarbeitung (PROJ-156) | 4.4 | Deployed |
-| P1 | Erfundene Whisper-Texte in der Folgefrage verwerfen (PROJ-157) | 4.4 | Roadmap |
+| P1 | Erfundene Whisper-Texte in der Folgefrage verwerfen (PROJ-157) | 4.4 | Planned |
 | P2 | Timer-Schnellweg nur mit Timer-Bezug (PROJ-158) | 4.4 | Verworfen (aufgegangen in PROJ-164) |
 | P2 | Sprachausgabe sauber vorlesen — Satztrennung an Daten, kein Markdown (PROJ-159) | 4.4 | Roadmap |
 | P1 | Empfängerliste in `search_emails` nur bei Empfängersuche — keine gekürzten Antworten bei Rundmails (PROJ-160) | 4.4 | Roadmap |
