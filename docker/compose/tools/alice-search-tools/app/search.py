@@ -5,6 +5,7 @@ and spam never in the hits, `more_available` when more sources match than `limit
 """
 from __future__ import annotations
 
+import re
 import time
 from datetime import date
 
@@ -15,11 +16,13 @@ HEAD_LABELS = ("Typ:", "Absender:", "Empfänger:", "Von:", "Kategorie:", "Ort:")
 COMMON = ["source_id", "chunk_kind", "chunk_index", "page_type", "page", "page_number", "text", "title", "parents"]
 PROPS = {
     "document": COMMON + ["doc_type", "document_date", "sender", "recipient", "tags", "classification_uncertain"],
-    "email": COMMON + ["from_name", "from_address", "to_names", "to_addresses", "date", "category",
-                       "has_attachments"],
+    "email": COMMON + ["from_name", "from_address", "to_names", "to_addresses", "cc_names", "cc_addresses",
+                       "date", "category", "has_attachments"],
     "image": COMMON + ["taken", "city", "district", "country", "camera_make", "camera_model", "section"],
 }
 DATE_PROP = {"document": "document_date", "email": "date", "image": "taken"}
+PREVIEW_TO = 3
+MATCHED_MAX = 10
 SPAM_TTL = 60.0
 DESCRIPTION_CHARS = 300
 
@@ -268,7 +271,7 @@ class Searcher:
                 "source_id": g["source_id"], "kind": "email", "title": g.get("title") or head.get("title"),
                 "from_name": g.get("from_name") or head.get("from_name"),
                 "from_address": g.get("from_address") or head.get("from_address"),
-                "to": _zip(g.get("to_names") or head.get("to_names"), g.get("to_addresses") or head.get("to_addresses")),
+                **_recipients(g, head, recipient),
                 "date": g.get("date") or head.get("date"), "category": g.get("category") or head.get("category"),
                 "summary": summary, "has_attachments": bool(g.get("has_attachments") or head.get("has_attachments")),
                 "passages": passages,
@@ -348,6 +351,25 @@ def _sender_filter(sender: str):
         nodes += [like_words("from_name", term), like_words("from_address", term),
                   ("and", [("or", [like_words("title", w) for w in FORWARD_WORDS]), like_words("text", term)])]
     return ("or", nodes)
+
+
+def _recipients(g: dict, head: dict, recipient: str | None) -> dict:
+    """PROJ-160: instead of the full To list only count + preview of the first PREVIEW_TO To recipients; with a
+    recipient filter additionally the matching To/CC recipients (at most MATCHED_MAX, plus the total)."""
+    def pick(key):
+        return g.get(key) or head.get(key)
+    to = _zip(pick("to_names"), pick("to_addresses"))
+    out = {"to_count": len(to), "to_preview": to[:PREVIEW_TO]}
+    if len(to) > PREVIEW_TO:
+        out["to_note"] = "Full recipient list available via get_source_details."
+    if recipient:
+        words = [fold(w) for w in re.findall(r"\w+", recipient.lower()) or [recipient.strip().lower()]]
+        cc = [dict(x, cc=True) for x in _zip(pick("cc_names"), pick("cc_addresses")) if x not in to]  # EC-2
+        matched = [r for r in to + cc
+                   if all(w in fold(f"{r['name'] or ''} {r['address'] or ''}") for w in words)]
+        out["to_matched"] = matched[:MATCHED_MAX]
+        out["to_matched_total"] = len(matched)
+    return out
 
 
 def _zip(names, addresses) -> list[dict]:

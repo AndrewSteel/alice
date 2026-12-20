@@ -1,4 +1,5 @@
 """AK-6..23, 42, 44: document, mail and image search."""
+import json
 from datetime import date
 
 from tests.conftest import dt
@@ -14,10 +15,11 @@ async def add_doc(data, weaviate, sid, title, text_chunks, *, type_="Document", 
 
 
 async def add_mail(data, weaviate, sid, subject, body, *, category=None, date_=None, sender=("Anna", "anna@example.org"),
-                   to=(("Bernd", "bernd@example.org"),), attachments=False):
+                   to=(("Bernd", "bernd@example.org"),), cc=(), attachments=False):
     await data.source(sid, "email", subject)
     meta = {"title": subject, "from_name": sender[0], "from_address": sender[1],
-            "to_names": [n for n, _ in to], "to_addresses": [a for _, a in to], "has_attachments": attachments}
+            "to_names": [n for n, _ in to], "to_addresses": [a for _, a in to],
+            "cc_names": [n for n, _ in cc], "cc_addresses": [a for _, a in cc], "has_attachments": attachments}
     if category:
         meta["category"] = category
     if date_:
@@ -152,7 +154,8 @@ async def test_mail_hit_fields(app, data, weaviate, user):
     h = r["results"][0]
     assert h["source_id"] == "mail00000001" and h["title"] == "Termin Zahnarzt" and h["category"] == "important"
     assert (h["from_name"], h["from_address"]) == ("Anna", "anna@example.org")
-    assert h["to"] == [{"name": "Bernd", "address": "bernd@example.org"}] and h["has_attachments"] is True
+    assert h["to_count"] == 1 and h["to_preview"] == [{"name": "Bernd", "address": "bernd@example.org"}]
+    assert "to" not in h and "to_matched" not in h and h["has_attachments"] is True
     assert h["date"].startswith("2024-05-03") and h["summary"] == "Eine Mail." and 1 <= len(h["passages"]) <= 3
 
 
@@ -317,3 +320,31 @@ async def test_sender_filter_finds_forwarded_mail(app, data, weaviate, user):
     for q in ({"query": "Rechnung"}, {}):
         r = await app.call("search_emails", user, {**q, "sender": "Stadtwerke"})
         assert {h["source_id"] for h in r["results"]} == {"mail00000001", "mail00000002"}, q
+
+
+# ---------------------------------------------------------------- PROJ-160 recipients
+async def test_mail_recipients_count_preview_matched(app, data, weaviate, user):
+    """PROJ-160 AK-1..10"""
+    for i in range(5):
+        to = tuple((f"Chor {j}", f"chor{j}-{i}@verteiler.example.org") for j in range(150))
+        await add_mail(data, weaviate, f"mail0000000{i}", f"Rundmail {i}", ["Probe Chor"], to=to,
+                       cc=(("Zora Zufall", "zora@cc.example.org"),) if i == 0 else ())
+    r = await app.call("search_emails", user, {"query": "Probe"})
+    assert r["count"] == 5 and len(json.dumps(r, ensure_ascii=False)) < 12000
+    h = r["results"][0]
+    assert h["to_count"] == 150 and len(h["to_preview"]) == 3 and "to_note" in h and "to_matched" not in h
+    r = await app.call("search_emails", user, {"query": "Probe", "recipient": "chor149"})
+    assert r["count"] == 5 and len(json.dumps(r, ensure_ascii=False)) < 12000
+    assert all(len(x["to_matched"]) == 1 and x["to_matched_total"] == 1 for x in r["results"])
+    r = await app.call("search_emails", user, {"query": "Probe", "recipient": "verteiler"})
+    assert all(len(x["to_matched"]) == 10 and x["to_matched_total"] == 150 for x in r["results"])
+    r = await app.call("search_emails", user, {"query": "Probe", "recipient": "zufall"})
+    h = r["results"][0]
+    assert h["to_matched"] == [{"name": "Zora Zufall", "address": "zora@cc.example.org", "cc": True}]
+
+
+async def test_mail_without_to_recipients(app, data, weaviate, user):
+    """PROJ-160 AK-4"""
+    await add_mail(data, weaviate, "mail00000001", "Bcc", ["Hallo"], to=())
+    h = (await app.call("search_emails", user, {"query": "Hallo"}))["results"][0]
+    assert h["to_count"] == 0 and h["to_preview"] == []
