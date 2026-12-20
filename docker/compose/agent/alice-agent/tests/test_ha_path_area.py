@@ -294,7 +294,8 @@ def test_multi_command_independent_area_context(house, stub_lookup):
     stub_lookup({
         "rolladen": IntentMatch(matched=True, certainty=0.9, entity_id="cover.buero",
                                 domain="cover", service="cover.close_cover", parameters={}),
-        "licht": _light_on(),
+        "licht": IntentMatch(matched=True, certainty=0.9, entity_id="light.kueche_1",
+                             domain="light", service="light.turn_off", parameters={}),
     })
     d = run(decide_path("Rolladen schließen und Licht ausschalten", client=None,
                         source="esphome:Büro"))

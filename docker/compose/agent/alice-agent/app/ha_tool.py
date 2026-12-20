@@ -46,7 +46,7 @@ def _res(command: str, status: str, message: str, **extra: Any) -> dict[str, Any
 
 
 async def _run_part(part: str, user_id: str, client: Any, source: str | None) -> list[dict[str, Any]]:
-    decision = await ha_path.decide_path(part, client, source)
+    decision = await ha_path.decide_path(part, client, source, check_fit=False)
     if decision.path != "HA_FAST":
         if any(i.matched and i.requires_confirmation for i in decision.intents):
             return [_res(part, "confirmation_required",

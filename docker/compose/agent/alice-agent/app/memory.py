@@ -231,6 +231,21 @@ _STATUS_QUESTION_RULE = {
 }
 
 
+# PROJ-164: rule for device commands with a time reference (timed commands do not exist yet, PROJ-105).
+_TIME_REFERENCE_RULE = {
+    "de": ("Regel für zeitgesteuerte Gerätebefehle: Befehle für Geräte mit Zeitbezug (z. B. „um 23 Uhr das Licht "
+           "ausschalten“, „in 10 Minuten“, „wenn ich nach Hause komme“) führst du nie sofort aus und rufst dafür "
+           "kein Werkzeug zum Schalten auf. Sage kurz, dass zeitgesteuerte Gerätebefehle noch nicht möglich sind."),
+    "en": ("Rule for timed device commands: never run a device command that has a time reference (e.g. \"turn "
+           "off the light at 11 pm\", \"in 10 minutes\", \"when I get home\") immediately, and call no switching "
+           "tool for it. Say briefly that timed device commands are not possible yet."),
+}
+
+
+def time_reference_rule(sprache: str | None) -> str:
+    return _TIME_REFERENCE_RULE[language_code(sprache)]
+
+
 def status_question_rule(sprache: str | None) -> str:
     return _STATUS_QUESTION_RULE[language_code(sprache)]
 
