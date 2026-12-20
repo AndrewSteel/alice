@@ -377,4 +377,51 @@ def test_unlisted_tool_call_gets_error_result_and_chat_answers(monkeypatch):
 def test_env_example_documents_ha_mcp():
     from pathlib import Path
     text = (Path(__file__).parent.parent / ".env.example").read_text()
-    assert "ha_config_set_automation" in text and "MCP_HA_TOKEN=your-" in text
+    assert "ha_config_set_automation" in text and "ha-mcp:8086/your-random-secret-path" in text
+
+
+# --- deploy fixes: real ha-mcp toggles via ha_config_set_automation(enabled=…) and offers python_transform ---
+def test_enabled_only_upsert_is_previewed_as_toggle_then_runs():
+    srv, net, view, _ = _setup()
+    args = {"identifier": "automation.flur", "enabled": False}
+    res = _call(view, net, "ha_config_set_automation", args)
+    assert "ausschalten" in res["preview"] and "Flur Licht" in res["preview"] and "Neuer Stand" not in res["preview"]
+    _confirm()
+    assert _call(view, net, "ha_config_set_automation", args)["executed"] is True
+    assert srv.writes() == [{"name": "ha_config_set_automation", "arguments": args}]
+
+
+def test_enabled_only_upsert_of_unknown_automation_sends_nothing():
+    srv, net, view, _ = _setup()
+    res = _call(view, net, "ha_config_set_automation", {"identifier": "automation.nope", "enabled": True})
+    assert res["error"] == "automation_not_found" and srv.writes() == []
+
+
+@pytest.mark.parametrize("args", [
+    {"identifier": "automation.flur", "python_transform": "config['alias'] = 'x'"},
+    {"identifier": "automation.flur", "config": dict(AUTO), "python_transform": "config['alias'] = 'x'"},
+    {"identifier": "automation.flur"},
+    {}])
+def test_upsert_without_visible_content_is_rejected_without_proposal(args):
+    srv, net, view, _ = _setup()
+    res = _call(view, net, "ha_config_set_automation", args)
+    assert res["executed"] is False and res["error"] in ("unsupported_arguments", "config_missing")
+    _confirm()
+    assert _call(view, net, "ha_config_set_automation", args)["executed"] is False
+    assert srv.writes() == []
+
+
+def test_null_optional_arguments_do_not_block_upsert():
+    srv, net, view, _ = _setup()
+    res = _call(view, net, "ha_config_set_automation", {**CREATE, "python_transform": None, "BestPracticeKey": None})
+    assert res["status"] == "confirmation_required"
+
+
+def test_search_rule_and_household_hints_in_prompt(monkeypatch):
+    srv = HaServer()
+    monkeypatch.setitem(CFG, "hints", "TS = Raumsensor, HT = Heizkörperthermostat")
+    _chat(monkeypatch, srv, [_text_round("a")], role="haushalt")
+    assert "Raum und Messgröße" in _system() and "TS = Raumsensor, HT = Heizkörperthermostat" in _system()
+    monkeypatch.delitem(CFG, "hints")
+    _chat(monkeypatch, srv, [_text_round("a")], role="haushalt")
+    assert "Raum und Messgröße" in _system() and "Hinweise zu den Geräten" not in _system()

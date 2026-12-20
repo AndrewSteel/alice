@@ -18,7 +18,7 @@ import logging
 import os
 import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Callable
 
 logger = logging.getLogger("alice-agent.mcp")
@@ -223,6 +223,19 @@ def _state_of(res: dict) -> dict:
 async def run_write(tool: str, spec: WriteSpec, args: dict, ctx: GuardCtx, execute: Exec) -> dict:
     """Preview or execute one write call. `execute` talks to the server (it is the only way to reach it)."""
     ident = str(args.get(spec.id_arg) or "").strip()
+    if spec.action == "upsert":
+        # Only arguments the preview can show: a transform expression or other content would be confirmed unseen.
+        extra = sorted(k for k, v in args.items()
+                       if v is not None and k not in (spec.id_arg, spec.config_arg, spec.state_arg, "wait"))
+        if extra:
+            return {"error": "unsupported_arguments", "executed": False,
+                    "message": f"Arguments {extra} are not allowed. Read the automation with {spec.get_tool or 'the get tool'}"
+                               f" and send the complete definition in {spec.config_arg!r}."}
+        if not _as_dict(args.get(spec.config_arg)):
+            if not (ident and spec.state_arg in args):
+                return {"error": "config_missing", "executed": False,
+                        "message": f"Send the complete automation definition in {spec.config_arg!r}."}
+            spec = replace(spec, action="toggle")   # only on/off for an existing automation
     if spec.action != "upsert" and not ident:
         return {"error": "automation_not_found", "executed": False,
                 "message": "Which automation is meant? Ask the user; list the automations to find the candidates."}
@@ -270,6 +283,9 @@ _RULES = {
                  "- Passt die Frage auf mehrere Sensoren (z. B. mehrere Räume), nenne die Kandidaten oder frage "
                  "nach, statt einen zu raten. Gibt es die Entität nicht oder ist sie nicht verfügbar, sage das "
                  "ausdrücklich und nenne keinen Wert.",
+                 "- Suche Sensoren mit Raum und Messgröße (z. B. „Esszimmer Temperatur“, Domäne sensor), nicht mit "
+                 "einem Gerätenamen aus einem früheren Ergebnis. Ist eine Trefferliste gekürzt, suche genauer, bevor "
+                 "du einen Sensor wählst.",
                  "- Mittel-, Minimal-, Maximal- und Summenwerte eines Zeitraums nimmst du aus dem Statistik-Ergebnis "
                  "von Home Assistant und rechnest sie nie aus Rohdaten selbst. Nenne Zeitraum und Einheit. Gibt es "
                  "keine Daten, sage das und nenne keine Zahl.",
@@ -282,6 +298,7 @@ _RULES = {
         "admin_voice": "- Automationen anlegen, ändern, löschen oder umschalten geht nur in der WebApp. Sage das kurz.",
         "not_admin": "- Automationen anlegen, ändern, löschen oder umschalten darf nur der Admin. Sage das kurz.",
         "voice": "- Antworte hier kurz und ohne Markdown, die Antwort wird gesprochen.",
+        "hints": "- Hinweise zu den Geräten in diesem Haushalt: {h}",
     },
     "en": {
         "read": ["Home Assistant tools (read sensors, states, history, automations):",
@@ -290,6 +307,9 @@ _RULES = {
                  "without a unit.",
                  "- If the question fits several sensors (e.g. several rooms), name the candidates or ask, never "
                  "guess. If the entity does not exist or is unavailable, say so explicitly and give no value.",
+                 "- Search sensors by room and quantity (e.g. \"dining room temperature\", domain sensor), not by a "
+                 "device name seen in an earlier result. If a result list is truncated, search more precisely "
+                 "before choosing a sensor.",
                  "- Average, minimum, maximum and sum over a period come from the Home Assistant statistics result; "
                  "never compute them from raw data yourself. Name period and unit. If there is no data, say so "
                  "and give no number.",
@@ -302,17 +322,20 @@ _RULES = {
         "admin_voice": "- Creating, changing, deleting or switching automations only works in the web app. Say so briefly.",
         "not_admin": "- Only the admin may create, change, delete or switch automations. Say so briefly.",
         "voice": "- Answer briefly and without Markdown here, the answer is spoken.",
+        "hints": "- Notes on the devices in this household: {h}",
     },
 }
 
 
-def prompt_rules(lang: str, role: str | None, voice: bool, has_write: bool) -> str:
+def prompt_rules(lang: str, role: str | None, voice: bool, has_write: bool, hints: str = "") -> str:
     r = _RULES.get(lang) or _RULES["de"]
     lines = list(r["read"])
     if has_write:
         lines += r["write"]
     else:
         lines.append(r["admin_voice"] if role == "admin" and voice else r["not_admin"])
+    if hints:
+        lines.append(r["hints"].format(h=hints))
     if voice:
         lines.append(r["voice"])
     return "\n".join(lines)

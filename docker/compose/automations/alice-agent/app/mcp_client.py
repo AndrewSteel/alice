@@ -17,6 +17,8 @@ Configuration: env MCP_SERVERS = JSON list, one object per server:
               call is previewed first and sent only after the user's confirmation in a later message.
               Write tools are allowed even if `tools` does not list them.
   - prompt_rules  true = the rules of mcp_guard.prompt_rules (Home Assistant) are added to the system prompt
+  - hints     optional free text about this household's devices (e.g. which prefix names the room sensor), added
+              to those rules
 
 The tools of a server are listed per request (cached briefly), only for a user whose role is allowed. An
 unreachable server contributes no tools (short negative cache, so a down server does not slow every request) and
@@ -59,6 +61,7 @@ class ServerConfig:
     write_roles: frozenset = frozenset({"admin"})
     voice_write: bool = False
     prompt_rules: bool = False
+    hints: str = ""
 
     def permitted(self, name: str) -> bool:
         return name in self.write or self.tools is None or name in self.tools
@@ -112,6 +115,7 @@ def parse_config(raw: str) -> list[ServerConfig]:
             write=write,
             write_roles=frozenset(str(r) for r in (e.get("write_roles") or [])) or frozenset({"admin"}),
             voice_write=bool(e.get("voice_write")), prompt_rules=bool(e.get("prompt_rules")),
+            hints=str(e.get("hints") or "").strip()[:2000],
             cloud=e.get("cloud") is True, provider=str(e["provider"]).strip() or None if e.get("provider") else None))
     return out
 
@@ -333,7 +337,7 @@ class McpView:
             cfg = self._mgr.servers[name].cfg
             if cfg.prompt_rules:
                 has_write = any(t in cfg.write for s, t in self._mapping.values() if s == name)
-                parts.append(mcp_guard.prompt_rules(lang, self._role, self._voice, has_write))
+                parts.append(mcp_guard.prompt_rules(lang, self._role, self._voice, has_write, cfg.hints))
         return "\n".join(parts)
 
     def owns(self, exposed: str) -> bool:
