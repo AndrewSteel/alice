@@ -68,7 +68,7 @@ Ein vollständiger Neuaufbau aller Daten aus den Originalen ist ausdrücklich ak
 | P2 | Historische Sensordaten aus InfluxDB — Vorrang vor dem HA-Verlauf, HA als Fallback (PROJ-161) | 4.7 | Roadmap |
 | P1 | Schnellweg führt keine Fragen aus — Statusfragen gehen an das LLM statt einen Befehl auszulösen (PROJ-162) | 4.4 | Deployed |
 | P1 | Agent-Schritte im Chat sichtbar (PROJ-135) | 4.4 | Deployed |
-| P1 | Schrittanzeige meldet „Ausgeführt“ nur bei echter Ausführung (PROJ-163) | 4.4 | Roadmap |
+| P1 | Schrittanzeige meldet „Ausgeführt“ nur bei echter Ausführung (PROJ-163) | 4.4 | Planned |
 | P1 | Schnellweg führt nur aus, was zum Satz passt — Richtung, Timer-Bezug, Domäne/Raum (PROJ-164) | 4.4 | Planned |
 | P1 | Abgeschnittene LLM-Runde nicht wiederholen (PROJ-165) | 4.4 | Deployed |
 | P1 | Cloud-Recherche — Recherche-Sub-Agent, austauschbarer Provider, Start mit `claude -p` (PROJ-136) | 4.7 | Roadmap |
