@@ -465,6 +465,8 @@ async def stream_chat_endpoint(
     async def event_generator():
         path_label = "LLM_ONLY"
         final_text = ""
+        status_question = False      # PROJ-162: the fast path saw a status question
+        status_only = False
         # PROJ-135: filled by stream_chat while the steps run, so a cut-off stream still persists them (EC-5)
         tool_calls_log: list[dict] = []
         usage = {"prompt_tokens": 0, "completion_tokens": 0}
@@ -489,6 +491,8 @@ async def stream_chat_endpoint(
                     raise _SkipFastPath()
                 async with httpx.AsyncClient(timeout=10.0) as client:
                     decision = await ha_path.decide_path(user_message, client, source)
+                    if decision.status_parts:
+                        status_question, status_only = True, decision.status_only
                     if decision.path == "HA_FAST":
                         created_timers: list[dict] = []
 
@@ -563,6 +567,10 @@ async def stream_chat_endpoint(
             # PROJ-87 — calendar availability + open follow-up question for
             # this turn. Only on the LLM path, so HA_FAST latency is untouched.
             llm_system_prompt = system_prompt
+            if status_question:
+                # PROJ-162: rule for state questions; pure questions also lose the switching tool
+                llm_system_prompt += "\n\n" + memory.status_question_rule(
+                    (profile.get("preferences") or {}).get("sprache"))
             calendar_turn = None
             if calendar_tools.CALENDAR_URL:
                 try:
@@ -633,6 +641,7 @@ async def stream_chat_endpoint(
                 reservation=reservation,
                 session_id=session_id,
                 tool_log=tool_calls_log,
+                exclude_tools=frozenset({"home_assistant"}) if status_only else frozenset(),
                 # PROJ-132: no URLs in spoken answers (Voice PE)
                 strip_links=bool(source and (source == "esphome" or source.startswith("esphome:"))),
             ))) as stream_steps:

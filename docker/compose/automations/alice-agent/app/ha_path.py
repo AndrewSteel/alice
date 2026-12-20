@@ -116,6 +116,45 @@ def split_message(text: str) -> list[str]:
 
 
 # ---------------------------------------------------------------------------
+# PROJ-162 — status questions never run as commands
+# ---------------------------------------------------------------------------
+# Polite requests in question form ("Kannst du das Licht anmachen?") stay commands.
+_POLITE_REQUEST_RE = re.compile(
+    r"^(?:(?:kannst|könntest|würdest|machst|magst)\s+(?:bitte\s+)?du|"
+    r"(?:can|could|would|will)\s+(?:please\s+)?you)\b")
+# A question verb in state context or an interrogative word at the start of the part.
+_STATUS_QUESTION_RE = re.compile(
+    r"^(?:ist|sind|läuft|laufen|brennt|steht|hängt|hat|is|are|does|do|"
+    r"wie|was|welch(?:e|er|es|en|em)|wo|wann|warum|wieso|wieviel|how|what|which|where|when|why)\b")
+# Leftovers of a split that carry no request ("Alice," / "Sag mal,"): do not count as a command part.
+_NOISE_PART_RE = re.compile(
+    r"^(?:(?:hey|hallo|hi|ok|okay)\s+)?(?:alice|sag mal|sag mir|sag|say|tell me)$")
+_LEADING_JUNK_RE = re.compile(r"^[^\w]+")
+
+
+def _normalize_part(part: str) -> str:
+    text = _LEADING_JUNK_RE.sub("", part.lower()).strip()
+    prev = ""
+    while text != prev:  # same fillers split_message strips at the start of a part
+        prev = text
+        text = _FILLER_RE.sub("", text).strip()
+    return text
+
+
+def is_status_question(part: str) -> bool:
+    """True if the part starts like a question about a state (German or English, language-independent).
+    A polite request ("Kannst du ... anmachen?") or a trailing '?' alone does not make a status question."""
+    text = _normalize_part(part)
+    if _POLITE_REQUEST_RE.match(text):
+        return False
+    return _STATUS_QUESTION_RE.match(text) is not None
+
+
+def is_noise_part(part: str) -> bool:
+    return _NOISE_PART_RE.match(_normalize_part(part).strip(" ?!")) is not None
+
+
+# ---------------------------------------------------------------------------
 # Weaviate nearText for HAIntent
 # ---------------------------------------------------------------------------
 @dataclass
@@ -325,6 +364,10 @@ class HARouteDecision:
     # PROJ-85 — timer action per part ("set"/"extend"/… or None). A non-None
     # entry means the timer handler owns this part, not Home Assistant.
     timer_actions: list[str | None] | None = None
+    # PROJ-162 — parts recognised as status questions (timer intents excluded). Non-empty → LLM_ONLY.
+    status_parts: list[str] | None = None
+    # True if every part is a status question (or noise): the LLM gets no switching tool.
+    status_only: bool = False
 
 
 async def decide_path(
@@ -356,6 +399,23 @@ async def decide_path(
         if (i.matched and i.domain == "timer") else None
         for i, p in zip(intents, parts)
     ]
+
+    # PROJ-162 — a status question never runs as a command: whole request goes to the LLM.
+    status_flags = [
+        is_status_question(p) and not (i.matched and i.domain == "timer")
+        for i, p in zip(intents, parts)
+    ]
+    status_parts = [p for p, f in zip(parts, status_flags) if f]
+    status_only = bool(status_parts) and all(
+        f or is_noise_part(p) for p, f in zip(parts, status_flags))
+    if status_parts:
+        logger.info("fast path skipped: status question (parts=%s, only_questions=%s)",
+                    status_parts, status_only)
+        return HARouteDecision(
+            path="LLM_ONLY", parts=parts, intents=intents,
+            area_targets=[None] * len(parts), timer_actions=timer_actions,
+            status_parts=status_parts, status_only=status_only,
+        )
 
     any_error = any(i.weaviate_error for i in intents)
     all_matched = bool(intents) and all(i.matched for i in intents)

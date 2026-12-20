@@ -218,6 +218,23 @@ async def load_user_profile(user_id: str) -> dict[str, Any]:
     return {"facts": dict(facts), "preferences": dict(preferences)}
 
 
+# PROJ-162: rule for requests that contain a status question about a device, in the user's language.
+_STATUS_QUESTION_RULE = {
+    "de": ("Regel für Zustandsfragen: Auf eine Frage nach dem Zustand eines Geräts (z. B. „Ist der Brunnen "
+           "eingeschaltet?“) löst du nie einen Schaltbefehl aus. Einen Zustand nennst du nur, wenn er aus einem "
+           "Werkzeugergebnis stammt, und rätst nie. Gibt es kein Werkzeug, das den Zustand liefert, sage kurz, "
+           "dass du den Zustand von Geräten noch nicht abfragen kannst."),
+    "en": ("Rule for state questions: never trigger a switching command in answer to a question about the state "
+           "of a device (e.g. \"Is the fountain on?\"). Only state a device state if it comes from a tool "
+           "result, never guess. If no tool provides the state, say briefly that you cannot query the state "
+           "of devices yet."),
+}
+
+
+def status_question_rule(sprache: str | None) -> str:
+    return _STATUS_QUESTION_RULE[language_code(sprache)]
+
+
 def build_system_prompt(
     profile: dict[str, Any],
     long_term_memories: list[dict] | None = None,
