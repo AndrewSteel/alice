@@ -69,7 +69,7 @@ Ein vollständiger Neuaufbau aller Daten aus den Originalen ist ausdrücklich ak
 | P1 | Agent-Schritte im Chat sichtbar (PROJ-135) | 4.4 | Deployed |
 | P1 | Schrittanzeige meldet „Ausgeführt“ nur bei echter Ausführung (PROJ-163) | 4.4 | Roadmap |
 | P1 | Schnellweg führt nur aus, was zum Satz passt — Richtung, Timer-Bezug, Domäne/Raum (PROJ-164) | 4.4 | Roadmap |
-| P1 | Abgeschnittene LLM-Runde nicht wiederholen (PROJ-165) | 4.4 | Roadmap |
+| P1 | Abgeschnittene LLM-Runde nicht wiederholen (PROJ-165) | 4.4 | Planned |
 | P1 | Cloud-Recherche — Recherche-Sub-Agent, austauschbarer Provider, Start mit `claude -p` (PROJ-136) | 4.7 | Roadmap |
 | P2 | Cloud-Provider per API mit Budget-Stopp, Freigabe für `haushalt` (PROJ-137) | 4.7 | Roadmap |
 | P2 | Session-API + Session-Cleanup als Service (PROJ-138) | 4.5 | Roadmap |
