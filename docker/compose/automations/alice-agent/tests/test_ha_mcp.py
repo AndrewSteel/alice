@@ -516,3 +516,35 @@ def test_yes_without_pending_preview_forces_nothing(monkeypatch):
     first = _FakeLLMClient.payloads[0]
     assert first.get("tool_choice") != "required" and "eben bestätigt" not in _system()
     assert len(_names_in(first)) > 1
+
+
+def test_dropped_empty_fields_do_not_change_the_confirmed_call():
+    srv, net, view, _ = _setup()
+    full = {**CREATE, "config": {**CREATE["config"], "condition": [], "description": ""}}
+    assert _call(view, net, "ha_config_set_automation", full)["status"] == "confirmation_required"
+    _confirm("ja")
+    assert _call(view, net, "ha_config_set_automation", CREATE)["executed"] is True
+
+
+def test_dropped_description_still_needs_a_new_preview():
+    srv, net, view, _ = _setup()
+    _call(view, net, "ha_config_set_automation", {**CREATE, "config": {**CREATE["config"], "description": "Abends"}})
+    _confirm("ja")
+    assert _call(view, net, "ha_config_set_automation", CREATE)["status"] == "confirmation_required"
+    assert srv.writes() == []
+
+
+def test_confirmation_hint_repeats_the_exact_arguments(monkeypatch):
+    srv = HaServer()
+    args = {**CREATE, "config": {**CREATE["config"], "description": "Morgens Licht an"}}
+    _chat(monkeypatch, srv, [_tool_call_round("ha_config_set_automation", args), _text_round("Vorschau")],
+          message="Leg eine Automation an")
+    _chat(monkeypatch, srv, [_tool_call_round("ha_config_set_automation", args), _text_round("Angelegt.")],
+          message="ja")
+    assert json.dumps(args, ensure_ascii=False) in _system() and len(srv.writes()) == 1
+
+
+def test_ha_mcp_env_example_turns_off_best_practice_guides():
+    from pathlib import Path
+    text = (Path(__file__).resolve().parents[2] / "ha-mcp" / ".env.example").read_text()
+    assert "ENABLE_MANDATORY_BPS=false" in text

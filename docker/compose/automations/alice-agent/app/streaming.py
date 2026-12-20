@@ -640,9 +640,10 @@ async def stream_chat(
                 messages[0]["content"] = f"{messages[0]['content']}\n\n{rules}"
             # PROJ-150: after "ja" to a preview the first round must repeat the write call (no free answer that
             # could claim success without it)
-            confirmed_tool = mcp_view.confirmed_tool()
-            if confirmed_tool:
-                messages[0]["content"] += "\n\n" + mcp_guard.confirmed_hint(lang, confirmed_tool)
+            confirmed = mcp_view.confirmed_call()
+            if confirmed:
+                confirmed_tool = confirmed[0]
+                messages[0]["content"] += "\n\n" + mcp_guard.confirmed_hint(lang, *confirmed)
         while rounds <= MAX_TOOL_ROUNDS:
             rounds += 1
             watch.begin()

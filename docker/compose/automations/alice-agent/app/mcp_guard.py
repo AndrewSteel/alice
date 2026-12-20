@@ -52,6 +52,7 @@ class Proposal:
     old_key: str
     created: float
     armed: bool = False
+    args: dict | None = None        # the previewed arguments, repeated to the LLM after "ja"
 
 
 # --- confirmation of the user ------------------------------------------------------------------------------
@@ -102,10 +103,10 @@ class ProposalStore:
         else:
             p.armed = True
 
-    def armed_tool(self, user_id: str, session_id: str) -> str | None:
-        """Server tool of the proposal this request's message confirmed, if any."""
+    def armed(self, user_id: str, session_id: str) -> Proposal | None:
+        """The proposal this request's message confirmed, if any."""
         p = self._items.get((user_id, session_id))
-        return p.tool if p is not None and p.armed and not self._expired(p) else None
+        return p if p is not None and p.armed and not self._expired(p) else None
 
     def put(self, user_id: str, session_id: str, p: Proposal) -> None:
         self._items[(user_id, session_id)] = p          # only the latest proposal counts (EC-2)
@@ -185,6 +186,17 @@ def _block(cfg: dict, t: dict) -> list[str]:
             f"  {t['actions']}: {_compact(_part(cfg, 'actions', 'action'), t)}"]
 
 
+def _drop_empty(d: dict) -> dict:
+    """Without empty values (None, "", [], {}), one level into nested dicts: a missing "conditions": [] is no change."""
+    out = {}
+    for k, v in d.items():
+        if isinstance(v, dict):
+            v = _drop_empty(v)
+        if v not in (None, "", [], {}):
+            out[k] = v
+    return out
+
+
 def _truthy(v: Any) -> bool:
     return v if isinstance(v, bool) else str(v).strip().lower() in ("true", "on", "1", "yes", "ja", "enable", "enabled")
 
@@ -259,11 +271,13 @@ async def run_write(tool: str, spec: WriteSpec, args: dict, ctx: GuardCtx, execu
                 return {"error": "automation_not_found", "executed": False,
                         "message": f"No automation found for {ident!r}. Tell the user, name candidates from the list."}
     # "the same call" = the content the preview shows; control arguments (wait) and empty ones do not count
-    args_key = _key({k: v for k, v in args.items()
-                     if k in (spec.id_arg, spec.config_arg, spec.state_arg) and v is not None})
+    content = {k: v for k, v in args.items() if k in (spec.id_arg, spec.config_arg, spec.state_arg)}
+    if spec.config_arg in content:
+        content[spec.config_arg] = _as_dict(content[spec.config_arg]) or content[spec.config_arg]
+    args_key = _key(_drop_empty(content))
     old_key = _key(old)
     if not STORE.take_armed(ctx.user_id, ctx.session_id, tool, args_key, old_key):
-        STORE.put(ctx.user_id, ctx.session_id, Proposal(tool, args_key, old_key, STORE._clock()))
+        STORE.put(ctx.user_id, ctx.session_id, Proposal(tool, args_key, old_key, STORE._clock(), args=dict(args)))
         return {"status": "confirmation_required", "executed": False,
                 "preview": render_preview(spec, args, old, ident, ctx.lang),
                 "instruction": "NOTHING was sent to Home Assistant. Show the preview to the user in their language, "
@@ -342,15 +356,16 @@ _RULES = {
 
 
 _CONFIRMED = {
-    "de": "Der Nutzer hat die Vorschau eben bestätigt. Rufe jetzt {t} mit genau denselben Argumenten wie in der "
-          "Vorschau auf. Ob es geklappt hat, sagt erst das Ergebnis (executed).",
-    "en": "The user just confirmed the preview. Call {t} now with exactly the same arguments as in the preview. "
-          "Only the result (executed) tells whether it worked.",
+    "de": "Der Nutzer hat die Vorschau eben bestätigt. Rufe jetzt {t} mit genau diesen Argumenten auf, unverändert "
+          "und vollständig: {a}\nOb es geklappt hat, sagt erst das Ergebnis (executed).",
+    "en": "The user just confirmed the preview. Call {t} now with exactly these arguments, unchanged and complete: "
+          "{a}\nOnly the result (executed) tells whether it worked.",
 }
 
 
-def confirmed_hint(lang: str, exposed: str) -> str:
-    return (_CONFIRMED.get(lang) or _CONFIRMED["de"]).format(t=exposed)
+def confirmed_hint(lang: str, exposed: str, args: dict) -> str:
+    a = json.dumps(args, ensure_ascii=False, default=str)
+    return (_CONFIRMED.get(lang) or _CONFIRMED["de"]).format(t=exposed, a=a)
 
 
 def prompt_rules(lang: str, role: str | None, voice: bool, has_write: bool, hints: str = "") -> str:
