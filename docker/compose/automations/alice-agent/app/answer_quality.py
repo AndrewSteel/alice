@@ -14,6 +14,8 @@ import re
 import unicodedata
 from typing import Any
 
+from . import mcp_guard
+
 # --------------------------------------------------------------------------------------------------------------
 # Pre-decision "own data or not"
 # --------------------------------------------------------------------------------------------------------------
@@ -59,7 +61,7 @@ def needs_search(message: str) -> bool:
     Own-data words win over everything (mixed requests, EC-3); clear non-data requests are no search; every
     unsure case searches (a superfluous search costs seconds, an invented number costs trust)."""
     text = fold((message or "").strip())
-    if not text:
+    if not text or mcp_guard.is_confirmation(message):    # PROJ-150: "ja" answers Alice, it asks nothing
         return False
     if _OWN_DATA.search(text):
         return True

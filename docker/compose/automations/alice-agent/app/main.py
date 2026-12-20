@@ -27,7 +27,7 @@ from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel, Field, field_validator
 
 from . import (admin_dashboard, steps, calendar_tools, ha_path, ha_tool, liveness, lists_replies, lists_tools, mcp_client, memory,
-               metrics, streaming, tools)
+               mcp_guard, metrics, streaming, tools)
 from . import timer_scheduler as _timer_scheduler
 from . import timers as _timers
 from .auth import verify_jwt
@@ -484,6 +484,9 @@ async def stream_chat_endpoint(
             lists_kind = None if (open_question and not lists_open) else \
                 lists_tools.classify(user_message, lists_open)
             skip_fast_path = skip_fast_path or lists_tools.bypass_fast_path(lists_kind)
+            # PROJ-150 — a bare "ja" confirms a preview in the LLM path; the stateless fast path
+            # would match it to a random command (2026-12-20: "ja" -> switch.turn_off).
+            skip_fast_path = skip_fast_path or mcp_guard.is_confirmation(user_message)
 
             # --- HA Fast-Path ---
             try:

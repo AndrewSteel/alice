@@ -247,3 +247,13 @@ def test_no_additional_search_when_the_llm_kept_the_terms(monkeypatch):
                    [_tool_call_round("search_emails", {"query": "Zählerausbau Mail"}), _text_round("Nein.")],
                    {"search_emails": {"kind": "email", "results": [{"source_id": "m1", "title": "Zählerausbau"}]}})
     assert calls == [("search_emails", {"query": "Zählerausbau Mail"})]
+
+
+# PROJ-150 live test 2026-12-20: "Ja" to a preview forced an archive search (only archive tools in round 1)
+@pytest.mark.parametrize("msg", ["Ja", "ja", "ok, mach das", "Ja, bitte"])
+def test_bare_confirmation_needs_no_search(msg):
+    assert not aq.needs_search(msg)
+
+
+def test_yes_with_a_real_question_still_searches():
+    assert aq.needs_search("Ja, und wie hoch war die letzte Stromrechnung?")

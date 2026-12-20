@@ -459,3 +459,35 @@ def test_redact_survives_broken_mcp_config(monkeypatch):
     monkeypatch.setenv("MCP_SERVERS", "{nope")
     assert mcp_client.redact("plain text") == "plain text"
     mcp_client.set_manager(None)
+
+
+# -- live test 2026-12-20: "ja" after a preview ---------------------------------------------------------------
+def test_automation_parts_as_text_are_rejected_without_proposal():
+    srv, net, view, _ = _setup()
+    bad = {"config": {"alias": "Test", "triggers": ["{'trigger': 'time', 'at': '23:00:00'}"], "conditions": [],
+                      "actions": ["{'action': 'light.turn_off', 'target': {'entity_id': 'light.buero'}}"]}}
+    res = _call(view, net, "ha_config_set_automation", bad)
+    assert res["executed"] is False and res["error"] == "invalid_config"
+    assert "triggers" in res["message"] and "actions" in res["message"]
+    _confirm()
+    assert _call(view, net, "ha_config_set_automation", bad)["executed"] is False
+    assert srv.writes() == []
+
+
+def test_template_condition_shorthand_is_not_rejected():
+    assert mcp_guard._text_parts({"conditions": ["{{ is_state('sun.sun', 'below_horizon') }}"]}) == []
+    assert mcp_guard._text_parts({"conditions": [{"condition": "state"}], "actions": {"action": "x"}}) == []
+
+
+def test_write_rule_says_the_tool_makes_the_preview():
+    for lang, words in (("de", "Schreibe nie eine eigene Vorschau"), ("en", "Never write a preview of your own")):
+        text = mcp_guard.prompt_rules(lang, "admin", False, True)
+        assert words in text and ("Listen von" in text if lang == "de" else "lists of JSON" in text)
+
+
+@pytest.mark.parametrize("msg", ["ja", "Ja", "ok, mach das", "yes please"])
+def test_bare_confirmation_skips_fast_path(msg):
+    import inspect
+    from app import main
+    assert mcp_guard.is_confirmation(msg)
+    assert "skip_fast_path or mcp_guard.is_confirmation(user_message)" in inspect.getsource(main)

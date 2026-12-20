@@ -180,6 +180,19 @@ def _block(cfg: dict, t: dict) -> list[str]:
             f"  {t['actions']}: {_compact(_part(cfg, 'actions', 'action'), t)}"]
 
 
+def _text_parts(cfg: dict) -> list[str]:
+    """Parts of an automation given as serialized text ("{'action': …}") instead of objects."""
+    bad = []
+    for key in ("triggers", "trigger", "conditions", "condition", "actions", "action"):
+        v = cfg.get(key)
+        items = v if isinstance(v, list) else [v]
+        # "{{ … }}" is HA's template condition shorthand, a valid string
+        if any(isinstance(i, str) and i.strip().startswith(("{", "[")) and not i.strip().startswith("{{")
+               for i in items):
+            bad.append(key)
+    return bad
+
+
 def _truthy(v: Any) -> bool:
     return v if isinstance(v, bool) else str(v).strip().lower() in ("true", "on", "1", "yes", "ja", "enable", "enabled")
 
@@ -231,6 +244,12 @@ async def run_write(tool: str, spec: WriteSpec, args: dict, ctx: GuardCtx, execu
             return {"error": "unsupported_arguments", "executed": False,
                     "message": f"Arguments {extra} are not allowed. Read the automation with {spec.get_tool or 'the get tool'}"
                                f" and send the complete definition in {spec.config_arg!r}."}
+        bad = _text_parts(_as_dict(args.get(spec.config_arg)))
+        if bad:
+            return {"error": "invalid_config", "executed": False,
+                    "message": f"{bad} contain text instead of objects. Send {spec.config_arg!r} as a JSON object "
+                               "whose triggers, conditions and actions are lists of JSON objects, e.g. "
+                               "{\"triggers\": [{\"trigger\": \"time\", \"at\": \"23:00:00\"}]}."}
         if not _as_dict(args.get(spec.config_arg)):
             if not (ident and spec.state_arg in args):
                 return {"error": "config_missing", "executed": False,
@@ -291,8 +310,13 @@ _RULES = {
                  "keine Daten, sage das und nenne keine Zahl.",
                  "- Geräte schalten geht nur mit dem Werkzeug home_assistant, nie mit diesen Werkzeugen. "
                  "Automationen auslösen kannst du nicht."],
-        "write": ["- Schreibaktionen an Automationen (anlegen, ändern, löschen, ein-/ausschalten) führst du erst nach "
-                  "der Vorschau und der ausdrücklichen Bestätigung des Nutzers aus. Behaupte nie, etwas angelegt "
+        "write": ["- Für Schreibaktionen an Automationen (anlegen, ändern, löschen, ein-/ausschalten) rufst du direkt "
+                  "das passende Werkzeug auf. Das System führt dann noch nichts aus, sondern liefert die Vorschau; "
+                  "zeige sie und frage nach der Bestätigung. Schreibe nie eine eigene Vorschau ohne Werkzeugaufruf. "
+                  "Nach dem „ja“ des Nutzers rufst du das Werkzeug mit genau denselben Argumenten noch einmal auf.",
+                  "- Die Automation übergibst du als JSON-Objekt; triggers, conditions und actions sind Listen von "
+                  "JSON-Objekten, nie Text.",
+                  "- Ausgeführt wird erst nach der ausdrücklichen Bestätigung des Nutzers. Behaupte nie, etwas angelegt "
                   "oder geändert zu haben, wenn das Werkzeug es nicht mit executed=true gemeldet hat. Bei zu "
                   "allgemeinen Wünschen frage nach den fehlenden Angaben, statt eine Vorschau zu raten."],
         "admin_voice": "- Automationen anlegen, ändern, löschen oder umschalten geht nur in der WebApp. Sage das kurz.",
@@ -315,8 +339,13 @@ _RULES = {
                  "and give no number.",
                  "- Switching devices only works with the home_assistant tool, never with these tools. You cannot "
                  "trigger automations."],
-        "write": ["- Write actions on automations (create, change, delete, turn on/off) only after the preview and "
-                  "the user's explicit confirmation. Never claim something was created or changed unless the tool "
+        "write": ["- For write actions on automations (create, change, delete, turn on/off) call the matching tool "
+                  "directly. The system does not execute it yet but returns the preview; show it and ask for "
+                  "confirmation. Never write a preview of your own without a tool call. After the user's \"yes\" "
+                  "call the tool again with exactly the same arguments.",
+                  "- Pass the automation as a JSON object; triggers, conditions and actions are lists of JSON "
+                  "objects, never text.",
+                  "- Nothing is executed before the user's explicit confirmation. Never claim something was created or changed unless the tool "
                   "reported executed=true. For requests that are too vague ask for the missing details instead of "
                   "guessing a preview."],
         "admin_voice": "- Creating, changing, deleting or switching automations only works in the web app. Say so briefly.",
