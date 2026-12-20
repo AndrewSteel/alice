@@ -390,5 +390,17 @@ def set_manager(m: McpManager | None) -> None:
     _manager = m
 
 
+def redact(text: str) -> str:
+    """Replace configured MCP URLs (they may carry a secret path) with <mcp:name>. Used on every log line."""
+    try:
+        servers = manager().servers.values()
+    except Exception:  # broken MCP_SERVERS must not break logging
+        return text
+    for srv in servers:
+        if srv.cfg.url in text:
+            text = text.replace(srv.cfg.url, f"<mcp:{srv.cfg.name}>")
+    return text
+
+
 def status_text(server: str, tool: str, lang: str) -> str:
     return f"Calling {tool} ({server})…" if lang == "en" else f"Rufe {tool} auf ({server})…"

@@ -425,3 +425,37 @@ def test_search_rule_and_household_hints_in_prompt(monkeypatch):
     monkeypatch.delitem(CFG, "hints")
     _chat(monkeypatch, srv, [_text_round("a")], role="haushalt")
     assert "Raum und Messgröße" in _system() and "Hinweise zu den Geräten" not in _system()
+
+
+# -- AK-4: the MCP URL (secret path) never reaches the logs --------------------------------------------------
+SECRET_URL = "http://ha-mcp:8086/0123456789abcdef0123456789abcdef"
+
+
+def _log_line(msg, exc=None):
+    from app import main
+    rec = logging.LogRecord("httpx", logging.INFO, __file__, 1, msg, None, exc)
+    return main._JsonFormatter().format(rec)
+
+
+def test_log_lines_redact_configured_mcp_url():
+    mcp_client.set_manager(mcp_client.McpManager(mcp_client.parse_config(json.dumps([dict(CFG, url=SECRET_URL)]))))
+    try:
+        line = _log_line(f'HTTP Request: POST {SECRET_URL} "HTTP/1.1 200 OK"')
+        assert "0123456789abcdef" not in line and "<mcp:ha>" in line
+        try:
+            raise RuntimeError(f"Server error '503' for url '{SECRET_URL}'")
+        except RuntimeError:
+            import sys
+            line = _log_line("mcp call failed", sys.exc_info())
+        assert "0123456789abcdef" not in line and "<mcp:ha>" in line
+        other = _log_line('HTTP Request: POST http://llm-gateway:8000/v1/chat/completions "HTTP/1.1 200 OK"')
+        assert "llm-gateway:8000/v1/chat/completions" in other
+    finally:
+        mcp_client.set_manager(None)
+
+
+def test_redact_survives_broken_mcp_config(monkeypatch):
+    mcp_client.set_manager(None)
+    monkeypatch.setenv("MCP_SERVERS", "{nope")
+    assert mcp_client.redact("plain text") == "plain text"
+    mcp_client.set_manager(None)

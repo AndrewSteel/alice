@@ -52,7 +52,7 @@ class _JsonFormatter(logging.Formatter):
                 payload[k] = v
         if record.exc_info:
             payload["exc"] = self.formatException(record.exc_info)
-        return json.dumps(payload, ensure_ascii=False)
+        return mcp_client.redact(json.dumps(payload, ensure_ascii=False))
 
 
 _root = logging.getLogger()
