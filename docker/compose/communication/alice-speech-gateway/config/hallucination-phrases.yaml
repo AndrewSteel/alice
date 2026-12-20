@@ -1,0 +1,35 @@
+# Known Whisper hallucinations (PROJ-157).
+#
+# In a follow-up turn (after at least one answer), a turn is dropped without
+# calling alice-agent and the session ends silently if
+#   - the WHOLE transcript equals one of these phrases, and
+#   - the speaker was not recognised (similarity < SPEAKER_THRESHOLD).
+# The first turn after the wake word is never dropped.
+#
+# Matching ignores case, punctuation, whitespace and ae/oe/ue/ss spelling
+# (ä/ae, ö/oe, ü/ue, ß/ss). All languages are checked for every text.
+# Changes take effect after a container restart.
+#
+# Synced to the server by scripts/sync-compose.sh, mounted as /config:
+#   /srv/compose/communication/alice-speech-gateway/config/hallucination-phrases.yaml
+
+phrases:
+  de:
+    - "Bis zum nächsten Mal"
+    - "Vielen Dank fürs Zuschauen"
+    - "Danke fürs Zuschauen"
+    - "Untertitel im Auftrag des ZDF"
+    - "Untertitel der Amara.org-Community"
+    - "Bis zum nächsten Video"
+    - "Abonniert den Kanal"
+    - "Tschüss"
+    - "Vielen Dank"
+    - "Danke"
+    - "Bis dann"
+  en:
+    - "Thank you for watching"
+    - "Thanks for watching"
+    - "See you next time"
+    - "Bye"
+    - "Thank you"
+    - "Subtitles by the Amara.org community"

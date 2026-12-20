@@ -19,3 +19,12 @@ Alle Änderungen liegen im `alice-agent` (`streaming.py`, `answer_quality.py`, `
 
 ## Tests
 `tests/test_fallback_round.py` (Mock-LLM: immer `length` → genau 2 Aufrufe + Fehler; Notversuch-Payload; keine Pflicht danach; Floskeln/Frage). Ein bestehender Test (`test_streaming_calendar`) erwartet jetzt `tool_choice=auto` im Notversuch.
+
+## Deployment (2026-12-20)
+- PR #81 gemergt, `alice-agent` neu gebaut (Image 2026-12-20 15:55 UTC), healthy. Keine neuen Variablen, keine Migration.
+- Logzeile je Runde (AK-14) live vorhanden: `LLM round: round= tool_choice= duty= tools= finish_reason= tokens= tool_called=`; freie Runden erscheinen als `tool_choice=none`.
+
+### Live-Tests
+- **AK-17 über die WebApp bestanden (16:15 UTC):** angemeldet „Vielen Dank.“ → eine Runde, `duty=none`, `finish_reason=stop`, 43 Tokens, kurze Antwort, kein Notversuch. Per Sprache nicht prüfbar: Die Sprecher-Erkennung erkannte keinen Sprecher (Gast ohne Archivzugriff, also ohne Suchpflicht), und ein unerkanntes „Vielen Dank.“ verwirft seit PROJ-157 schon das Speech-Gateway. Abhängig von PROJ-103.
+- **AK-18 offen:** „Danke, und wann kam die letzte Stromrechnung?“ in der WebApp (Suche mit Quelle).
+- **AK-19 offen:** Lauf des DMS-Testkatalogs mit `alice-agent-eval`.
