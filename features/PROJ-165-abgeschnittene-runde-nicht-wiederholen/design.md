@@ -26,5 +26,5 @@ Alle Änderungen liegen im `alice-agent` (`streaming.py`, `answer_quality.py`, `
 
 ### Live-Tests
 - **AK-17 über die WebApp bestanden (16:15 UTC):** angemeldet „Vielen Dank.“ → eine Runde, `duty=none`, `finish_reason=stop`, 43 Tokens, kurze Antwort, kein Notversuch. Per Sprache nicht prüfbar: Die Sprecher-Erkennung erkannte keinen Sprecher (Gast ohne Archivzugriff, also ohne Suchpflicht), und ein unerkanntes „Vielen Dank.“ verwirft seit PROJ-157 schon das Speech-Gateway. Abhängig von PROJ-103.
-- **AK-18 offen:** „Danke, und wann kam die letzte Stromrechnung?“ in der WebApp (Suche mit Quelle).
+- **AK-18 bestanden (16:29 UTC, WebApp):** „Danke, und wann kam die letzte Stromrechnung?“ → Runde 1 `tool_choice=required duty=search` (`search_documents`), Runde 2 frei (`get_source_details`), Runde 3 Antwort mit Quelle; kein Notversuch. Gesamtdauer 62 s, davon Runde 2 rund 40 s (887 Tokens, Thinking): kein Fehler von PROJ-165, Antwortzeit weiter beobachten.
 - **AK-19 offen:** Lauf des DMS-Testkatalogs mit `alice-agent-eval`.
