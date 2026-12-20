@@ -37,6 +37,7 @@ from wyoming.info import Describe, Info
 from wyoming.server import AsyncEventHandler, AsyncServer
 
 from . import config, tts
+from .hallucination import get_filter as get_hallucination_filter
 from .pipeline import VoicePipeline
 from .stt import STTError, get_engine
 
@@ -261,6 +262,24 @@ class GatewayWyomingHandler(AsyncEventHandler):
                 # Not admin or unrecognised → reject
                 await self._speak_error(config.SPEECH_ERRORS["enrollment_not_admin"])
                 continue
+
+            # --- PROJ-157 — drop Whisper hallucinations in follow-up turns ---
+            # Only after at least one answered turn, only on a whole-text phrase
+            # match and only if no speaker was recognised (timeout = unknown).
+            if (
+                turn_count >= 1
+                and spk_user_id is None
+                and get_hallucination_filter().matches(transcript)
+            ):
+                logger.info(
+                    "Wyoming follow-up discarded as hallucination "
+                    "(session=%s device=%s turn=%d audio=%.1fs speaker_conf=%.2f text=%r)",
+                    session_id, device_label, turn_count + 1,
+                    len(audio_pcm) / (pcm_rate * pcm_width * pcm_channels),
+                    spk_confidence, transcript,
+                    extra={"session_id": session_id, "device": device_label},
+                )
+                break
 
             # --- Normal pipeline turn ---
             turn_count += 1

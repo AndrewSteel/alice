@@ -65,6 +65,9 @@ MIN_AUDIO_SECONDS = float(_get("MIN_AUDIO_SECONDS", "0.5"))
 # --- Config files ---
 DEVICE_MAPPING_PATH = _get("DEVICE_MAPPING_PATH", "/config/device-mapping.yaml")
 INTERRUPT_PHRASES_PATH = _get("INTERRUPT_PHRASES_PATH", "/config/interrupt-phrases.yaml")
+HALLUCINATION_PHRASES_PATH = _get(
+    "HALLUCINATION_PHRASES_PATH", "/config/hallucination-phrases.yaml"
+)
 
 # --- Logging ---
 LOG_LEVEL = _get("LOG_LEVEL", "INFO").upper()
@@ -253,4 +256,54 @@ def load_interrupt_phrases(path: str = INTERRUPT_PHRASES_PATH) -> list[str]:
         logger.warning("Interrupt phrases file empty — using fallback")
         return fallback
     logger.info("Loaded %d interrupt phrases", len(phrases))
+    return phrases
+
+
+_HALLUCINATION_FALLBACK: dict[str, list[str]] = {
+    "de": [
+        "Bis zum nächsten Mal", "Vielen Dank fürs Zuschauen", "Danke fürs Zuschauen",
+        "Untertitel im Auftrag des ZDF", "Untertitel der Amara.org-Community",
+        "Bis zum nächsten Video", "Abonniert den Kanal", "Tschüss",
+        "Vielen Dank", "Danke", "Bis dann",
+    ],
+    "en": [
+        "Thank you for watching", "Thanks for watching", "See you next time",
+        "Bye", "Thank you", "Subtitles by the Amara.org community",
+    ],
+}
+
+
+def load_hallucination_phrases(path: str = HALLUCINATION_PHRASES_PATH) -> list[str]:
+    """
+    PROJ-157 — load the known Whisper-hallucination phrases (all languages,
+    flattened). The YAML is grouped by language: ``phrases: {de: [...], en: [...]}``.
+
+    Falls back to the built-in list (same content as the example file) if the
+    file is missing, empty or invalid, so the gateway always starts.
+    """
+    fallback = [p for lst in _HALLUCINATION_FALLBACK.values() for p in lst]
+    try:
+        with open(path) as f:
+            data = yaml.safe_load(f)
+    except FileNotFoundError:
+        logger.warning("Hallucination phrases file not found: %s — using fallback", path)
+        return fallback
+    except (yaml.YAMLError, OSError) as exc:
+        logger.warning("Hallucination phrases file unreadable: %s — using fallback", exc)
+        return fallback
+
+    groups = data.get("phrases") if isinstance(data, dict) else None
+    if not isinstance(groups, dict):
+        logger.warning("Hallucination phrases file empty or invalid — using fallback")
+        return fallback
+    phrases: list[str] = []
+    for lang, items in groups.items():
+        if not isinstance(items, list):
+            logger.warning("Hallucination phrases: language %r is not a list — ignored", lang)
+            continue
+        phrases.extend(str(p).strip() for p in items if str(p).strip())
+    if not phrases:
+        logger.warning("Hallucination phrases file has no phrases — using fallback")
+        return fallback
+    logger.info("Loaded %d hallucination phrases", len(phrases))
     return phrases
