@@ -35,3 +35,16 @@ Drei bestehende Testfälle erwarteten „123,45 Euro“ für „123,45 €“ / 
 ## Tests
 
 `tests/test_speech_text.py` (Abschnitt PROJ-166): parametrisierte Fälle für AK-1–AK-20 und EC-2/3/4/6/7.
+
+## Deployment
+
+**Datum:** 2026-12-21 (PR #94). `sync-compose`, `alice-speech-gateway` neu gebaut. Kein Schema-Update, keine neue Umgebungsvariable, keine n8n-Workflows, kein Frontend; das Gateway liegt nicht hinter nginx. Container gesund, Logs ohne Fehler.
+
+**Prüfung im laufenden Container** (`prepare_speech` direkt aufgerufen):
+- DE: „183,20 €“ → „183 Euro 20“, „3,5 Euro“ → „3 Euro 50“, „0,50 €“ → „50 Cent“, „1.234,56 €“ → „1.234 Euro 56“
+- EN: „$12.50“ → „12 dollars 50“, „$1.00“ → „1 dollar“
+
+**Live-Tests (Voice PE):**
+- AK-25: ✅ Betrag mit Cent wird als „… Euro …“ ohne „Komma“ gesprochen.
+- AK-26: ✅ Betrag unter einem Euro als „… Cent“, Betrag ohne Cent ohne „null“.
+- AK-27: ✅ Englisch „$12.50“ als „twelve dollars fifty“.
