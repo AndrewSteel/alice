@@ -467,6 +467,7 @@ async def stream_chat_endpoint(
         final_text = ""
         status_question = False      # PROJ-162: the fast path saw a status question
         status_only = False
+        time_rejected = False        # PROJ-164: the fast path rejected a part with a time reference
         # PROJ-135: filled by stream_chat while the steps run, so a cut-off stream still persists them (EC-5)
         tool_calls_log: list[dict] = []
         usage = {"prompt_tokens": 0, "completion_tokens": 0}
@@ -501,6 +502,7 @@ async def stream_chat_endpoint(
                     decision = await ha_path.decide_path(user_message, client, source)
                     if decision.status_parts:
                         status_question, status_only = True, decision.status_only
+                    time_rejected = "time_reference" in (decision.fit_reasons or [])
                     if decision.path == "HA_FAST":
                         created_timers: list[dict] = []
 
@@ -579,6 +581,10 @@ async def stream_chat_endpoint(
             if status_question:
                 # PROJ-162: rule for state questions; pure questions also lose the switching tool
                 llm_system_prompt += "\n\n" + memory.status_question_rule(
+                    (profile.get("preferences") or {}).get("sprache"))
+            if time_rejected:
+                # PROJ-164: no timed device commands yet (PROJ-105)
+                llm_system_prompt += "\n\n" + memory.time_reference_rule(
                     (profile.get("preferences") or {}).get("sprache"))
             calendar_turn = None
             if calendar_tools.CALENDAR_URL:

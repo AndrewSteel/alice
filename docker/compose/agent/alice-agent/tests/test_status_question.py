@@ -53,7 +53,10 @@ def stub_lookup(monkeypatch):
         p = part.lower()
         if "timer" in p:
             return IntentMatch(matched=True, certainty=0.9, domain="timer", service="timer.query")
-        if "brunnen" in p or "licht" in p:
+        if "licht" in p:  # PROJ-164: domain fits the wording
+            return IntentMatch(matched=True, certainty=0.95, entity_id="light.x", domain="light",
+                               service="light.turn_on")
+        if "brunnen" in p:
             return IntentMatch(matched=True, certainty=0.95, entity_id="switch.x", domain="switch",
                                service="switch.turn_on")
         return IntentMatch(matched=False, certainty=0.0)
