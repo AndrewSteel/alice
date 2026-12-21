@@ -307,3 +307,45 @@ def test_thinking_message_type_still_str():
 ])
 def test_normalize_language(value, expected):
     assert config.normalize_language(value) == expected
+
+
+# --------------------------------------------------------------------------
+# PROJ-159: spoken text is prepared, unspeakable sentences are skipped
+# --------------------------------------------------------------------------
+
+async def test_spoken_text_is_cleaned_and_language_table_applied(spoken, profiles, monkeypatch):
+    monkeypatch.setattr(pipeline, "stream_reply", _reply(
+        ChatEvent("token", "**Summe:** 5"), ChatEvent("token", " € am 15.01.2015 😊"),
+        ChatEvent("token", " z. B. heute."), ChatEvent("done"),
+    ))
+    await _pipe("u-de").run_turn(b"x" * 100)
+    assert spoken == [("Summe: 5 Euro am 15.01.2015 zum Beispiel heute.", "de")]
+
+
+async def test_same_answer_english_table(spoken, profiles, monkeypatch):
+    monkeypatch.setattr(pipeline, "stream_reply", _reply(
+        ChatEvent("token", "It costs 5 € e.g. today."), ChatEvent("done"),
+    ))
+    await _pipe("u-en").run_turn(b"x" * 100)
+    assert spoken == [("It costs 5 euros for example today.", "en")]
+
+
+async def test_unspeakable_sentence_is_skipped_and_next_is_spoken(spoken, profiles, monkeypatch):
+    monkeypatch.setattr(pipeline, "stream_reply", _reply(
+        ChatEvent("token", "😊\nWeiter geht es."), ChatEvent("done"),
+    ))
+    await _pipe("u-de").run_turn(b"x" * 100)
+    assert spoken == [("Weiter geht es.", "de")]
+
+
+async def test_emoji_only_answer_is_silent_without_error_message(spoken, profiles, monkeypatch):
+    monkeypatch.setattr(pipeline, "stream_reply", _reply(ChatEvent("token", "😊"), ChatEvent("done")))
+    result = await _pipe("u-de").run_turn(b"x" * 100)
+    assert spoken == []  # no TTS call, no "KI fehlgeschlagen"
+    assert result is not None
+
+
+async def test_empty_answer_still_announces_failure(spoken, profiles, monkeypatch):
+    monkeypatch.setattr(pipeline, "stream_reply", _reply(ChatEvent("done")))
+    await _pipe("u-de").run_turn(b"x" * 100)
+    assert spoken == [(config.SPEECH_ERRORS["ai_failed"], "de")]

@@ -11,9 +11,10 @@ def test_no_terminator_buffers_until_flush():
 
 def test_period_completes_sentence():
     acc = SentenceAccumulator()
-    out = acc.feed("Das ist ein Satz.")
-    assert out == ["Das ist ein Satz."]
-    assert acc.flush() is None
+    # A final "." waits for the next token (PROJ-159); the stream end flushes it.
+    assert acc.feed("Das ist ein Satz.") == []
+    assert acc.feed(" Noch") == ["Das ist ein Satz."]
+    assert acc.flush() == "Noch"
 
 
 def test_terminators_question_exclamation_newline():
@@ -42,7 +43,8 @@ def test_sentence_split_across_tokens():
     acc = SentenceAccumulator()
     assert acc.feed("Ein ") == []
     assert acc.feed("langer ") == []
-    assert acc.feed("Satz.") == ["Ein langer Satz."]
+    assert acc.feed("Satz.") == []
+    assert acc.flush() == "Ein langer Satz."
 
 
 def test_empty_token_is_noop():

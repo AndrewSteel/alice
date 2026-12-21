@@ -54,6 +54,9 @@ AI_TIMEOUT_SECONDS = float(_get("AI_TIMEOUT_SECONDS", "15"))
 
 # --- TTS (alice-tts, Phonon over Wyoming) ---
 TTS_URI = _get("TTS_URI", "tcp://alice-tts:10200")
+# PROJ-159: a run of text without a sentence end is split at the next word end
+# once it is longer than this many characters.
+SPEECH_MAX_SENTENCE_CHARS = int(_get("SPEECH_MAX_SENTENCE_CHARS", "400"))
 
 # --- Wyoming server ---
 WYOMING_PORT = int(_get("WYOMING_PORT", "10300"))
