@@ -29,6 +29,7 @@ from typing import Awaitable, Callable, Optional
 from . import config, speaker_db, tts
 from .chat_client import ChatError, ChatTimeout, stream_reply
 from .sentence_accumulator import SentenceAccumulator
+from .speech_text import prepare_speech
 from .stt import STTEngine, STTError
 
 logger = logging.getLogger("alice-speech-gateway.pipeline")
@@ -300,6 +301,7 @@ class VoicePipeline:
         accumulator = SentenceAccumulator()
         conversation_ended = False
         greeting_pending = greeting  # consumed on the first relevant event
+        self._skipped_unspeakable = False  # PROJ-159: sentences dropped for lack of speakable text
         wait_announced = False  # PROJ-156: the "waits behind another request" sentence replaces the waiting message
 
         # Pipeline parallelism (spec criterion 4.4). Three concurrent stages:
@@ -386,7 +388,8 @@ class VoicePipeline:
 
         spoke_anything = await consumer
 
-        if not spoke_anything and not self._interrupt.is_set():
+        # PROJ-159: an answer that only held unspeakable text stays silent (no error message).
+        if not spoke_anything and not self._skipped_unspeakable and not self._interrupt.is_set():
             await self._speak(config.SPEECH_ERRORS["ai_failed"])
 
         return PipelineResult(conversation_ended=conversation_ended)
@@ -435,10 +438,21 @@ class VoicePipeline:
                 language = (
                     config.DEFAULT_LANGUAGE_CODE if is_thinking_msg else self._answer_language
                 )
+                text = sentence
+                if not is_thinking_msg:
+                    # PROJ-159: only the spoken text is cleaned; fixed texts are not touched.
+                    text = prepare_speech(sentence, language)
+                    if text is None:
+                        self._skipped_unspeakable = True
+                        logger.info("TTS sentence skipped (%s): no speakable text", language, extra=self._log)
+                        continue
+                    if text != sentence:
+                        logger.debug("TTS sentence cleaned (%s): %r -> %r", language, sentence, text, extra=self._log)
                 await self._send_status(STATUS_TTS_GENERATING)
-                logger.info("TTS sentence (%s): %r", language, sentence, extra=self._log)
+                logger.info("TTS sentence (%s): %d chars", language, len(text), extra=self._log)
+                logger.debug("TTS sentence text (%s): %r", language, text, extra=self._log)
                 async for chunk in tts.synthesize(
-                    sentence,
+                    text,
                     target_rate=self._tts_target_rate,
                     on_first_rate=self._rate_callback(),
                     language=language,
