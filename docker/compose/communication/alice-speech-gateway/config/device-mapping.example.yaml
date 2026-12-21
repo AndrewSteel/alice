@@ -25,6 +25,16 @@
 #                             necessarily HA-Assist-exposed, so the timer scheduler
 #                             reads this file directly instead (alice-agent
 #                             mounts the same config volume read-only).
+#   id            (optional)  stable key for the voice samples recorded at this device
+#                             (PROJ-103). Defaults to the IP; set it so samples survive an IP change.
+#                             Never change it afterwards, the samples are filed under it.
+#   speaker_threshold   (optional)  number 0-1, speaker-recognition threshold for this
+#                             device (PROJ-103). Default: SPEAKER_THRESHOLD (0.75).
+#                             Invalid values are ignored with a warning in the log.
+#   speaker_min_margin  (optional)  number 0-1, minimum distance between the best and
+#                             the second-best user (PROJ-103). Default: SPEAKER_MIN_MARGIN (0.05).
+#                             Pick both values from the "Speaker decision" log line
+#                             and the test result shown after re-enrollment at the device.
 
 devices:
   "192.168.1.X":
@@ -33,5 +43,8 @@ devices:
     media_player: "media_player.ha_voice_pe_kueche_media_player"
   "192.168.1.Y":
     name: "Büro HA Voice PE"
+    id: "buero"
     room: "Büro"
+    speaker_threshold: 0.6
+    speaker_min_margin: 0.05
     media_player: "media_player.ha_voice_pe_buero_media_player"

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Mic, RefreshCw } from "lucide-react";
+import { Mic, RefreshCw, Radio } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -15,6 +15,8 @@ import { ProfilForm } from "./ProfilForm";
 import { EmailForm } from "./EmailForm";
 import { SettingsPasswordForm } from "./SettingsPasswordForm";
 import { VoiceEnrollmentDialog } from "./VoiceEnrollmentDialog";
+import { DeviceEnrollmentDialog } from "./DeviceEnrollmentDialog";
+import { VoiceSamplesCard } from "./VoiceSamplesCard";
 import type { ProfileUpdateInput, EmailUpdateInput, VoluntaryPasswordChangeInput } from "@/services/profileApi";
 
 export function MeinProfilSection() {
@@ -24,6 +26,8 @@ export function MeinProfilSection() {
   const { profile, isLoading, error, reload, saveProfile, saveEmail, savePassword } =
     useProfile();
   const [voiceDialogOpen, setVoiceDialogOpen] = useState(false);
+  const [deviceDialogOpen, setDeviceDialogOpen] = useState(false);
+  const [samplesKey, setSamplesKey] = useState(0);
 
   // --- Handlers ---
 
@@ -130,22 +134,40 @@ export function MeinProfilSection() {
               </p>
             </div>
           </div>
-          <Button
-            onClick={() => setVoiceDialogOpen(true)}
-            className="bg-blue-600 hover:bg-blue-500 text-white gap-2"
-          >
-            <Mic className="h-4 w-4" />
-            {t("settings.profile.voiceEnrollButton")}
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              onClick={() => setVoiceDialogOpen(true)}
+              className="bg-blue-600 hover:bg-blue-500 text-white gap-2"
+            >
+              <Mic className="h-4 w-4" />
+              {t("settings.profile.voiceEnrollButton")}
+            </Button>
+            <Button
+              variant="outline"
+              onClick={() => setDeviceDialogOpen(true)}
+              className="gap-2"
+            >
+              <Radio className="h-4 w-4" />
+              {t("settings.profile.voiceEnrollDeviceButton")}
+            </Button>
+          </div>
         </div>
       )}
+
+      <VoiceSamplesCard refreshKey={samplesKey} />
 
       <VoiceEnrollmentDialog
         open={voiceDialogOpen}
         onOpenChange={setVoiceDialogOpen}
-        onEnrolled={() =>
-          toast({ title: t("settings.profile.voiceEnrollSaved") })
-        }
+        onEnrolled={() => {
+          setSamplesKey((k) => k + 1);
+          toast({ title: t("settings.profile.voiceEnrollSaved") });
+        }}
+      />
+      <DeviceEnrollmentDialog
+        open={deviceDialogOpen}
+        onOpenChange={setDeviceDialogOpen}
+        onFinished={() => setSamplesKey((k) => k + 1)}
       />
     </div>
   );

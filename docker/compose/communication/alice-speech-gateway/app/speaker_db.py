@@ -5,7 +5,8 @@ Uses asyncpg to read/write speaker embeddings from alice.users.
 The pool is initialised once at startup via init_pool().
 
 Data layout in alice.users:
-  speaker_embeddings          JSONB   — [[v1, v2, ...], ...]  (list of float vectors)
+  speaker_embeddings          JSONB   — one entry per sample, see samples.py (PROJ-103):
+                                        legacy bare vectors count as WebApp samples
   speaker_enrollment_complete BOOLEAN — true once at least one embedding exists
   allow_voice_enrollment      BOOLEAN — admin toggle for WebApp enrollment button
 """
@@ -13,6 +14,8 @@ from __future__ import annotations
 
 import json
 import logging
+
+from . import samples as smp
 
 logger = logging.getLogger("alice-speech-gateway.speaker_db")
 
@@ -36,7 +39,8 @@ async def load_all_profiles() -> list[dict]:
     """
     Return all enrolled users as speaker profile dicts.
 
-    Each dict: {"user_id": str, "display_name": str, "embeddings": [[float, ...]]}
+    Each dict: {"user_id": str, "display_name": str,
+                "samples": [{"embedding": [...], "source": "webapp"|"device:<id>", "at": ...}]}
     Only users with speaker_enrollment_complete = true and is_active = true are returned.
     """
     if _pool is None:
@@ -52,33 +56,82 @@ async def load_all_profiles() -> list[dict]:
         )
     profiles = []
     for row in rows:
-        raw = row["speaker_embeddings"]
-        if isinstance(raw, str):
-            embeddings = json.loads(raw)
-        else:
-            embeddings = raw or []
         profiles.append({
             "user_id": row["user_id"],
             "display_name": row["display_name"],
-            "embeddings": embeddings,
+            "samples": _parse_samples(row["speaker_embeddings"]),
         })
     return profiles
 
 
-async def save_embeddings(user_id: str, embeddings: list[list[float]]) -> None:
-    """Overwrite all stored voice samples for a user."""
+def _parse_samples(raw) -> list[dict]:
+    if isinstance(raw, str):
+        raw = json.loads(raw)
+    return smp.parse(raw)
+
+
+async def _update_samples(user_id: str, change) -> int | None:
+    """
+    Read-modify-write of one user's samples in a transaction. `change` maps the
+    parsed sample list to the new one. Returns the new sample count, or None
+    if the user does not exist.
+    """
     if _pool is None:
         raise RuntimeError("speaker_db pool not initialised")
     async with _pool.acquire() as conn:
-        await conn.execute(
-            """UPDATE alice.users
-               SET speaker_embeddings          = $1::jsonb,
-                   speaker_enrollment_complete = true
-               WHERE id = $2::uuid""",
-            json.dumps(embeddings),
-            user_id,
+        async with conn.transaction():
+            row = await conn.fetchrow(
+                "SELECT speaker_embeddings FROM alice.users WHERE id = $1::uuid FOR UPDATE",
+                user_id,
+            )
+            if row is None:
+                return None
+            new = change(_parse_samples(row["speaker_embeddings"]))
+            await conn.execute(
+                """UPDATE alice.users
+                   SET speaker_embeddings          = $1::jsonb,
+                       speaker_enrollment_complete = $2
+                   WHERE id = $3::uuid""",
+                json.dumps(smp.serialize(new)),
+                bool(new),
+                user_id,
+            )
+    return len(new)
+
+
+async def get_samples(user_id: str) -> list[dict]:
+    """All voice samples of a user (empty if none / unknown user)."""
+    if _pool is None:
+        return []
+    async with _pool.acquire() as conn:
+        row = await conn.fetchrow(
+            "SELECT speaker_embeddings FROM alice.users WHERE id = $1::uuid", user_id
         )
-    logger.info("Saved %d embeddings for user %s", len(embeddings), user_id)
+    return _parse_samples(row["speaker_embeddings"]) if row else []
+
+
+async def save_embeddings(
+    user_id: str, embeddings: list[list[float]], source: str = smp.WEBAPP
+) -> None:
+    """Replace the voice samples of one source (WebApp or device); other sources stay."""
+    await _update_samples(user_id, lambda cur: smp.replace_source(cur, source, embeddings))
+    logger.info("Saved %d embeddings (source=%s) for user %s", len(embeddings), source, user_id)
+
+
+async def delete_source(user_id: str, source: str) -> bool:
+    """Delete the samples of one source. Returns True if any existed."""
+    removed = False
+
+    def change(cur: list[dict]) -> list[dict]:
+        nonlocal removed
+        new = smp.remove_source(cur, source)
+        removed = len(new) != len(cur)
+        return new
+
+    await _update_samples(user_id, change)
+    if removed:
+        logger.info("Deleted samples (source=%s) of user %s", source, user_id)
+    return removed
 
 
 async def delete_embeddings(user_id: str) -> bool:
@@ -112,12 +165,18 @@ async def list_enrolled_profiles() -> list[dict]:
                       COALESCE(display_name, username) AS display_name,
                       role,
                       jsonb_array_length(COALESCE(speaker_embeddings, '[]'::jsonb)) AS sample_count,
+                      speaker_embeddings,
                       created_at
                FROM alice.users
                WHERE speaker_enrollment_complete = true
                ORDER BY display_name"""
         )
-    return [dict(row) for row in rows]
+    result = []
+    for row in rows:
+        d = dict(row)
+        d["samples"] = _parse_samples(d.pop("speaker_embeddings"))
+        result.append(d)
+    return result
 
 
 async def get_user(user_id: str) -> dict | None:
@@ -168,6 +227,7 @@ async def create_enrolled_user(
     sprache: str,
     role: str,
     embeddings: list[list[float]],
+    source: str = smp.WEBAPP,
 ) -> dict:
     """
     Create a new alice user with voice profile. Initialises default permissions.
@@ -186,7 +246,7 @@ async def create_enrolled_user(
                 username,
                 display_name,
                 role,
-                json.dumps(embeddings),
+                json.dumps(smp.serialize(smp.replace_source([], source, embeddings))),
             )
             user_id = row["user_id"]
             await conn.execute(

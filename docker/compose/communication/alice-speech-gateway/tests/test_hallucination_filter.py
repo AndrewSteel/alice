@@ -125,7 +125,8 @@ async def _run(monkeypatch, texts, speaker=None):
         monkeypatch.setattr(speaker_id, "is_ready", lambda: True)
 
         async def _ident(*a):
-            return speaker
+            uid, conf, name = speaker
+            return speaker_id.Decision(uid, name, uid, conf, None, None, None, 0.75, 0.05, "all", uid is not None)
         monkeypatch.setattr(speaker_id, "identify_from_audio", _ident)
     h = _Handler()
     for _ in texts:

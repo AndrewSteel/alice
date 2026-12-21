@@ -28,6 +28,20 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { useVoiceProfiles } from "@/hooks/useVoiceProfiles";
 import type { VoiceProfile } from "@/services/voiceApi";
+import { sourceLabel } from "./VoiceSamplesCard";
+
+function SourcesList({ p }: { p: VoiceProfile }) {
+  const { t } = useTranslation();
+  return (
+    <ul className="mt-1 space-y-0.5" data-testid="voice-profile-sources">
+      {(p.sources ?? []).map((s) => (
+        <li key={s.source} className="text-xs text-muted-foreground">
+          {sourceLabel(t, s)}: {t("settings.voiceProfiles.samplesCount", { count: s.count })}
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 export function VoiceProfilesSection() {
   const { t } = useTranslation();
@@ -164,6 +178,7 @@ export function VoiceProfilesSection() {
                     </TableCell>
                     <TableCell className="text-foreground text-sm tabular-nums">
                       {p.sample_count}
+                      <SourcesList p={p} />
                     </TableCell>
                     <TableCell className="text-muted-foreground text-sm hidden lg:table-cell">
                       {formatDate(p.created_at)}
@@ -207,6 +222,7 @@ export function VoiceProfilesSection() {
                       {t("settings.voiceProfiles.samplesCount", { count: p.sample_count })}
                     </span>
                   </div>
+                  <SourcesList p={p} />
                   <p className="text-xs text-muted-foreground">
                     {t("settings.voiceProfiles.table.registeredMobile", { date: formatDate(p.created_at) })}
                   </p>

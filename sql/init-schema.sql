@@ -39,6 +39,8 @@ CREATE TABLE IF NOT EXISTS alice.users (
     webauthn_credentials        JSONB DEFAULT '[]',
 
     -- Phase 2: Speaker Recognition
+    -- One entry per voice sample (PROJ-103): legacy bare vector = WebApp sample, or
+    -- {"e": [...], "source": "webapp"|"device:<id>", "at": ISO timestamp}. No migration needed.
     speaker_embeddings          JSONB DEFAULT '[]',
     speaker_enrollment_complete BOOLEAN DEFAULT FALSE,
 

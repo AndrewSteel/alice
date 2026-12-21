@@ -479,6 +479,7 @@ const en = {
         "Record your voice so Alice recognizes you automatically on voice devices. You can renew the recording anytime.",
       voiceEnrollButton: "Record voice",
       voiceEnrollSaved: "Voice enrollment saved",
+      voiceEnrollDeviceButton: "Enroll at a device",
     },
 
     theme: {
@@ -859,6 +860,65 @@ const en = {
       deleteTitle: "Delete voice profile",
       deleteDesc:
         "The voice profile of {{name}} will be permanently removed. The user is no longer recognized automatically on voice devices until the voice is re-registered.",
+    },
+
+    voiceSamples: {
+      title: "My voice samples",
+      webapp: "WebApp",
+      unknownDevice: "Unknown device",
+      count_one: "{{count}} sample",
+      count_other: "{{count}} samples",
+      deleteAria: "Delete voice samples of {{name}}",
+      deleteTitle: "Delete voice samples",
+      deleteDesc: "The voice samples of “{{name}}” will be removed permanently. Other samples are kept.",
+      deleted: "Voice samples deleted",
+      deleteError: "The voice samples could not be deleted.",
+    },
+
+    deviceEnroll: {
+      title: "Enroll at a device",
+      desc: "Pick a voice device and say the wake word there. Alice reads out five sentences for you to repeat and finally tests your voice.",
+      deviceLabel: "Device",
+      devicePlaceholder: "Choose a device",
+      noDevices: "No devices are set up.",
+      start: "Start enrollment",
+      cancel: "Cancel",
+      retry: "Start over",
+      sayWakeWord: "Say the wake word at “{{device}}” now.",
+      secondsLeft_one: "({{count}} second left)",
+      secondsLeft_other: "({{count}} seconds left)",
+      recording: "Repeat the sentences",
+      testing: "Say the test sentence at the device",
+      saving: "Saving …",
+      saved: "Your voice was saved for this device.",
+      nothingSaved: "Nothing was saved.",
+      result: {
+        score: "Your score",
+        second: "Second best user",
+        none: "none",
+        threshold: "Device threshold",
+        recognized: "Would you be recognised?",
+        yes: "Yes",
+        no: "No",
+        hintNotRecognized: "The samples are saved. Adjust the device threshold or enroll again.",
+      },
+      reasons: {
+        expired_waiting: "Nothing arrived at the device, the time window expired.",
+        expired_running: "The time window expired.",
+        cancelled: "Enrollment was cancelled.",
+        disconnected: "The connection to the device was lost.",
+        too_many_failures: "A sentence was not understood three times.",
+        save_failed: "The samples could not be saved.",
+        restarted: "The flow was interrupted (gateway restarted).",
+        error: "An error occurred during enrollment.",
+      },
+      errors: {
+        loadDevices: "The devices could not be loaded.",
+        busy: "The device is currently in use.",
+        unavailable: "Speaker recognition is not available.",
+        forbidden: "Enrollment at a device is not enabled for you.",
+        start: "Enrollment could not be started.",
+      },
     },
 
     voiceEnroll: {

@@ -88,8 +88,9 @@ async def lifespan(app: FastAPI):
             logger.error("Speaker-ID model load failed (recognition disabled): %s", exc)
 
     # Start the Wyoming server only if a service token can be minted.
+    device_mapping = config.load_device_mapping()
+    config.register_devices(device_mapping)
     if service_token.wyoming_enabled():
-        device_mapping = config.load_device_mapping()
         info = _build_wyoming_info()
         _wyoming_task = asyncio.create_task(run_wyoming_server(device_mapping, info))
         logger.info("Wyoming endpoint enabled (port %d)", config.WYOMING_PORT)
