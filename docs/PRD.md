@@ -61,14 +61,14 @@ Ein vollständiger Neuaufbau aller Daten aus den Originalen ist ausdrücklich ak
 | P2 | Timer-Schnellweg nur mit Timer-Bezug (PROJ-158) | 4.4 | Verworfen (aufgegangen in PROJ-164) |
 | P2 | Sprachausgabe sauber vorlesen — Satztrennung an Daten und Abkürzungen, kein Markdown, keine Emojis (PROJ-159) | 4.4 | Roadmap |
 | P1 | Sprecher-Erkennung verbessern — hochgestuft nach Live-Test PROJ-157/165, aus Phase 3.3 übernommen (PROJ-103) | 4.4 | Roadmap |
-| P1 | Empfängerliste in `search_emails` nur bei Empfängersuche — keine gekürzten Antworten bei Rundmails (PROJ-160) | 4.4 | Roadmap |
+| P1 | Empfängerliste in `search_emails` nur bei Empfängersuche — keine gekürzten Antworten bei Rundmails (PROJ-160) | 4.4 | Deployed |
 | P1 | Planung und Sub-Agents (PROJ-148) | 4.4 | Verworfen |
 | P2 | Ausführungsprotokoll mit Admin-Ansicht (PROJ-149) | 4.7 | Roadmap |
 | P2 | Home Assistant über MCP — Sensoren, Verlauf, Automationen (PROJ-150) | 4.4 | Deployed |
 | P2 | Historische Sensordaten aus InfluxDB — Vorrang vor dem HA-Verlauf, HA als Fallback (PROJ-161) | 4.7 | Roadmap |
 | P1 | Schnellweg führt keine Fragen aus — Statusfragen gehen an das LLM statt einen Befehl auszulösen (PROJ-162) | 4.4 | Deployed |
 | P1 | Agent-Schritte im Chat sichtbar (PROJ-135) | 4.4 | Deployed |
-| P1 | Schrittanzeige meldet „Ausgeführt“ nur bei echter Ausführung (PROJ-163) | 4.4 | Roadmap |
+| P1 | Schrittanzeige meldet „Ausgeführt“ nur bei echter Ausführung (PROJ-163) | 4.4 | Planned |
 | P1 | Schnellweg führt nur aus, was zum Satz passt — Richtung, Timer-Bezug, Domäne/Raum (PROJ-164) | 4.4 | Planned |
 | P1 | Abgeschnittene LLM-Runde nicht wiederholen (PROJ-165) | 4.4 | Deployed |
 | P1 | Cloud-Recherche — Recherche-Sub-Agent, austauschbarer Provider, Start mit `claude -p` (PROJ-136) | 4.7 | Roadmap |
