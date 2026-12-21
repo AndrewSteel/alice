@@ -63,7 +63,7 @@ def test_unclosed_code_fence_is_dropped():
 
 
 @pytest.mark.parametrize("text,expected", [
-    ("**123,45 EUR**", "123,45 Euro"),
+    ("**123,45 EUR**", "123 Euro 45"),
     ("*kursiv* und __fett__ und `code`", "kursiv und fett und code"),
     ("# Überschrift", "Überschrift"),
     ("- Miete bezahlt", "Miete bezahlt"),
@@ -87,7 +87,7 @@ def test_cleanup(text, expected):
 
 
 @pytest.mark.parametrize("text,expected", [
-    ("123,45 €", "123,45 Euro"), ("123,45€", "123,45 Euro"), ("€ 5", "5 Euro"),
+    ("123,45 €", "123 Euro 45"), ("123,45€", "123 Euro 45"), ("€ 5", "5 Euro"),
     ("5 %", "5 Prozent"), ("21°C", "21 Grad Celsius"), ("50 km/h", "50 Kilometer pro Stunde"),
     ("3 km und 2 kg, 20 m², 5 kWh", "3 Kilometer und 2 Kilogramm, 20 Quadratmeter, 5 Kilowattstunden"),
     ("z. B. Dr. Müller", "zum Beispiel Doktor Müller"), ("z.B. so", "zum Beispiel so"),
@@ -115,3 +115,73 @@ def test_other_language_gets_cleanup_but_no_table():
 def test_replacement_is_idempotent():
     once = prepare_speech("5 € und z. B. 3 km/h", "de")
     assert prepare_speech(once, "de") == once
+
+
+# --- PROJ-166: money amounts in spoken order -------------------------------
+
+@pytest.mark.parametrize("text,lang,expected", [
+    ("183,20 €", "de", "183 Euro 20"),  # AK-1
+    ("183,20€", "de", "183 Euro 20"),  # AK-2
+    ("€ 183,20", "de", "183 Euro 20"),
+    ("183,20 EUR", "de", "183 Euro 20"),
+    ("183,20 Euro", "de", "183 Euro 20"),
+    ("183,00 €", "de", "183 Euro"),  # AK-3
+    ("1,00 €", "de", "1 Euro"),
+    ("183,05 €", "de", "183 Euro 5"),  # AK-4
+    ("0,50 €", "de", "50 Cent"),  # AK-5
+    ("0,05 €", "de", "5 Cent"),
+    ("0,00 €", "de", "0 Euro"),
+    ("3,5 €", "de", "3 Euro 50"),  # AK-6
+    ("3,5 Euro", "de", "3 Euro 50"),
+    ("0,5 €", "de", "50 Cent"),
+    ("3,0 €", "de", "3 Euro"),
+    ("1.234,56 €", "de", "1.234 Euro 56"),  # AK-7
+    ("1.234.567,89 €", "de", "1.234.567 Euro 89"),  # EC-6
+    ("-5,50 €", "de", "-5 Euro 50"),  # AK-8
+    ("\u22125,50 €", "de", "\u22125 Euro 50"),
+    ("183.20 €", "de", "183 Euro 20"),  # AK-9
+    ("3.5 €", "de", "3 Euro 50"),
+    ("1.234 €", "de", "1.234 Euro"),
+    ("Das macht 183,20 €.", "de", "Das macht 183 Euro 20."),  # AK-10
+    ("(183,20 €)", "de", "(183 Euro 20)"),
+    ("12,50 $", "de", "12 Dollar 50"),  # AK-11
+    ("$12,50", "de", "12 Dollar 50"),
+    ("12,50 Dollar", "de", "12 Dollar 50"),
+    ("12,00 $", "de", "12 Dollar"),
+    ("0,50 $", "de", "50 Cent"),
+    ("$12.50", "en", "12 dollars 50"),  # AK-12
+    ("€12.50", "en", "12 euros 50"),
+    ("12.50 EUR", "en", "12 euros 50"),
+    ("12.50 euros", "en", "12 euros 50"),
+    ("$12.00", "en", "12 dollars"),  # AK-13
+    ("$1.50", "en", "1 dollar 50"),
+    ("$0.50", "en", "50 cents"),
+    ("$0.01", "en", "1 cent"),
+    ("$1,234.56", "en", "1,234 dollars 56"),
+    ("$3.5", "en", "3 dollars 50"),
+    ("12,50 €", "en", "12 euros 50"),  # AK-14
+    ("0,3125 €", "de", "0,3125 Euro"),  # AK-15
+    ("3,5 km", "de", "3,5 Kilometer"),
+    ("12,50 Uhr", "de", "12,50 Uhr"),
+    ("1,20 Mio. €", "de", "1,20 Mio. Euro"),
+    ("183 €", "de", "183 Euro"),  # AK-16
+    ("15 Euro", "de", "15 Euro"),
+    ("183,20 €", "fr", "183,20 €"),  # AK-17
+    ("Die Rechnung kostet 183,20 € statt 200,00 €", "de",
+     "Die Rechnung kostet 183 Euro 20 statt 200 Euro"),  # AK-18
+    ("Rechnung_183,20€.pdf", "de", "Rechnung_183,20 Euro.pdf"),  # AK-20
+    ("183,20\u00a0€", "de", "183 Euro 20"),  # EC-2
+    ("183,20\u202f€", "de", "183 Euro 20"),
+    ("183,20 € brutto", "de", "183 Euro 20 brutto"),  # EC-3
+    ("Der Zähler steht auf 183,20", "de", "Der Zähler steht auf 183,20"),  # EC-7
+    ("0,32 €/kWh", "de", "0,32 Euro/Kilowattstunden"),  # EC-4: unchanged
+])
+def test_money_spoken_order(text, lang, expected):
+    assert prepare_speech(text, lang) == expected
+
+
+def test_money_token_boundaries_use_finished_sentence():  # AK-19
+    acc = SentenceAccumulator()
+    out = acc.feed("Das macht 183,2") + acc.feed("0 €.") + ([acc.flush()] if acc.flush else [])
+    sentence = " ".join(s for s in out if s)
+    assert prepare_speech(sentence, "de") == "Das macht 183 Euro 20."

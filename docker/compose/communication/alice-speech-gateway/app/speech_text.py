@@ -6,13 +6,19 @@ is fit to be spoken: Markdown removed, emojis/control characters removed,
 symbols and abbreviations written out (German and English only).
 It returns None when nothing speakable is left (the sentence must be skipped).
 
+PROJ-166: money amounts with a cent part ("183,20 €") are put into spoken
+order ("183 Euro 20"), see `_speak_money()`.
+
 Numbers, dates and times are NOT converted here — that stays with the text
 normalisation of the TTS model.
 """
 from __future__ import annotations
 
 import re
+import logging
 import unicodedata
+
+logger = logging.getLogger("alice-speech-gateway.speech_text")
 
 # --- Markdown -------------------------------------------------------------
 
@@ -115,6 +121,45 @@ def _compile_rules(lang: str) -> list[tuple[re.Pattern[str], str]]:
 _RULES = {lang: _compile_rules(lang) for lang in ("de", "en")}
 
 
+# --- Money amounts (PROJ-166) -----------------------------------------------
+# Amount with 1-2 decimals directly next to a currency (symbol or word).
+# More decimals ("0,3125 €"), whole amounts, "€/kWh" and unit words between
+# number and currency ("1,20 Mio. €") are not matched and stay as before.
+_MONEY_START = r"(?:(?<![\w.,])(?P<sign>[-\u2212])|(?<![\w.,-]))"
+_MONEY_NUM = r"(?P<int>\d+(?:[.,]\d{3})*)(?P<dec>[.,]\d{1,2})(?!\d)"
+_MONEY_CUR = r"(?P<cur>€|\$|(?i:EUR|euros?|dollars?))"
+_MONEY_AFTER = re.compile(_MONEY_START + _MONEY_NUM + r"\s*" + _MONEY_CUR + r"(?![\w-])(?!/)")
+_MONEY_BEFORE = re.compile(
+    r"(?<![\w-])" + _MONEY_CUR.replace("<cur>", "<pcur>") + r"\s*"
+    + r"(?P<sign>[-\u2212])?" + _MONEY_NUM + r"(?![\w-])(?!/)"
+)
+_MONEY_WORDS = {  # lang -> (euro, dollar, cent) as (singular, plural)
+    "de": (("Euro", "Euro"), ("Dollar", "Dollar"), ("Cent", "Cent")),
+    "en": (("euro", "euros"), ("dollar", "dollars"), ("cent", "cents")),
+}
+
+
+def _speak_money(text: str, lang: str) -> str:
+    euro, dollar, cent = _MONEY_WORDS[lang]
+
+    def repl(m: re.Match[str]) -> str:
+        groups = m.groupdict()
+        cur = (groups.get("cur") or groups["pcur"]).lower()
+        major, minor = dollar if cur.startswith(("$", "d")) else euro
+        digits = m.group("int").replace(".", "").replace(",", "")
+        dec = m.group("dec")[1:]
+        cents = int(dec.ljust(2, "0"))
+        sign = m.group("sign") or ""
+        word = lambda forms, n: forms[0] if n == 1 else forms[1]  # noqa: E731
+        if int(digits) == 0 and cents:
+            return f"{sign}{cents} {word(cent, cents)}"
+        out = f"{sign}{m.group('int')} {word((major, minor), int(digits))}"
+        return f"{out} {cents}" if cents else out
+
+    text = _MONEY_AFTER.sub(repl, text)
+    return _MONEY_BEFORE.sub(repl, text)
+
+
 def _language_key(language: str | None) -> str | None:
     code = (language or "").strip().lower()[:2]
     return code if code in _RULES else None
@@ -163,6 +208,10 @@ def prepare_speech(sentence: str, language: str | None) -> str | None:
     text = _strip_unspeakable(text)
     lang = _language_key(language)
     if lang:
+        before = text
+        text = _speak_money(text, lang)
+        if text != before:
+            logger.debug("Money amount spoken (%s): %r -> %r", lang, before, text)
         for pattern, replacement in _RULES[lang]:
             text = pattern.sub(replacement, text)
     text = re.sub(r"\s+", " ", text).strip(" ,;")
