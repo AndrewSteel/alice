@@ -44,7 +44,7 @@ Drei bestehende Testfälle erwarteten „123,45 Euro“ für „123,45 €“ / 
 - DE: „183,20 €“ → „183 Euro 20“, „3,5 Euro“ → „3 Euro 50“, „0,50 €“ → „50 Cent“, „1.234,56 €“ → „1.234 Euro 56“
 - EN: „$12.50“ → „12 dollars 50“, „$1.00“ → „1 dollar“
 
-**Live-Tests (Voice PE):** laufen, Ergebnisse folgen.
-- AK-25: offen
-- AK-26: offen
-- AK-27: offen
+**Live-Tests (Voice PE):**
+- AK-25: ✅ Betrag mit Cent wird als „… Euro …“ ohne „Komma“ gesprochen.
+- AK-26: ✅ Betrag unter einem Euro als „… Cent“, Betrag ohne Cent ohne „null“.
+- AK-27: ✅ Englisch „$12.50“ als „twelve dollars fifty“.
