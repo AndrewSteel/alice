@@ -1022,7 +1022,12 @@ async def stream_chat(
                 summary_params = steps.sanitize_params(summary_params)
                 error_key, error_params = steps.error_ref(result) if not ok else (None, {})
                 error_params = steps.sanitize_params(error_params)
+                # PROJ-163: HA command rejected / not or only partly executed (display only, the LLM never sees it)
+                outcome = steps.ha_outcome(result) if tool_name == "home_assistant" and ok else {}
+                if outcome:
+                    summary_key, summary_params = None, {}
                 tool_call_log.append({
+                    **outcome,
                     "v": steps.STEP_VERSION,
                     "id": step_id,
                     "tool": tool_name,
@@ -1076,6 +1081,7 @@ async def stream_chat(
                     "summary_params": summary_params,
                     "error_key": error_key,
                     "error_params": error_params,
+                    **outcome,
                 }
                 if summary:
                     end_evt["summary"] = summary

@@ -205,11 +205,81 @@ def summary_ref(tool: str, ok: bool, result: dict, own_summary: str = "") -> tup
     return None, {}
 
 
+# ---------------------------------------------------------------------------
+# PROJ-163: third step state for Home Assistant ("not executed" / "partially executed")
+# ---------------------------------------------------------------------------
+_PART_STATUSES = {"executed", "denied", "needs_room", "not_recognized", "confirmation_required", "failed"}
+_REASONS = {"denied", "needs_room", "not_recognized", "confirmation_required"}
+
+
+def _outcome(parts: list[dict]) -> dict:
+    """{} when everything was executed, else outcome / outcome_reason / outcome_parts (language-neutral)."""
+    if not parts:
+        return {"outcome": "not_executed", "outcome_reason": "unknown", "outcome_parts": []}
+    done = [p["status"] in ("executed", "partial") for p in parts]
+    if all(p["status"] == "executed" for p in parts):
+        return {}
+    if any(done):
+        return {"outcome": "partial", "outcome_parts": parts}
+    statuses = {p["status"] for p in parts}
+    reason = next(iter(statuses)) if len(statuses) == 1 else None
+    out: dict[str, Any] = {"outcome": "not_executed", "outcome_parts": parts}
+    if reason is not None:
+        out["outcome_reason"] = reason if reason in _REASONS else "unknown"
+    return out
+
+
+def ha_outcome(result: dict) -> dict:
+    """Outcome fields of a `home_assistant` tool result (see ha_tool). {} = executed completely or a technical
+    error (the step then keeps its error display)."""
+    if not isinstance(result, dict) or "error" in result:
+        return {}
+    raw = result.get("results")
+    if not isinstance(raw, list):
+        return {}
+    parts: list[dict] = []
+    for r in raw:
+        if not isinstance(r, dict):
+            continue
+        status = str(r.get("status") or "")
+        entry: dict[str, Any] = {"command": sanitize_text(str(r.get("command") or "")),
+                                 "status": status if status in _PART_STATUSES else "unknown"}
+        if status == "executed" and r.get("denied"):
+            entry["status"] = "partial"
+            entry["devices"] = sanitize_text(str(r.get("denied_devices") or ""))
+        elif status == "denied" and r.get("device"):
+            entry["devices"] = sanitize_text(str(r["device"]))
+        parts.append(entry)
+    return _outcome(parts)
+
+
+def _fast_outcome(parts: list[str], intents: list[Any], results: list[dict], area_targets: list[Any] | None) -> dict:
+    ran = [r for r in results if r.get("success") or r.get("ok")]
+    failed = [r for r in results if not (r.get("success") or r.get("ok"))]
+    asks = any(a is not None and getattr(a, "mode", None) == "ask" for a in (area_targets or []))
+    confirm = any(getattr(i, "requires_confirmation", False) for i in intents)
+    if not results:
+        reason = "needs_room" if asks else "confirmation_required" if confirm else "unknown"
+        cmd = sanitize_text("; ".join(str(p).strip() for p in parts if str(p).strip()))
+        return {"outcome": "not_executed", "outcome_reason": reason,
+                "outcome_parts": [{"command": cmd, "status": reason}]}
+    if not failed and not confirm:
+        return {}
+    if not ran:
+        return {}       # everything answered with an error by HA: stays a failed step
+    out_parts = [{"command": sanitize_text(str(r.get("entity") or "")), "status": "executed"} for r in ran]
+    out_parts += [{"command": sanitize_text(str(r.get("entity") or "")), "status": "failed"} for r in failed]
+    if confirm:
+        out_parts.append({"command": "", "status": "confirmation_required"})
+    return {"outcome": "partial", "outcome_parts": out_parts}
+
+
 def duration_ms(started: float, ended: float) -> int:
     return max(0, int(round((ended - started) * 1000)))
 
 
-def ha_fast_step(parts: list[str], intents: list[Any], results: list[dict], started_at: int, duration: int) -> dict:
+def ha_fast_step(parts: list[str], intents: list[Any], results: list[dict], started_at: int, duration: int,
+                 area_targets: list[Any] | None = None) -> dict:
     """The HA fast path as one step (AK-26): the recognised command parts, device (entity) and outcome."""
     ok = all(r.get("success") for r in results) if results else True
     commands = [sanitize_text(str(p).strip()) for p in parts if str(p).strip()]
@@ -221,10 +291,14 @@ def ha_fast_step(parts: list[str], intents: list[Any], results: list[dict], star
     actions = [_cut(str(i.service)) for i in intents if getattr(i, "service", None)]
     if actions:
         args["action"] = actions
+    outcome = _fast_outcome(parts, intents, results, area_targets)
+    if outcome:
+        ok = True     # a rejected / partial command is not a technical failure
     return {
+        **outcome,
         "v": STEP_VERSION, "id": "ha_fast", "tool": "home_assistant_fast", "origin": "ha_fast",
         "arguments": sanitize_args(args), "ok": ok, "started_at": started_at, "duration_ms": duration,
-        "status_key": "home_assistant_fast", "status_params": {}, "summary_key": "executed" if ok else None,
+        "status_key": "home_assistant_fast", "status_params": {}, "summary_key": "executed" if ok and not outcome else None,
         "summary_params": {}, "error_key": None if ok else "generic", "error_params": {},
         "cloud": False, "provider": None,
     }
@@ -239,6 +313,9 @@ def ha_fast_events(step: dict) -> bytes:
     end = {"type": "tool_end", "tool": step["tool"], "ok": step["ok"], "id": step["id"],
            "duration_ms": step["duration_ms"], "summary_key": step["summary_key"], "summary_params": {},
            "error_key": step["error_key"], "error_params": {}}
-    if step["ok"]:
+    for k in ("outcome", "outcome_reason", "outcome_parts"):
+        if k in step:
+            end[k] = step[k]
+    if step["ok"] and "outcome" not in step:
         end["summary"] = "Ausgeführt"
     return "".join(f"data: {json.dumps(e, ensure_ascii=False)}\n\n" for e in (start, end)).encode("utf-8")

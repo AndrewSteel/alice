@@ -329,8 +329,17 @@ export interface ToolStartInfo {
   startedAt?: number;
 }
 
+export interface OutcomePart {
+  command: string;
+  status: string;
+  devices?: string;
+}
+
 export interface ToolEndInfo {
   id?: string;
+  outcome?: "not_executed" | "partial";
+  outcomeReason?: string;
+  outcomeParts?: OutcomePart[];
   ok?: boolean;
   durationMs?: number;
   summaryKey?: string | null;
@@ -391,6 +400,9 @@ interface SseEvent {
   summary_params?: Record<string, unknown>;
   error_key?: string | null;
   error_params?: Record<string, unknown>;
+  outcome?: "not_executed" | "partial";
+  outcome_reason?: string;
+  outcome_parts?: OutcomePart[];
   duration_ms?: number;
   started_at?: number;
   cloud?: boolean;
@@ -552,6 +564,9 @@ export function streamChat(
                   summaryParams: evt.summary_params,
                   errorKey: evt.error_key,
                   errorParams: evt.error_params,
+                  outcome: evt.outcome,
+                  outcomeReason: evt.outcome_reason,
+                  outcomeParts: evt.outcome_parts,
                 });
               }
               break;

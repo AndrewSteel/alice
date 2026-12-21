@@ -38,6 +38,8 @@ export function ToolStepGroup({ id, steps }: ToolStepGroupProps) {
         >
           {sum.hasError ? (
             <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-destructive" aria-hidden="true" />
+          ) : sum.hasWarning ? (
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-500" aria-hidden="true" />
           ) : (
             <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           )}
