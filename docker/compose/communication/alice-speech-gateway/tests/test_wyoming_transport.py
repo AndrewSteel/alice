@@ -2,16 +2,22 @@
 Integration tests for the Wyoming transport continued conversation (BUG-4).
 
 These exercise GatewayWyomingHandler directly without a real Wyoming TCP
-server, a GPU, alice-agent, or alice-tts. VoicePipeline, get_engine, and
-_service_token_for are all monkeypatched.
+server, a GPU, alice-agent, or alice-tts. Since PROJ-43 the conversation loop
+runs STT itself and hands the transcript to VoicePipeline.run_text_turn, so the
+STT engine, VoicePipeline, the timer check, the hallucination filter and the
+service token are monkeypatched (Speaker-ID and the speaker DB are not ready in
+tests, so no speaker is recognised).
 
 Covered:
   - _collect_audio collects a full AudioStart/AudioChunk/AudioStop block
   - _collect_audio returns None on silence timeout
   - conversation continues for a second turn after the first completes
+  - the pipeline is built once per session with the guest token and the token factory
   - conversation_end signal from the pipeline ends the session after one turn
   - silence timeout between turns ends the session
   - unknown device-id gets a spoken error (pre-existing behaviour preserved)
+  - a no_speech result from the pipeline ends the session
+  - an empty transcript ends the session quietly, without a pipeline turn
 """
 from __future__ import annotations
 
@@ -30,8 +36,8 @@ _CHANNELS = 1
 _CLIENT_IP = "192.0.2.10"
 
 
-def _device(user_id: str = "uuid-1") -> config.Device:
-    return config.Device(user_id=user_id, name="Test Device", room="Test Room")
+def _device() -> config.Device:
+    return config.Device(name="Test Device", room="Test Room")
 
 
 def _pcm(seconds: float) -> bytes:
@@ -53,21 +59,48 @@ def _audio_stop() -> object:
 class FakePipeline:
     def __init__(self, results):
         self._results = list(results)
-        self.turns: list[bytes] = []
-        self.tokens: list[str] = []
-        self.speak_on_empty_calls: list[bool] = []
+        self.transcripts: list[str] = []
+        self.first_turn_flags: list[bool] = []
 
-    def set_jwt(self, jwt_token: str) -> None:
-        self.tokens.append(jwt_token)
-
-    async def run_turn(self, audio: bytes, audio_format: str = "pcm",
-                       pcm_rate: int = 16000, pcm_width: int = 2,
-                       pcm_channels: int = 1,
-                       speak_on_empty: bool = True) -> PipelineResult:
-        self.turns.append(audio)
-        self.speak_on_empty_calls.append(speak_on_empty)
+    async def run_text_turn(self, transcript: str, speaker_user_id=None, speaker_confidence: float = 0.0,
+                            speaker_display_name=None, is_first_turn: bool = False) -> PipelineResult:
+        self.transcripts.append(transcript)
+        self.first_turn_flags.append(is_first_turn)
         await asyncio.sleep(0)  # yield to let other tasks run
         return self._results.pop(0) if self._results else PipelineResult()
+
+
+class FakeEngine:
+    """STT stand-in: returns the queued transcripts in order (empty string = silence)."""
+
+    def __init__(self, transcripts):
+        self._transcripts = list(transcripts)
+
+    async def transcribe(self, wav: bytes, language: str) -> str:
+        return self._transcripts.pop(0) if self._transcripts else ""
+
+
+class _NoHallucination:
+    def matches(self, transcript: str) -> bool:
+        return False
+
+
+def _patch_loop(monkeypatch, fake: FakePipeline, transcripts, constructed: list | None = None) -> None:
+    """Replace every external dependency of _conversation_loop."""
+    def fake_pipeline(**kw):
+        if constructed is not None:
+            constructed.append(kw)
+        return fake
+
+    async def no_timer(self, device_key, jwt_token):
+        return None, False
+
+    engine = FakeEngine(transcripts)
+    monkeypatch.setattr("app.wyoming_transport.VoicePipeline", fake_pipeline)
+    monkeypatch.setattr("app.wyoming_transport.get_engine", lambda: engine)
+    monkeypatch.setattr("app.wyoming_transport._token_for", lambda uid: f"tok-{uid or 'guest'}")
+    monkeypatch.setattr("app.wyoming_transport.get_hallucination_filter", lambda: _NoHallucination())
+    monkeypatch.setattr(GatewayWyomingHandler, "_announce_expired_timers", no_timer)
 
 
 class _TestableHandler(GatewayWyomingHandler):
@@ -146,10 +179,7 @@ async def test_continued_conversation_two_turns(monkeypatch):
     """
     monkeypatch.setattr(config, "SILENCE_TIMEOUT_SECONDS", 1.0)
     fake = FakePipeline([PipelineResult(), PipelineResult(conversation_ended=True)])
-    monkeypatch.setattr("app.wyoming_transport.VoicePipeline",
-                        lambda **kw: fake)
-    monkeypatch.setattr("app.wyoming_transport._service_token_for", lambda uid: "tok")
-    monkeypatch.setattr("app.wyoming_transport.get_engine", lambda: None)
+    _patch_loop(monkeypatch, fake, ["Wie spät ist es?", "Und morgen?"])
 
     handler = _TestableHandler({_CLIENT_IP: _device()})
 
@@ -160,38 +190,27 @@ async def test_continued_conversation_two_turns(monkeypatch):
     assert handler._loop_task is not None
     await handler._loop_task
 
-    assert len(fake.turns) == 2
-    # Two audio-start/audio-stop pairs written back for the two TTS responses.
+    assert fake.transcripts == ["Wie spät ist es?", "Und morgen?"]
+    assert fake.first_turn_flags == [True, False]
+    # Two audio-start/audio-stop pairs written back for the two responses.
     types = _written_types(handler)
     assert types.count("audio-start") == 2
     assert types.count("audio-stop") == 2
 
 
-async def test_service_token_reminted_each_turn(monkeypatch):
+async def test_pipeline_built_once_with_token_factory(monkeypatch):
     """
-    BUG-2 regression: the service token is re-minted at the start of every
-    turn, so a long continued conversation never reuses a token that has
-    outlived SERVICE_JWT_TTL_SECONDS.
+    BUG-2 regression, moved with PROJ-43: the loop builds the pipeline once per
+    session with the token of the turn's speaker (guest here) and hands over
+    _service_token_for, so the pipeline re-mints the token for every
+    recognised speaker (re-minting itself: test_tts_language.py).
     """
+    from app import wyoming_transport
+
     monkeypatch.setattr(config, "SILENCE_TIMEOUT_SECONDS", 1.0)
     fake = FakePipeline([PipelineResult(), PipelineResult(conversation_ended=True)])
-
-    minted: list[str] = []
-
-    def fake_mint(user_id: str) -> str:
-        token = f"tok-{len(minted) + 1}"
-        minted.append(token)
-        return token
-
-    captured_construct: dict = {}
-
-    def fake_pipeline(**kw):
-        captured_construct["jwt_token"] = kw["jwt_token"]
-        return fake
-
-    monkeypatch.setattr("app.wyoming_transport.VoicePipeline", fake_pipeline)
-    monkeypatch.setattr("app.wyoming_transport._service_token_for", fake_mint)
-    monkeypatch.setattr("app.wyoming_transport.get_engine", lambda: None)
+    constructed: list[dict] = []
+    _patch_loop(monkeypatch, fake, ["Erste Frage", "Zweite Frage"], constructed)
 
     handler = _TestableHandler({_CLIENT_IP: _device()})
     await _feed_block(handler, 1.0)
@@ -200,37 +219,34 @@ async def test_service_token_reminted_each_turn(monkeypatch):
     assert handler._loop_task is not None
     await handler._loop_task
 
-    # Two turns → the token is minted twice with distinct values.
-    assert minted == ["tok-1", "tok-2"]
-    # Turn 1's token is passed at construction; turn 2 refreshes via set_jwt.
-    assert captured_construct["jwt_token"] == "tok-1"
-    assert fake.tokens == ["tok-2"]
+    assert len(fake.transcripts) == 2
+    assert len(constructed) == 1
+    assert constructed[0]["jwt_token"] == "tok-guest"
+    assert constructed[0]["user_id"] == "guest"
+    assert constructed[0]["jwt_factory"] is wyoming_transport._service_token_for
 
 
 async def test_conversation_ended_signal_stops_after_one_turn(monkeypatch):
     """A conversation_end result ends the session without waiting for more audio."""
     monkeypatch.setattr(config, "SILENCE_TIMEOUT_SECONDS", 1.0)
     fake = FakePipeline([PipelineResult(conversation_ended=True)])
-    monkeypatch.setattr("app.wyoming_transport.VoicePipeline", lambda **kw: fake)
-    monkeypatch.setattr("app.wyoming_transport._service_token_for", lambda uid: "tok")
-    monkeypatch.setattr("app.wyoming_transport.get_engine", lambda: None)
+    _patch_loop(monkeypatch, fake, ["Tschüss", "nicht mehr verarbeitet"])
 
     handler = _TestableHandler({_CLIENT_IP: _device()})
+    await _feed_block(handler, 1.0)
     await _feed_block(handler, 1.0)
 
     assert handler._loop_task is not None
     await handler._loop_task
 
-    assert len(fake.turns) == 1
+    assert fake.transcripts == ["Tschüss"]
 
 
 async def test_silence_timeout_between_turns_ends_session(monkeypatch):
     """Silence timeout after the first turn ends the session cleanly."""
     monkeypatch.setattr(config, "SILENCE_TIMEOUT_SECONDS", 0.05)
     fake = FakePipeline([PipelineResult()])  # first turn: no conversation_end
-    monkeypatch.setattr("app.wyoming_transport.VoicePipeline", lambda **kw: fake)
-    monkeypatch.setattr("app.wyoming_transport._service_token_for", lambda uid: "tok")
-    monkeypatch.setattr("app.wyoming_transport.get_engine", lambda: None)
+    _patch_loop(monkeypatch, fake, ["Wie spät ist es?"])
 
     handler = _TestableHandler({_CLIENT_IP: _device()})
     await _feed_block(handler, 1.0)
@@ -238,7 +254,7 @@ async def test_silence_timeout_between_turns_ends_session(monkeypatch):
     assert handler._loop_task is not None
     await handler._loop_task  # loop exits on silence timeout after turn 1
 
-    assert len(fake.turns) == 1
+    assert fake.transcripts == ["Wie spät ist es?"]
 
 
 async def test_unknown_device_gets_spoken_error(monkeypatch):
@@ -264,32 +280,36 @@ async def test_unknown_device_gets_spoken_error(monkeypatch):
 
 
 async def test_no_speech_result_ends_session(monkeypatch):
-    """A no_speech result (VAD removed all audio) ends the session after one turn."""
+    """A no_speech result from the pipeline ends the session after one turn."""
     monkeypatch.setattr(config, "SILENCE_TIMEOUT_SECONDS", 1.0)
     fake = FakePipeline([PipelineResult(no_speech=True)])
-    monkeypatch.setattr("app.wyoming_transport.VoicePipeline", lambda **kw: fake)
-    monkeypatch.setattr("app.wyoming_transport._service_token_for", lambda uid: "tok")
-    monkeypatch.setattr("app.wyoming_transport.get_engine", lambda: None)
+    _patch_loop(monkeypatch, fake, ["äh", "nicht mehr verarbeitet"])
 
     handler = _TestableHandler({_CLIENT_IP: _device()})
+    await _feed_block(handler, 1.0)
     await _feed_block(handler, 1.0)
 
     assert handler._loop_task is not None
     await handler._loop_task
 
-    assert len(fake.turns) == 1  # session ends; does NOT loop back for a second turn
+    assert fake.transcripts == ["äh"]  # session ends; does NOT loop back for a second turn
 
 
-async def test_speak_on_empty_only_on_first_turn(monkeypatch):
+async def test_empty_transcript_ends_session_quietly(monkeypatch):
     """
-    speak_on_empty=True on turn 1 (error feedback after accidental wake word),
-    speak_on_empty=False on turn 2+ (continued-conversation silence ends quietly).
+    Replaces the old speak_on_empty test: since PROJ-43 the loop handles an empty
+    transcript itself. After an answered first turn, silence in the follow-up ends
+    the session quietly, without a pipeline turn and without a spoken error.
     """
     monkeypatch.setattr(config, "SILENCE_TIMEOUT_SECONDS", 1.0)
-    fake = FakePipeline([PipelineResult(), PipelineResult(no_speech=True)])
-    monkeypatch.setattr("app.wyoming_transport.VoicePipeline", lambda **kw: fake)
-    monkeypatch.setattr("app.wyoming_transport._service_token_for", lambda uid: "tok")
-    monkeypatch.setattr("app.wyoming_transport.get_engine", lambda: None)
+    fake = FakePipeline([PipelineResult()])
+    _patch_loop(monkeypatch, fake, ["Wie spät ist es?", "   "])
+    spoken: list[str] = []
+
+    async def fake_speak_error(self, message: str):
+        spoken.append(message)
+
+    monkeypatch.setattr(_TestableHandler, "_speak_error", fake_speak_error)
 
     handler = _TestableHandler({_CLIENT_IP: _device()})
     await _feed_block(handler, 1.0)
@@ -298,4 +318,7 @@ async def test_speak_on_empty_only_on_first_turn(monkeypatch):
     assert handler._loop_task is not None
     await handler._loop_task
 
-    assert fake.speak_on_empty_calls == [True, False]
+    assert fake.transcripts == ["Wie spät ist es?"]
+    assert spoken == []
+    types = _written_types(handler)
+    assert types.count("audio-start") == 1  # only the answer of turn 1

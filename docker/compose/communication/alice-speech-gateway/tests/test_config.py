@@ -7,32 +7,29 @@ def test_load_device_mapping_valid(tmp_path):
     f.write_text(
         "devices:\n"
         '  "192.168.1.10":\n'
-        '    user_id: "uuid-living"\n'
         '    name: "Wohnzimmer"\n'
         '    room: "Wohnzimmer"\n'
         '  "192.168.1.11":\n'
-        '    user_id: "uuid-office"\n'
         '    name: "Büro"\n'
         '    room: "Büro"\n'
     )
     mapping = config.load_device_mapping(str(f))
     assert mapping == {
-        "192.168.1.10": config.Device(user_id="uuid-living", name="Wohnzimmer", room="Wohnzimmer"),
-        "192.168.1.11": config.Device(user_id="uuid-office", name="Büro", room="Büro"),
+        "192.168.1.10": config.Device(name="Wohnzimmer", room="Wohnzimmer", id="192.168.1.10"),
+        "192.168.1.11": config.Device(name="Büro", room="Büro", id="192.168.1.11"),
     }
 
 
 def test_load_device_mapping_defaults_name_and_room(tmp_path):
-    """name defaults to the IP and room to empty when omitted."""
+    """name and id default to the IP and room to empty when omitted."""
     f = tmp_path / "devices.yaml"
     f.write_text(
         "devices:\n"
-        '  "192.168.1.10":\n'
-        '    user_id: "uuid-1"\n'
+        '  "192.168.1.10": {}\n'
     )
     mapping = config.load_device_mapping(str(f))
     assert mapping == {
-        "192.168.1.10": config.Device(user_id="uuid-1", name="192.168.1.10", room=""),
+        "192.168.1.10": config.Device(name="192.168.1.10", room="", id="192.168.1.10"),
     }
 
 
@@ -40,19 +37,21 @@ def test_load_device_mapping_missing_file_returns_empty():
     assert config.load_device_mapping("/nonexistent/path.yaml") == {}
 
 
-def test_load_device_mapping_skips_entry_without_user_id(tmp_path):
+def test_load_device_mapping_ignores_legacy_user_id(tmp_path):
+    """user_id was removed in PROJ-43 (identity comes from Speaker-ID): an old key is ignored, not required."""
     f = tmp_path / "devices.yaml"
     f.write_text(
         "devices:\n"
         '  "192.168.1.10":\n'
-        '    user_id: "uuid-good"\n'
-        '    name: "Good"\n'
+        '    user_id: "uuid-legacy"\n'
+        '    name: "Legacy"\n'
         '  "192.168.1.11":\n'
-        '    name: "Missing user_id"\n'
+        '    name: "Current"\n'
     )
     mapping = config.load_device_mapping(str(f))
     assert mapping == {
-        "192.168.1.10": config.Device(user_id="uuid-good", name="Good", room=""),
+        "192.168.1.10": config.Device(name="Legacy", room="", id="192.168.1.10"),
+        "192.168.1.11": config.Device(name="Current", room="", id="192.168.1.11"),
     }
 
 
