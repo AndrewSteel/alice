@@ -36,7 +36,8 @@ from wyoming.event import Event
 from wyoming.info import Describe, Info
 from wyoming.server import AsyncEventHandler, AsyncServer
 
-from . import config, tts
+from . import config, device_enroll, tts
+from . import samples as smp
 from .hallucination import get_filter as get_hallucination_filter
 from .pipeline import VoicePipeline
 from .stt import STTError, get_engine
@@ -60,8 +61,18 @@ def _pcm_to_wav(pcm: bytes, *, rate: int, channels: int, sampwidth: int) -> byte
     return buf.getvalue()
 
 
+class _EnrollEnd(Exception):
+    """Device enrollment ends without saving; `reason` is shown in the WebApp."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
 class GatewayWyomingHandler(AsyncEventHandler):
     """One handler instance per HA Voice Device connection."""
+
+    _disconnected = False
 
     def __init__(self, *args, device_mapping: dict[str, config.Device], wyoming_info: Info, **kwargs):
         super().__init__(*args, **kwargs)
@@ -93,6 +104,12 @@ class GatewayWyomingHandler(AsyncEventHandler):
 
         return True
 
+    async def disconnect(self) -> None:
+        # PROJ-103: wake a pending _collect_audio so a running device enrollment
+        # notices the lost connection (AK-8).
+        self._disconnected = True
+        self._event_queue.put_nowait(None)  # type: ignore[arg-type]
+
     async def _conversation_loop(self) -> None:
         """Run a continued-conversation loop for this HA device connection."""
         from . import enrollment as enroll_mod
@@ -113,6 +130,16 @@ class GatewayWyomingHandler(AsyncEventHandler):
                 speaker_profiles = await speaker_db.load_all_profiles()
             except Exception as exc:
                 logger.warning("Could not load speaker profiles: %s", exc)
+
+        # PROJ-103 — a wake word at a device with an open re-enrollment window
+        # starts that dialog instead of a normal session (AK-6, AK-9). Checked
+        # only here, so a session that was already running is not interrupted (EC-3).
+        if device is not None:
+            window = device_enroll.registry.claim(device.id)
+            if window is not None:
+                await self._run_device_enrollment(window, device, session_id)
+                await self._close()
+                return
 
         while True:
             collected = await self._collect_audio()
@@ -139,7 +166,7 @@ class GatewayWyomingHandler(AsyncEventHandler):
             # --- Enrollment turn: feed audio to state machine ---
             if active_enrollment is not None:
                 still_active = await self._run_enrollment_turn(
-                    active_enrollment, wav, speaker_profiles
+                    active_enrollment, wav, speaker_profiles, smp.device_source(device.id)
                 )
                 if not still_active:
                     active_enrollment = None
@@ -166,9 +193,19 @@ class GatewayWyomingHandler(AsyncEventHandler):
             stt_task = asyncio.create_task(get_engine().transcribe(wav, config.SPEECH_LANGUAGE))
 
             speaker_task: Optional[asyncio.Task] = None
+            threshold = (
+                device.speaker_threshold if device.speaker_threshold is not None
+                else config.SPEAKER_THRESHOLD
+            )
+            min_margin = (
+                device.speaker_min_margin if device.speaker_min_margin is not None
+                else config.SPEAKER_MIN_MARGIN
+            )
             if sid_mod.is_ready() and speaker_profiles:
                 speaker_task = asyncio.create_task(
-                    sid_mod.identify_from_audio(wav, speaker_profiles, config.SPEAKER_THRESHOLD)
+                    sid_mod.identify_from_audio(
+                        wav, speaker_profiles, smp.device_source(device.id), threshold, min_margin
+                    )
                 )
 
             try:
@@ -184,11 +221,27 @@ class GatewayWyomingHandler(AsyncEventHandler):
             spk_display_name: Optional[str] = None
             if speaker_task is not None:
                 try:
-                    spk_user_id, spk_confidence, spk_display_name = await asyncio.wait_for(
-                        speaker_task, timeout=2.0
-                    )
+                    decision = await asyncio.wait_for(speaker_task, timeout=2.0)
                 except (asyncio.TimeoutError, Exception) as exc:
                     logger.warning("Speaker-ID result discarded: %s", exc)
+                    decision = None
+                if decision is not None:
+                    spk_user_id = decision.user_id
+                    spk_confidence = decision.best_score
+                    spk_display_name = decision.display_name
+                    # AK-20: one line per turn with all values and the decision.
+                    logger.info(
+                        "Speaker decision: session=%s device=%s best=%s best_score=%.3f "
+                        "second=%s second_score=%s margin=%s threshold=%.3f min_margin=%.3f "
+                        "samples=%s decision=%s",
+                        session_id, device_label, decision.best_user, decision.best_score,
+                        decision.second_user,
+                        "-" if decision.second_score is None else f"{decision.second_score:.3f}",
+                        "-" if decision.margin is None else f"{decision.margin:.3f}",
+                        decision.threshold, decision.min_margin, decision.scope,
+                        "recognized" if decision.recognized else "guest",
+                        extra={"session_id": session_id, "device": device_label},
+                    )
 
             if not transcript.strip():
                 # Genuine silence — end session quietly (PROJ-42 Bug 4 fix).
@@ -361,11 +414,155 @@ class GatewayWyomingHandler(AsyncEventHandler):
         except Exception:
             pass
 
+    async def _close(self) -> None:
+        try:
+            self.writer.close()
+            await self.writer.wait_closed()
+        except Exception:
+            pass
+
+    async def _enroll_collect(self, es) -> tuple[bytes, int, int, int]:
+        """Next recording within the window; raises _EnrollEnd on cancel/expiry/disconnect."""
+        if es.cancel_event.is_set():
+            raise _EnrollEnd("cancelled")
+        collect = asyncio.create_task(self._collect_audio(timeout=max(es.remaining(), 0.01)))
+        cancel = asyncio.create_task(es.cancel_event.wait())
+        try:
+            await asyncio.wait({collect, cancel}, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            for t in (collect, cancel):
+                if not t.done():
+                    t.cancel()
+        if cancel.done() and not cancel.cancelled():
+            raise _EnrollEnd("cancelled")
+        result = collect.result() if collect.done() and not collect.cancelled() else None
+        if result is None:
+            raise _EnrollEnd("disconnected" if self._disconnected else "expired_running")
+        return result
+
+    async def _enroll_record(self, es, prompt: str, texts: dict) -> tuple[bytes, list[float]]:
+        """
+        Speak `prompt`, record the answer, return (wav, embedding). Too short,
+        no speech or no embedding → ask again; after ENROLL_MAX_ATTEMPTS the
+        whole flow ends (AK-11).
+        """
+        from . import speaker_id as sid_mod
+
+        for attempt in range(config.ENROLL_MAX_ATTEMPTS):
+            await self._speak_text(prompt if attempt == 0 else texts["retry"], es.language)
+            pcm, rate, width, channels = await self._enroll_collect(es)
+            if len(pcm) < rate * width * channels * config.ENROLL_MIN_AUDIO_SECONDS:
+                continue
+            wav = _pcm_to_wav(pcm, rate=rate, channels=channels, sampwidth=width)
+            try:
+                transcript = await get_engine().transcribe(wav, config.SPEECH_LANGUAGE)
+            except STTError:
+                continue
+            if not transcript.strip():
+                continue
+            emb = await sid_mod.extract_embedding(wav)
+            if emb is None:
+                continue
+            return wav, emb.tolist()
+        raise _EnrollEnd("too_many_failures")
+
+    async def _run_device_enrollment(self, es, device: config.Device, session_id: str) -> None:
+        """
+        PROJ-103 — dialog for re-enrolling the window owner's voice at this
+        device: 5 sentences, a free test sentence, then save. No speaker
+        recognition and no call to alice-agent happens here (AK-6, AK-9).
+        Nothing is saved unless every step succeeded (AK-8).
+        """
+        import numpy as np
+
+        from . import speaker_db
+        from . import speaker_id as sid_mod
+
+        texts = config.enroll_texts(es.language)
+        log = {"session_id": session_id, "device": device.name}
+        logger.info("Device enrollment started (user=%s device=%s)", es.user_id, device.id, extra=log)
+        try:
+            # The audio that came with the wake word is not a sample.
+            await self._enroll_collect(es)
+            await self._speak_text(texts["intro"], es.language)
+
+            embeddings: list[list[float]] = []
+            sentences = texts["sentences"][: es.total]
+            for i, sentence in enumerate(sentences, start=1):
+                es.step, es.sentence = i, sentence
+                prompt = texts["sentence"].format(n=i, total=len(sentences), sentence=sentence)
+                _, emb = await self._enroll_record(es, prompt, texts)
+                embeddings.append(emb)
+
+            # Test sentence: scored against the new samples, never stored (AK-7).
+            es.state, es.step, es.sentence = device_enroll.TESTING, es.total, None
+            _, test_emb = await self._enroll_record(es, texts["test"], texts)
+            profiles = await speaker_db.load_all_profiles()
+            now = [{"embedding": e, "source": smp.device_source(device.id)} for e in embeddings]
+            candidate = [p for p in profiles if p["user_id"] != es.user_id]
+            candidate.append({"user_id": es.user_id, "display_name": es.user_id, "samples": now})
+            threshold = (
+                device.speaker_threshold if device.speaker_threshold is not None
+                else config.SPEAKER_THRESHOLD
+            )
+            min_margin = (
+                device.speaker_min_margin if device.speaker_min_margin is not None
+                else config.SPEAKER_MIN_MARGIN
+            )
+            d = sid_mod.decide(
+                np.array(test_emb), candidate, smp.device_source(device.id), threshold, min_margin
+            )
+            others = [
+                r[0] for p in candidate if p["user_id"] != es.user_id
+                if (r := sid_mod.user_score(np.array(test_emb), p["samples"], smp.device_source(device.id)))
+            ]
+            own = sid_mod.user_score(np.array(test_emb), now, smp.device_source(device.id))
+            es.result = {
+                "score": own[0] if own else 0.0,
+                "second_score": max(others, default=None),
+                "threshold": threshold,
+                "min_margin": min_margin,
+                "recognized": d.recognized and d.user_id == es.user_id,
+            }
+
+            # Last abort point: after this the write is committed (EC-8: saved even if not recognised).
+            if es.cancel_event.is_set():
+                raise _EnrollEnd("cancelled")
+            es.state = device_enroll.SAVING
+            try:
+                await speaker_db.save_embeddings(es.user_id, embeddings, smp.device_source(device.id))
+            except Exception as exc:
+                logger.error("Saving device samples failed: %s", exc, extra=log)
+                es.finish(device_enroll.ABORTED, "save_failed")
+                await self._speak_text(texts["save_failed"], es.language)
+                return
+            es.finish(device_enroll.DONE)
+            logger.info(
+                "Device enrollment done (user=%s device=%s score=%.3f recognized=%s)",
+                es.user_id, device.id, es.result["score"], es.result["recognized"], extra=log,
+            )
+            await self._speak_text(texts["done"], es.language)
+        except _EnrollEnd as end:
+            es.finish(device_enroll.ABORTED, end.reason)
+            logger.info(
+                "Device enrollment aborted (user=%s device=%s reason=%s)",
+                es.user_id, device.id, end.reason, extra=log,
+            )
+            if end.reason != "disconnected":
+                await self._speak_text(texts["aborted"], es.language)
+        except asyncio.CancelledError:
+            es.finish(device_enroll.ABORTED, "disconnected")
+            raise
+        except Exception as exc:  # noqa: BLE001 — never leave the window dangling
+            logger.error("Device enrollment failed: %s", exc, extra=log)
+            es.finish(device_enroll.ABORTED, "error")
+
     async def _run_enrollment_turn(
         self,
         session,
         wav: bytes,
         speaker_profiles: list[dict],
+        source: str = smp.WEBAPP,
     ) -> bool:
         """
         Feed one turn to the enrollment state machine and speak the response.
@@ -407,6 +604,7 @@ class GatewayWyomingHandler(AsyncEventHandler):
                     sprache=session.sprache,
                     role=session.role,
                     embeddings=embeddings,
+                    source=source,  # PROJ-103: samples belong to the device they came from
                 )
                 logger.info(
                     "Enrollment complete: %s (%d embeddings)", session.username, len(embeddings)
@@ -432,8 +630,14 @@ class GatewayWyomingHandler(AsyncEventHandler):
         await self._speak_text(prompt if saved else config.SPEECH_ENROLLMENT["save_failed"])
         return False  # done
 
-    async def _collect_audio(self) -> tuple[bytes, int, int, int] | None:
-        """Wait for one AudioStart/AudioChunk*/AudioStop block."""
+    async def _collect_audio(
+        self, timeout: float | None = None
+    ) -> tuple[bytes, int, int, int] | None:
+        """Wait for one AudioStart/AudioChunk*/AudioStop block.
+
+        Returns None on silence timeout (`timeout`, default
+        SILENCE_TIMEOUT_SECONDS) or when the device disconnected.
+        """
         audio = bytearray()
         collecting = False
         rate, width, channels = _SAMPLE_RATE, _SAMPLE_WIDTH, _CHANNELS
@@ -441,11 +645,13 @@ class GatewayWyomingHandler(AsyncEventHandler):
             try:
                 event = await asyncio.wait_for(
                     self._event_queue.get(),
-                    timeout=config.SILENCE_TIMEOUT_SECONDS,
+                    timeout=config.SILENCE_TIMEOUT_SECONDS if timeout is None else timeout,
                 )
             except asyncio.TimeoutError:
                 return None
 
+            if event is None:  # disconnect sentinel
+                return None
             if AudioStart.is_type(event.type):
                 evt = AudioStart.from_event(event)
                 rate, width, channels = evt.rate, evt.width, evt.channels
@@ -467,13 +673,14 @@ class GatewayWyomingHandler(AsyncEventHandler):
             )
             await asyncio.sleep(len(data) / _BYTES_PER_SEC)
 
-    async def _speak_text(self, message: str) -> None:
+    async def _speak_text(self, message: str, language: str | None = None) -> None:
         """Stream a spoken message to the device, framed as a Wyoming audio block."""
         await self.write_event(
             AudioStart(rate=_SAMPLE_RATE, width=_SAMPLE_WIDTH, channels=_CHANNELS).event()
         )
         try:
-            async for chunk in tts.synthesize(message, target_rate=_SAMPLE_RATE):
+            kwargs = {"language": language} if language else {}
+            async for chunk in tts.synthesize(message, target_rate=_SAMPLE_RATE, **kwargs):
                 await self._send_audio(chunk)
         except tts.TTSError:
             logger.error("Cannot speak — TTS unavailable")

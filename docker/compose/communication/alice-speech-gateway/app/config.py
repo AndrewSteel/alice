@@ -27,6 +27,12 @@ class Device:
 
     name: str
     room: str
+    # PROJ-103: stable key for voice samples recorded at this device (optional
+    # `id` in device-mapping.yaml; defaults to the source IP). Per-device
+    # overrides of the speaker decision (None = use the global value).
+    id: str = ""
+    speaker_threshold: Optional[float] = None
+    speaker_min_margin: Optional[float] = None
 
 
 def _get(name: str, default: str) -> str:
@@ -82,6 +88,12 @@ POSTGRES_DSN = _get("POSTGRES_DSN", "")
 SPEAKER_MODEL_PATH = _get("SPEAKER_MODEL_PATH", "/data/speaker-model")
 # Cosine similarity threshold: scores below this → Guest role.
 SPEAKER_THRESHOLD = float(_get("SPEAKER_THRESHOLD", "0.75"))
+# PROJ-103: the best user must beat the runner-up by at least this margin
+# (cosine score), otherwise the speaker counts as unknown. Per-device override
+# in device-mapping.yaml (speaker_min_margin).
+SPEAKER_MIN_MARGIN = float(_get("SPEAKER_MIN_MARGIN", "0.05"))
+# PROJ-103: how many of the best sample similarities are averaged per user.
+SPEAKER_TOP_K = 3
 # CUDA device for Speaker-ID model ("cuda" or "cpu").
 SPEAKER_DEVICE = _get("SPEAKER_DEVICE", "cuda")
 
@@ -203,6 +215,32 @@ SPEECH_ENROLLMENT = {
 }
 
 
+# Devices by stable id, filled at startup (PROJ-103); used by the REST API.
+DEVICES_BY_ID: dict[str, Device] = {}
+
+
+def register_devices(mapping: dict[str, Device]) -> None:
+    DEVICES_BY_ID.clear()
+    DEVICES_BY_ID.update({d.id: d for d in mapping.values()})
+
+
+def _unit_float(value: object, field: str, device: str) -> Optional[float]:
+    """
+    PROJ-103 — validate an optional per-device number in 0..1. Anything else
+    (text, bool, out of range) is ignored with a warning, so the global value
+    applies and the gateway still starts.
+    """
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0.0 <= float(value) <= 1.0:
+        logger.warning(
+            "Device %r: invalid %s %r (expected a number between 0 and 1) — using the global value",
+            device, field, value,
+        )
+        return None
+    return float(value)
+
+
 def load_device_mapping(path: str = DEVICE_MAPPING_PATH) -> dict[str, Device]:
     """
     Load the source-IP -> Device mapping for Wyoming / HA Voice devices.
@@ -231,7 +269,14 @@ def load_device_mapping(path: str = DEVICE_MAPPING_PATH) -> dict[str, Device]:
             continue
         name = str(entry.get("name") or ip).strip()
         room = str(entry.get("room") or "").strip()
-        mapping[str(ip)] = Device(name=name, room=room)
+        device_id = str(entry.get("id") or ip).strip()
+        mapping[str(ip)] = Device(
+            name=name,
+            room=room,
+            id=device_id,
+            speaker_threshold=_unit_float(entry.get("speaker_threshold"), "speaker_threshold", name),
+            speaker_min_margin=_unit_float(entry.get("speaker_min_margin"), "speaker_min_margin", name),
+        )
     logger.info("Loaded %d device mappings", len(mapping))
     return mapping
 
@@ -310,3 +355,59 @@ def load_hallucination_phrases(path: str = HALLUCINATION_PHRASES_PATH) -> list[s
         return fallback
     logger.info("Loaded %d hallucination phrases", len(phrases))
     return phrases
+
+
+# ---------------------------------------------------------------------------
+# Voice re-enrollment at a device (PROJ-103)
+# ---------------------------------------------------------------------------
+# Window in which the wake word at the chosen device starts the re-enrollment.
+ENROLL_WINDOW_SECONDS = float(_get("ENROLL_WINDOW_SECONDS", "120"))
+# Sentences the user repeats; same count as the WebApp enrollment.
+ENROLL_SAMPLE_COUNT = 5
+# A recording shorter than this is rejected (asked to repeat the sentence).
+ENROLL_MIN_AUDIO_SECONDS = float(_get("ENROLL_MIN_AUDIO_SECONDS", "1.5"))
+# Failed attempts at the same sentence before the whole flow is aborted.
+ENROLL_MAX_ATTEMPTS = 3
+# How long a finished flow stays readable for the WebApp.
+ENROLL_RESULT_TTL_SECONDS = 600.0
+
+# Spoken texts and sentences per language; unknown languages fall back to German.
+ENROLL_DEVICE_TEXTS: dict[str, dict] = {
+    "de": {
+        "intro": "Ich lerne jetzt deine Stimme an diesem Gerät ein. Ich sage dir fünf Sätze an, bitte sprich sie nach.",
+        "sentence": "Satz {n} von {total}: {sentence}",
+        "retry": "Das habe ich nicht verstanden, bitte wiederhole den Satz.",
+        "test": "Fast geschafft. Bitte sag jetzt einen beliebigen Satz zum Testen.",
+        "done": "Fertig, deine Stimme wurde an diesem Gerät gespeichert.",
+        "aborted": "Das Einlernen wurde abgebrochen. Es wurde nichts gespeichert.",
+        "save_failed": "Die Stimmproben konnten nicht gespeichert werden.",
+        "sentences": [
+            "Heute scheint die Sonne über dem ganzen Haus.",
+            "Bitte schalte das Licht im Wohnzimmer ein.",
+            "Wie wird das Wetter morgen am Nachmittag?",
+            "Stelle einen Timer auf zehn Minuten.",
+            "Spiele ein ruhiges Lied zum Abendessen.",
+        ],
+    },
+    "en": {
+        "intro": "I am now learning your voice on this device. I will read out five sentences, please repeat each one.",
+        "sentence": "Sentence {n} of {total}: {sentence}",
+        "retry": "I did not catch that, please repeat the sentence.",
+        "test": "Almost done. Please say any sentence so I can test it.",
+        "done": "Done, your voice has been saved for this device.",
+        "aborted": "Enrollment was cancelled. Nothing was saved.",
+        "save_failed": "The voice samples could not be saved.",
+        "sentences": [
+            "The sun is shining over the whole house today.",
+            "Please turn on the light in the living room.",
+            "What will the weather be like tomorrow afternoon?",
+            "Set a timer for ten minutes.",
+            "Play a quiet song for dinner.",
+        ],
+    },
+}
+
+
+def enroll_texts(language: Optional[str]) -> dict:
+    """Texts for the device enrollment in the given language (German fallback)."""
+    return ENROLL_DEVICE_TEXTS.get(normalize_language(language), ENROLL_DEVICE_TEXTS[DEFAULT_LANGUAGE_CODE])

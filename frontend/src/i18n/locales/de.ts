@@ -480,6 +480,7 @@ const de = {
         "Nimm deine Stimme auf, damit Alice dich an Sprachgeraeten automatisch erkennt. Du kannst die Aufnahme jederzeit erneuern.",
       voiceEnrollButton: "Stimme aufnehmen",
       voiceEnrollSaved: "Stimmregistrierung gespeichert",
+      voiceEnrollDeviceButton: "Am Gerät einlernen",
     },
 
     theme: {
@@ -863,6 +864,65 @@ const de = {
       deleteTitle: "Stimmprofil loeschen",
       deleteDesc:
         "Das Stimmprofil von {{name}} wird dauerhaft entfernt. Der Nutzer wird an Sprachgeraeten nicht mehr automatisch erkannt, bis die Stimme neu registriert wird.",
+    },
+
+    voiceSamples: {
+      title: "Meine Stimmproben",
+      webapp: "WebApp",
+      unknownDevice: "Unbekanntes Gerät",
+      count_one: "{{count}} Probe",
+      count_other: "{{count}} Proben",
+      deleteAria: "Stimmproben von {{name}} löschen",
+      deleteTitle: "Stimmproben löschen",
+      deleteDesc: "Die Stimmproben von „{{name}}“ werden dauerhaft entfernt. Andere Proben bleiben erhalten.",
+      deleted: "Stimmproben gelöscht",
+      deleteError: "Die Stimmproben konnten nicht gelöscht werden.",
+    },
+
+    deviceEnroll: {
+      title: "Am Gerät einlernen",
+      desc: "Wähle ein Sprachgerät und sag dort das Wake-Word. Alice sagt dir fünf Sätze zum Nachsprechen an und testet am Ende deine Stimme.",
+      deviceLabel: "Gerät",
+      devicePlaceholder: "Gerät wählen",
+      noDevices: "Es sind keine Geräte eingerichtet.",
+      start: "Einlernen starten",
+      cancel: "Abbrechen",
+      retry: "Neu starten",
+      sayWakeWord: "Sag jetzt am Gerät „{{device}}“ das Wake-Word.",
+      secondsLeft_one: "(noch {{count}} Sekunde)",
+      secondsLeft_other: "(noch {{count}} Sekunden)",
+      recording: "Sätze nachsprechen",
+      testing: "Probesatz am Gerät sprechen",
+      saving: "Wird gespeichert …",
+      saved: "Deine Stimme wurde für dieses Gerät gespeichert.",
+      nothingSaved: "Es wurde nichts gespeichert.",
+      result: {
+        score: "Dein Wert",
+        second: "Zweitbester Nutzer",
+        none: "keiner",
+        threshold: "Schwelle des Geräts",
+        recognized: "Würdest du erkannt?",
+        yes: "Ja",
+        no: "Nein",
+        hintNotRecognized: "Die Proben sind gespeichert. Passe die Schwelle des Geräts an oder lerne neu ein.",
+      },
+      reasons: {
+        expired_waiting: "Am Gerät ist nichts angekommen, das Zeitfenster ist abgelaufen.",
+        expired_running: "Das Zeitfenster ist abgelaufen.",
+        cancelled: "Das Einlernen wurde abgebrochen.",
+        disconnected: "Die Verbindung zum Gerät ist abgebrochen.",
+        too_many_failures: "Ein Satz wurde dreimal nicht verstanden.",
+        save_failed: "Die Proben konnten nicht gespeichert werden.",
+        restarted: "Der Ablauf wurde unterbrochen (Gateway neu gestartet).",
+        error: "Beim Einlernen ist ein Fehler aufgetreten.",
+      },
+      errors: {
+        loadDevices: "Die Geräte konnten nicht geladen werden.",
+        busy: "Das Gerät ist gerade belegt.",
+        unavailable: "Die Sprecher-Erkennung ist nicht verfügbar.",
+        forbidden: "Das Einlernen am Gerät ist für dich nicht freigegeben.",
+        start: "Das Einlernen konnte nicht gestartet werden.",
+      },
     },
 
     voiceEnroll: {

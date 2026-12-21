@@ -3,8 +3,9 @@ Speaker identification using SpeechBrain ECAPA-TDNN (PROJ-43).
 
 The model is loaded once at startup on the TITAN X GPU. Per-turn: extract a
 192-D embedding from WAV audio, then compute cosine similarity against every
-stored sample in the DB. The user whose sample set yields the highest average
-similarity wins — provided it clears SPEAKER_THRESHOLD.
+stored sample of each user (PROJ-103: the samples of the current device if the
+user has any, else all; score = mean of the best 3). The best user wins if it
+clears the (per-device) threshold and the minimum margin to the runner-up.
 
 All heavy computation (model inference) runs in the asyncio thread pool so
 it does not block the event loop.
@@ -14,9 +15,12 @@ from __future__ import annotations
 import asyncio
 import io
 import logging
+from dataclasses import dataclass
 from typing import Optional
 
 import numpy as np
+
+from . import config
 
 logger = logging.getLogger("alice-speech-gateway.speaker_id")
 
@@ -122,52 +126,105 @@ def _cosine(a: np.ndarray, b: np.ndarray) -> float:
     return float(np.dot(a, b) / (na * nb))
 
 
-def identify(
+@dataclass(frozen=True)
+class Decision:
+    """Outcome of one speaker decision (PROJ-103). user_id is None → guest."""
+
+    user_id: Optional[str]
+    display_name: Optional[str]
+    best_user: Optional[str]
+    best_score: float
+    second_user: Optional[str]
+    second_score: Optional[float]
+    margin: Optional[float]  # best - second, None with a single enrolled user
+    threshold: float
+    min_margin: float
+    scope: str  # "device" | "all" — which samples the best user was compared with
+    recognized: bool
+
+    @property
+    def confidence(self) -> float:
+        return self.best_score
+
+
+def user_score(
+    query: np.ndarray, samples: list[dict], device_source: Optional[str]
+) -> Optional[tuple[float, str]]:
+    """
+    Score of one user: mean of the best TOP_K similarities (all samples if
+    fewer). Samples of the current device are used alone when the user has any
+    (AK-12), otherwise all of them. Returns (score, scope) or None without samples.
+    """
+    own = [s for s in samples if device_source and s["source"] == device_source]
+    scope = "device" if own else "all"
+    used = own or samples
+    if not used:
+        return None
+    sims = sorted((_cosine(query, np.array(s["embedding"])) for s in used), reverse=True)
+    top = sims[: config.SPEAKER_TOP_K]
+    return float(np.mean(top)), scope
+
+
+def decide(
     query: np.ndarray,
     profiles: list[dict],
+    device_source: Optional[str],
     threshold: float,
-) -> tuple[Optional[str], float, Optional[str]]:
+    min_margin: float,
+) -> Decision:
     """
-    Find the best matching user for a query embedding.
+    PROJ-103 decision rule on a query embedding.
 
-    profiles: list of {"user_id": str, "display_name": str, "embeddings": [[float, ...]]}
-    Returns (user_id, confidence, display_name). user_id is None if no profile
-    clears the threshold.
+    profiles: [{"user_id", "display_name", "samples": [{"embedding", "source"}]}]
+    Recognised only if the best user reaches `threshold` and beats the
+    runner-up by at least `min_margin` (no margin check with a single user).
     """
-    best_user_id: Optional[str] = None
-    best_display_name: Optional[str] = None
-    best_score = 0.0
-
+    scored: list[tuple[float, str, str, str]] = []  # (score, user_id, name, scope)
     for profile in profiles:
-        stored: list[list[float]] = profile.get("embeddings") or []
-        if not stored:
+        res = user_score(query, profile.get("samples") or [], device_source)
+        if res is None:
             continue
-        scores = [_cosine(query, np.array(emb)) for emb in stored]
-        avg = float(np.mean(scores))
-        if avg > best_score:
-            best_score = avg
-            best_user_id = profile["user_id"]
-            best_display_name = profile.get("display_name") or profile["user_id"]
+        scored.append((res[0], profile["user_id"], profile.get("display_name") or profile["user_id"], res[1]))
+    scored.sort(key=lambda t: t[0], reverse=True)
 
-    if best_score >= threshold:
-        return best_user_id, best_score, best_display_name
-    return None, best_score, None
+    if not scored:
+        return Decision(None, None, None, 0.0, None, None, None, threshold, min_margin, "all", False)
+
+    best = scored[0]
+    second = scored[1] if len(scored) > 1 else None
+    margin = best[0] - second[0] if second else None
+    recognized = best[0] >= threshold and (margin is None or margin >= min_margin)
+    return Decision(
+        user_id=best[1] if recognized else None,
+        display_name=best[2] if recognized else None,
+        best_user=best[1],
+        best_score=best[0],
+        second_user=second[1] if second else None,
+        second_score=second[0] if second else None,
+        margin=margin,
+        threshold=threshold,
+        min_margin=min_margin,
+        scope=best[3],
+        recognized=recognized,
+    )
 
 
 async def identify_from_audio(
     wav_bytes: bytes,
     profiles: list[dict],
+    device_source: Optional[str],
     threshold: float,
-) -> tuple[Optional[str], float, Optional[str]]:
+    min_margin: float,
+) -> Optional[Decision]:
     """
-    Extract embedding from wav_bytes and identify the speaker.
+    Extract the embedding from wav_bytes and decide who spoke (PROJ-103).
 
-    Returns (user_id, confidence, display_name).
-    user_id is None when no match clears the threshold or the model is unavailable.
+    Returns None when the model is unavailable, nobody is enrolled or the
+    embedding failed — the caller treats that as a guest turn.
     """
     if not is_ready() or not profiles:
-        return None, 0.0, None
+        return None
     embedding = await extract_embedding(wav_bytes)
     if embedding is None:
-        return None, 0.0, None
-    return identify(embedding, profiles, threshold)
+        return None
+    return decide(embedding, profiles, device_source, threshold, min_margin)

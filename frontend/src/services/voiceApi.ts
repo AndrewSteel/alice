@@ -22,7 +22,58 @@ export interface VoiceProfile {
   display_name: string | null;
   role: string;
   sample_count: number;
+  sources: VoiceSampleSource[];
   created_at: string | null;
+}
+
+/** One group of voice samples (PROJ-103): WebApp, a known device, or a device no longer configured. */
+export interface VoiceSampleSource {
+  source: string;
+  kind: "webapp" | "device" | "unknown_device";
+  name: string | null;
+  count: number;
+  recorded_at: string | null;
+}
+
+export interface VoiceDevice {
+  id: string;
+  name: string;
+  room: string;
+}
+
+export type DeviceSessionState =
+  | "none"
+  | "waiting"
+  | "recording"
+  | "testing"
+  | "saving"
+  | "done"
+  | "aborted";
+
+export interface DeviceSession {
+  state: DeviceSessionState;
+  device_id?: string;
+  device_name?: string;
+  step?: number;
+  total?: number;
+  sentence?: string | null;
+  /** Why the flow ended: expired_waiting, expired_running, cancelled, disconnected, too_many_failures, save_failed, error. */
+  reason?: string | null;
+  result?: {
+    score: number;
+    second_score: number | null;
+    threshold: number;
+    min_margin: number;
+    recognized: boolean;
+  } | null;
+  expires_in?: number | null;
+}
+
+/** Error carrying the HTTP status so callers can map it to translated text. */
+export class VoiceApiError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+  }
 }
 
 // ---------- API Functions ----------
@@ -143,4 +194,50 @@ export async function setVoiceEnrollmentAllowed(
   if (!res.ok) {
     throw new Error(`Serverfehler (${res.status}) beim Aendern der Berechtigung.`);
   }
+}
+
+// ---------- PROJ-103: samples per source and re-enrollment at a device ----------
+
+async function call(path: string, init?: RequestInit): Promise<Response> {
+  let res: Response;
+  try {
+    res = await fetchWithAuth(`${SPEECH_BASE}${path}`, init);
+  } catch {
+    throw new VoiceApiError(0, "network");
+  }
+  if (!res.ok) throw new VoiceApiError(res.status, `HTTP ${res.status}`);
+  return res;
+}
+
+/** Own sample sources (WebApp / devices). */
+export async function getMySamples(): Promise<VoiceSampleSource[]> {
+  return (await call("/me/samples")).json();
+}
+
+/** Deletes only the samples of one source. */
+export async function deleteMySamples(source: string): Promise<void> {
+  await call(`/me/samples?source=${encodeURIComponent(source)}`, { method: "DELETE" });
+}
+
+/** Registered Voice PEs (needs allow_voice_enrollment). */
+export async function getVoiceDevices(): Promise<VoiceDevice[]> {
+  return (await call("/devices")).json();
+}
+
+/** Opens the 2 minute window at a device. 409 = device busy, 503 = speaker recognition unavailable. */
+export async function startDeviceSession(deviceId: string): Promise<DeviceSession> {
+  return (
+    await call("/device-session", {
+      method: "POST",
+      body: JSON.stringify({ device_id: deviceId }),
+    })
+  ).json();
+}
+
+export async function getDeviceSession(): Promise<DeviceSession> {
+  return (await call("/device-session")).json();
+}
+
+export async function cancelDeviceSession(): Promise<void> {
+  await call("/device-session/cancel", { method: "POST" });
 }
