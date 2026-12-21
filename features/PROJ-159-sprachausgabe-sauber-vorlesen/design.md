@@ -89,3 +89,14 @@ Stück gesprochen wird und welche Einträge der Tabelle Phonon schon kennt, dana
 
 Keine. Zusätzlich über AK-21/22 hinaus: km, kg, m², °C, EUR auch auf Englisch („kilometers“, „kilograms“, „square meters“,
 „degrees Celsius“, „euros“).
+
+## Deployment
+
+**Datum:** 2026-12-21 (PR #90). `.env` ergänzt, `sync-compose`, `alice-speech-gateway` neu gebaut, nginx neu geladen. Kein Schema-Update, keine n8n-Workflows, kein Frontend. Container gesund, Logs ohne Fehler.
+
+**Live-Tests (Voice PE):**
+- AK-31: ✅ (vertretbar) Daten kommen meistens am Stück. Die Satztrennung trennt sie nicht mehr. Einzelne Pausen kommen von der Aussprache durch Phonon.
+- AK-32: ✅ „€“ wird als „Euro“ gesprochen, Tausenderpunkte werden nicht mitgelesen. Auffällig: „183,20 €“ wird zu „hundertdreiundachtzig Komma zwanzig Euro“ statt dem üblichen „hundertdreiundachtzig Euro zwanzig“. Zahlen bleiben laut Spec bei Phonon (Außerhalb des Umfangs), deshalb kein Fehler von PROJ-159.
+- AK-33: ✅ Antwort auf „Vielen Dank.“: Ein Satz ohne sprechbaren Text wurde übersprungen (Log „TTS sentence skipped: no speakable text“). Die Sitzung lief weiter, und die Folgefrage „Wie spät ist es?“ wurde beantwortet.
+- AK-34: ✅ „Dr.“ → „Doktor“ und „z. B.“ → „zum Beispiel“ werden fließend gesprochen (Log „cleaned … -> …“). Bei „„Dr.“-Titel“ war eine Pause hörbar. Laut Log ging der Text als ein Satz an die Sprachausgabe („„Doktor“-Titel gibt es …“). Die Pause kommt also von der Aussprache der Anführungszeichen durch Phonon, nicht von der Satztrennung.
+- Beobachtung, nicht PROJ-159: Bei „Sage bitte wörtlich, ich gehe zu Dr. Müller.“ lief die erste Runde mit Suchpflicht rund 2,5 Minuten (13:23:50 → 13:26:17). Danach antwortete der Notversuch aus PROJ-165. Das Gateway hat den Satz um 13:26:29 an die Sprachausgabe gegeben, auf dem Voice PE kam aber nichts an, vermutlich weil das Gerät nicht mehr wartete. Die Ursache ist die Suchpflicht für eine Nicht-Datenfrage (PROJ-151/165), nicht die Sprachaufbereitung.
