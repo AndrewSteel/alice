@@ -332,7 +332,8 @@ class VoicePipeline:
                     # alice-agent; it is just not spoken. The greeting
                     # stays on the LLM path (its purpose there is to signal who
                     # was recognised before a longer answer).
-                    if event.text == "HA_FAST":
+                    # PROJ-167: a fixed output (verbatim / repeat) must not be altered by a greeting either.
+                    if event.text in ("HA_FAST", "FIXED"):
                         greeting_pending = None
                 elif event.kind == "token":
                     if greeting_pending:

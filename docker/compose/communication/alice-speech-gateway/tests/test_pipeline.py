@@ -239,6 +239,19 @@ async def test_ha_fast_path_drops_first_turn_greeting(make_pipeline, captured, m
     assert spoken == "AUDIO[Rolladen Büro auf 40 Prozent gestellt.]"
 
 
+async def test_fixed_output_drops_first_turn_greeting(make_pipeline, captured, monkeypatch):
+    """PROJ-167 AK-14: a fixed output (verbatim / repeat) is spoken without a greeting."""
+    monkeypatch.setattr(pipeline, "stream_reply", _fake_stream([
+        ChatEvent("path", "FIXED"),
+        ChatEvent("token", "Ich gehe zu Dr. Müller."),
+        ChatEvent("done"),
+    ]))
+    p = make_pipeline(FakeSTT("Sag wörtlich ich gehe zu Dr. Müller"))
+    await p.run_text_turn("Sag wörtlich ich gehe zu Dr. Müller", speaker_display_name="Andrew", is_first_turn=True)
+    spoken = b"".join(captured["audio"]).decode()
+    assert "Hallo" not in spoken
+
+
 async def test_llm_path_keeps_first_turn_greeting_via_thinking(make_pipeline, captured, monkeypatch):
     monkeypatch.setattr(pipeline, "stream_reply", _fake_stream([
         ChatEvent("path", "LLM_ONLY"),

@@ -26,7 +26,7 @@ from fastapi.responses import Response, StreamingResponse
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel, Field, field_validator
 
-from . import (admin_dashboard, steps, calendar_tools, ha_path, ha_tool, liveness, lists_replies, lists_tools, mcp_client, memory,
+from . import (admin_dashboard, fixed_reply, steps, calendar_tools, ha_path, ha_tool, liveness, lists_replies, lists_tools, mcp_client, memory,
                mcp_guard, metrics, streaming, tools)
 from . import timer_scheduler as _timer_scheduler
 from . import timers as _timers
@@ -365,7 +365,7 @@ async def _persist_and_record_metrics(
     tool_results_meta = {
         "path_taken": path_label,
         "latency_ms": latency_ms,
-        "llm_used": path_label != "HA_FAST",
+        "llm_used": path_label not in ("HA_FAST", "FIXED"),
         "usage": usage,
     }
     try:
@@ -388,7 +388,7 @@ async def _persist_and_record_metrics(
                 tool_results=tool_results_meta,
                 token_count=int(usage.get("completion_tokens") or 0),
             )
-            if final_text:
+            if final_text and path_label != "FIXED":    # PROJ-167: a fixed output starts no LLM run
                 if await memory.session_needs_title(session_id):
                     asyncio.create_task(
                         memory.generate_title_async(session_id, user_message, final_text)
@@ -475,6 +475,23 @@ async def stream_chat_endpoint(
         # PROJ-154: reserves the LLM in the gateway with the first LLM call of this request
         reservation = streaming.Reservation()
         try:
+            # PROJ-167 — verbatim and repeat orders: fixed output, no LLM, no tools. Checked before the
+            # open-question lookups so an open calendar / lists dialog or a confirmation stays untouched.
+            last_said = next((m["content"] for m in reversed(history)
+                              if m["role"] == "assistant" and (m["content"] or "").strip()), None)
+            fixed = fixed_reply.classify(user_message, last_said, lang,
+                                         voice=bool(source and (source == "esphome" or source.startswith("esphome:"))))
+            if fixed is not None:
+                path_label = "FIXED"
+                final_text = fixed.text
+                usage = {"prompt_tokens": 0, "completion_tokens": len(fixed.text)}
+                logger.info("fixed output", extra={**log_extra, "kind": fixed.kind, "length": len(fixed.text)})
+                yield b'data: {"type":"path","path":"FIXED"}\n\n'
+                yield f'data: {{"type":"token","content":{json.dumps(fixed.text, ensure_ascii=False)}}}\n\n'.encode("utf-8")
+                yield f'data: {{"type":"done","usage":{json.dumps(usage)}}}\n\n'.encode("utf-8")
+                yield b"data: [DONE]\n\n"
+                return
+
             # PROJ-87 — calendar requests and replies to an open calendar
             # question must not be captured by the HA fast path.
             open_question = calendar_tools.take_open_question(session_id)
