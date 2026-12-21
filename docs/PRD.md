@@ -59,7 +59,7 @@ Ein vollständiger Neuaufbau aller Daten aus den Originalen ist ausdrücklich ak
 | P1 | Lebenszeichen im Chat-Stream bei langer Prompt-Verarbeitung (PROJ-156) | 4.4 | Deployed |
 | P1 | Erfundene Whisper-Texte in der Folgefrage verwerfen (PROJ-157) | 4.4 | Deployed |
 | P2 | Timer-Schnellweg nur mit Timer-Bezug (PROJ-158) | 4.4 | Verworfen (aufgegangen in PROJ-164) |
-| P2 | Sprachausgabe sauber vorlesen — Satztrennung an Daten und Abkürzungen, kein Markdown, keine Emojis (PROJ-159) | 4.4 | Roadmap |
+| P2 | Sprachausgabe sauber vorlesen — Satztrennung an Daten und Abkürzungen, kein Markdown, keine Emojis (PROJ-159) | 4.4 | Planned |
 | P1 | Sprecher-Erkennung verbessern — hochgestuft nach Live-Test PROJ-157/165, aus Phase 3.3 übernommen (PROJ-103) | 4.4 | Roadmap |
 | P1 | Empfängerliste in `search_emails` nur bei Empfängersuche — keine gekürzten Antworten bei Rundmails (PROJ-160) | 4.4 | Deployed |
 | P1 | Planung und Sub-Agents (PROJ-148) | 4.4 | Verworfen |
