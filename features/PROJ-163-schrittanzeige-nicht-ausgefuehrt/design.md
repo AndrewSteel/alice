@@ -51,3 +51,11 @@ Der Weg zum LLM (`result_for_llm`, Tool-Nachricht) und die Metrik `outcome` blei
 
 `test_ha_tool.py`/`test_steps.py` (Agent): jeder Fall AK-1–14, Stream-Felder, LLM-Nachricht unverändert,
 Laufzeit des Schnellweg-Schritts. Frontend: Build (`npm run build`) und Typprüfung.
+
+## Deployment
+
+**Datum:** 2026-12-21 (PR #88). `sync-compose`, `alice-agent` neu gebaut, nginx neu geladen, Frontend deployt. Kein Schema-Update, keine n8n-Workflows. Health von `alice-agent` grün, Logs ohne Fehler.
+
+**Live-Tests:**
+- AK-23: Live nicht prüfbar. In der WebApp gibt es nur `haushalt`-Nutzer, und die haben Steuerberechtigung. Abgedeckt durch die Factory-Tests (`test_single_rejections_have_reason`, Stream-Test mit `denied`).
+- AK-24: ✅ Die Raum-Rückfrage des Schnellwegs zeigt in der WebApp „Nicht ausgeführt: Raum fehlt“.
