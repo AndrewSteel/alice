@@ -46,7 +46,7 @@ class _JsonFormatter(logging.Formatter):
             "logger": record.name,
             "msg": record.getMessage(),
         }
-        for k in ("session_id", "user_id", "latency_ms", "path"):
+        for k in ("session_id", "user_id", "latency_ms", "path", "kind", "length"):    # kind/length: PROJ-167 AK-19
             v = getattr(record, k, None)
             if v is not None:
                 payload[k] = v

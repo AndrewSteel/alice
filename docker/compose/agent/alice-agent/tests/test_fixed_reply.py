@@ -71,3 +71,14 @@ def test_speech_order_no_search(message):
 ])
 def test_question_in_order_form_keeps_search_duty(message):
     assert aq.needs_search(message) is True
+
+
+def test_fixed_output_log_line_carries_kind_and_length():
+    """AK-19: the formatted log line (not only the record) shows kind and length, never the text."""
+    import json
+    import logging
+    from app import main
+    rec = logging.LogRecord("alice-agent", logging.INFO, __file__, 1, "fixed output", None, None)
+    rec.kind, rec.length = fr.VERBATIM, 23
+    line = json.loads(main._JsonFormatter().format(rec))
+    assert line["kind"] == fr.VERBATIM and line["length"] == 23
