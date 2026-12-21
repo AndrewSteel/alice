@@ -37,3 +37,21 @@ Sprechaufträge (sag/say + Wort, das keine Frageform einleitet, sowie Wörtlich-
 
 - Auch Wörtlich-Aufträge mit Datenwörtern im Text (AK-3) laufen fest, weil `classify` vor jeder Suchlogik greift.
 - Wiederholung greift auf die gespeicherte Nachricht zurück; der Wortlaut für die Sprache ist die gespeicherte (ggf. schon bereinigte) Fassung.
+
+## Deployment
+
+**Datum:** 2026-12-21 (PR #96, Fix `25b10be`). `sync-compose`, `alice-agent` und `alice-speech-gateway` neu gebaut, nginx neu geladen. Kein Schema-Update, keine neue Umgebungsvariable, keine n8n-Workflows, kein Frontend. Container gesund, Logs ohne Fehler.
+
+**Tests auf dem gemergten Stand:**
+- `alice-agent`: 849 passed (nach dem Fix, mit neuem Test auf die formatierte Logzeile).
+- `alice-speech-gateway` (Wegwerf-Container aus dem neuen Image, weil `factory-verify` das Gateway überspringt): `test_pipeline.py` 11 passed, darunter der neue Test zur Begrüßung. Insgesamt 335 passed, 9 failed in `test_config.py` und `test_wyoming_transport.py` (`Device.__init__() got an unexpected keyword argument 'user_id'`). Diese Dateien ändert PROJ-167 nicht, die Fehler bestanden schon vorher und sind ein eigener Fix.
+
+**Fix nach dem Deploy (AK-19):** Der JSON-Formatter in `main.py` übernimmt nur eine feste Liste von Extra-Feldern, `kind` und `length` fehlten deshalb in der Logzeile „fixed output“. Der Unit-Test prüfte nur den Log-Record. Behoben in `25b10be`: Beide Felder stehen in der Liste, ein Test prüft die formatierte Ausgabe.
+
+**Live-Tests:**
+- AK-20: ✅ Voice PE „Sage bitte wörtlich, ich gehe zu Dr. Müller.“: Satz ohne Begrüßung gesprochen, `path=FIXED`, 105 ms.
+- AK-21: ✅ Voice PE „Wiederhole das bitte“ als Folgefrage: Antwort wortgleich wiederholt, `path=FIXED`, 27 ms, dieselbe Sitzung.
+- AK-22: ✅ WebApp „Sag mir, was die letzte Stromrechnung gekostet hat“: Runde 1 `tool_choice=required duty=search`, Antwort mit Quelle.
+- AK-12: ✅ WebApp-Wiederholung einer Antwort mit Quellenzeile zeigt dieselbe Quellenzeile (`kind=repeat`, 461 Zeichen).
+- AK-18: ✅ nebenbei belegt: Die Wiederholung in AK-21 lief für einen nicht erkannten Sprecher.
+- AK-19: ✅ nach dem Fix: Logzeile mit `kind=verbatim`, `length=21` für „Das Essen ist fertig.“, ohne Text.

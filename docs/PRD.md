@@ -72,7 +72,7 @@ Ein vollständiger Neuaufbau aller Daten aus den Originalen ist ausdrücklich ak
 | P1 | Schnellweg führt nur aus, was zum Satz passt — Richtung, Timer-Bezug, Domäne/Raum (PROJ-164) | 4.4 | Deployed |
 | P1 | Abgeschnittene LLM-Runde nicht wiederholen (PROJ-165) | 4.4 | Deployed |
 | P2 | Beträge natürlich vorlesen — „183 Euro 20“ statt „183 Komma 20 Euro“ (PROJ-166) | 4.4 | Deployed |
-| P2 | Sprech- und Wiederholaufträge: wörtlich und fest wiederholt, ohne Suchpflicht (PROJ-167) | 4.4 | Planned |
+| P2 | Sprech- und Wiederholaufträge: wörtlich und fest wiederholt, ohne Suchpflicht (PROJ-167) | 4.4 | Deployed |
 | P1 | Cloud-Recherche — Recherche-Sub-Agent, austauschbarer Provider, Start mit `claude -p` (PROJ-136) | 4.7 | Roadmap |
 | P2 | Cloud-Provider per API mit Budget-Stopp, Freigabe für `haushalt` (PROJ-137) | 4.7 | Roadmap |
 | P2 | Session-API + Session-Cleanup als Service (PROJ-138) | 4.5 | Roadmap |
