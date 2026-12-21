@@ -368,10 +368,12 @@ class HARouteDecision:
     status_parts: list[str] | None = None
     # True if every part is a status question (or noise): the LLM gets no switching tool.
     status_only: bool = False
+    # PROJ-164 — reason per rejected part ("direction", "time_reference", "timer_reference", "domain").
+    fit_reasons: list[str] | None = None
 
 
 async def decide_path(
-    message: str, client: httpx.AsyncClient, source: str | None = None
+    message: str, client: httpx.AsyncClient, source: str | None = None, check_fit: bool = True
 ) -> HARouteDecision:
     """
     Project decision: only HA_FAST vs LLM_ONLY (no HYBRID).
@@ -420,6 +422,29 @@ async def decide_path(
     any_error = any(i.weaviate_error for i in intents)
     all_matched = bool(intents) and all(i.matched for i in intents)
 
+    # PROJ-164 — a match that contradicts the wording is never executed: whole request goes to the LLM.
+    entity_index: list[tuple[str, str]] | None = None
+    if check_fit and all_matched and not any_error:
+        from . import fit_check
+        fit_reasons: list[str] = []
+        for p, i, tmr in zip(parts, intents, timer_actions):
+            names_entity = False
+            if tmr is None and i.domain != "timer" and fit_check.has_domain_keyword(p):
+                if entity_index is None:
+                    entity_index = await _load_entity_name_index()
+                names_entity = _text_names_entity(p, entity_index)
+            reason = fit_check.reject_reason(p, i.domain, i.service, tmr, names_entity)
+            if reason:
+                fit_reasons.append(reason)
+                logger.info("fast path skipped: %s (part=%r, domain=%s, service=%s)",
+                            reason, p, i.domain, i.service)
+        if fit_reasons:
+            return HARouteDecision(
+                path="LLM_ONLY", parts=parts, intents=intents,
+                area_targets=[None] * len(parts), timer_actions=timer_actions,
+                fit_reasons=fit_reasons,
+            )
+
     # --- PROJ-84 — area resolution per part ---
     device_room = parse_device_room(source)
     area_targets: list[AreaResolution | None] = [None] * len(parts)
@@ -427,7 +452,9 @@ async def decide_path(
     if all_matched and not any_error:
         needs_area = any(i.domain and i.domain != "timer" for i in intents)
         area_names = await _load_area_names() if needs_area else []
-        entity_index = await _load_entity_name_index() if needs_area else []
+        if needs_area and entity_index is None:
+            entity_index = await _load_entity_name_index()
+        entity_index = entity_index or []
         for idx, (p, intent) in enumerate(zip(parts, intents)):
             if not intent.domain or intent.domain == "timer":
                 continue
