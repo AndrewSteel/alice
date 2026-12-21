@@ -48,4 +48,22 @@ Keine.
 - Danach Live-Tests AK-26 bis AK-28 (siehe `qa-report.md`).
 
 ## Messwert AK-28
-Nach dem Deploy hier eintragen: Anzahl erkannter Turns am zweiten Voice PE ohne eigene Proben (Ziel ≥ 7 von 10): _offen_
+Nach dem Deploy hier eintragen: Anzahl erkannter Turns am zweiten Voice PE ohne eigene Proben (Ziel ≥ 7 von 10): _offen (Küche, noch nicht gemessen, Stand 2026-12-21)_
+
+## Deployment
+
+**Datum:** 2026-12-21 (PR #92). `sync-compose`, `alice-speech-gateway` neu gebaut, Frontend deployt, nginx neu geladen. Keine SQL-Migration (nur Kommentar in `sql/init-schema.sql`), keine n8n-Workflows. Gateway healthy, Speaker-Modell und DB geladen, Logs ohne Fehler. In `device-mapping.yaml` haben beide Geräte eine `id` (`kueche`, `buero`); Schwelle Büro nach Messung auf 0,58 gesenkt (Gateway neu gestartet), Küche weiter 0,75, `speaker_min_margin` überall 0,05.
+
+**Fehler beim Nachlernen am Gerät (offen, Umgehung bekannt):** Wer nach dem Wake-Word nur wartet, bekommt keine Sätze; nach 6 s bricht der Ablauf mit „Verbindung zum Gerät abgebrochen“ ab (Log: `reason=disconnected`). Ursache: Die Voice-PE-Firmware trennt nach `listen_timeout_ms` (6 s) ohne Sprache die Verbindung, ohne `audio-stop` zu senden (`devices/ha-voice-pe/components/wyoming_satellite/wyoming_satellite.cpp`); das Gateway wartet aber zuerst auf das Ende dieser ersten Aufnahme, bevor es die Einleitung spricht. Umgehung: direkt nach dem Wake-Word etwas sagen („Hey Jarvis, Stimme einlernen“). Vorgesehene Korrektur (`fix(PROJ-103)`): Hinweistext `settings.deviceEnroll.sayWakeWord`/`desc` in `de.ts`/`en.ts` entsprechend ergänzen.
+
+**Messwerte Büro (Live):**
+- Vor dem Nachlernen (nur WebApp-Proben): 0,17 und 0,58.
+- Nachlernen am Büro-Gerät: 5 Proben gespeichert, Probesatz 0,711 (bei Schwelle 0,75 „nicht erkannt“).
+- 10 Anfragen mit Schwelle 0,75: Werte 0,55–0,79, Median 0,66, 1 von 10 erkannt → Schwelle Büro auf 0,58.
+
+**Live-Tests:**
+- AK-26: ✅ mit Einschränkung (vom Nutzer akzeptiert). Anfragen ab etwa 2,5 s Sprache: 11 von 11 erkannt (Werte 0,60–0,76). Kurze Einzelanweisungen unter 2 s („Licht“, „Licht an“, „Licht aus“, VAD 1,2–1,6 s) werden nicht zuverlässig erkannt (0,14–0,50); Grenze des Verfahrens, keine Frage der Schwelle. Schwelle bleibt 0,58.
+- AK-27: ✅ 5 Tests mit fremder Stimme/Radio/TV, 0 erkannt, höchster Wert 0,305 (Abstand zur Schwelle 0,58 rund 0,28).
+- AK-28: ⏳ offen, Messung am Küchen-Gerät (ohne eigene Proben, Schwelle 0,75, 10 ganze Sätze) wird nachgeholt.
+
+**Nebenbefund:** Bei unerkanntem Sprecher sagt das Gateway im ersten Turn „Hallo Gast, was kann ich für dich tun?“, obwohl die Anfrage schon bearbeitet wird (Verhalten aus PROJ-43) → PROJ-168 (Roadmap).
