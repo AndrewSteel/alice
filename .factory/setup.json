@@ -4,7 +4,7 @@
   "checks": {
     "frontend-typecheck": "cd frontend && npx tsc --noEmit",
     "frontend-build": "cd frontend && npm run build",
-    "service-tests": "SKIP=alice-speech-gateway scripts/test-services.sh",
+    "service-tests": "scripts/test-services.sh",
     "n8n-workflows": "scripts/check-workflows.sh",
     "container-tests": "SKIP=alice-speech-gateway scripts/test-containers.sh",
     "node-services": "scripts/test-node-services.sh"
