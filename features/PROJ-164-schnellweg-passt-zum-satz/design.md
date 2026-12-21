@@ -23,3 +23,11 @@ Mehrdeutige Wörter („zu“, „ein“, „an der Decke“, „wenn“) lehnen
 
 ## Tests
 `tests/test_fit_check.py` (Regeln, Entscheidung, Log, Geschwindigkeit). Drei bestehende Test-Stubs (`test_status_question`, `test_ha_path_area`) lieferten einen Treffer, der nicht zum Satz passte (Licht → `switch`, „ausschalten“ → `turn_on`); sie wurden auf passende Treffer korrigiert.
+
+## Deployment
+Deployt am 2026-12-21 (PR #86): `alice-agent` neu gebaut, nginx neu geladen. Live-Tests per Voice PE, Sprecher jeweils nicht erkannt (anonymer Nutzer):
+- **AK-32:** Mechanismus bestanden: Das Licht wurde nicht geschaltet, die Anfrage ging an das LLM (`LLM_ONLY`). Abweichung: Den Log-Eintrag schrieb die ältere Automations-Sperre aus PROJ-150 („fast path skipped: automation request“, `main.py`), die vor den Prüfungen dieses Features greift, also keinen Eintrag nach AK-28. Die Antwort des LLM war wegen des nicht erkannten Sprechers (Gast-Kontext) nicht brauchbar. Inhalt der Antwort nach PROJ-103 erneut prüfen.
+- **AK-33:** Mechanismus bestanden: `fast path skipped: timer_reference (part='Bis zum nächsten Mal', domain=timer, service=timer.query)`, keine Timer-Antwort, `LLM_ONLY`. Die Antwort des LLM war wie bei AK-32 wegen des nicht erkannten Sprechers nicht brauchbar; nach PROJ-103 erneut prüfen.
+- **AK-34:** bestanden: `fast path skipped: domain (part='Mach es mal heller', domain=switch, service=switch.turn_off)`, nichts geschaltet.
+- **AK-35:** bestanden: drei Befehle über `HA_FAST` (56–140 ms), keine Ablehnungs-Einträge.
+- **AK-14:** durch AK-32 nicht belegt (andere Sperre griff zuerst, Gast-Kontext); offen bis nach PROJ-103.
