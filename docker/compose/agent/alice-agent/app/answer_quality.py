@@ -14,7 +14,7 @@ import re
 import unicodedata
 from typing import Any
 
-from . import mcp_guard
+from . import fixed_reply, mcp_guard
 
 # --------------------------------------------------------------------------------------------------------------
 # Pre-decision "own data or not"
@@ -79,6 +79,8 @@ def needs_search(message: str) -> bool:
     if not text or mcp_guard.is_confirmation(message):    # PROJ-150: "ja" answers Alice, it asks nothing
         return False
     if is_pleasantry(text):    # PROJ-165: a thanks is answered freely, no search
+        return False
+    if fixed_reply.is_speech_order(message):    # PROJ-167: "Sag bitte Hallo zu Oma" is no question about data
         return False
     if _OWN_DATA.search(text):
         return True
