@@ -252,6 +252,29 @@ def test_detect_action_create_variants_and_fallback(msg, tools):
     assert ct.force_decision(msg, None) == tools
 
 
+# PROJ-151 live 2026-12-22: "Termin" in a request about a mail forced the calendar, the mail was never searched
+@pytest.mark.parametrize("msg", [
+    "In den Mails ist eine Auftragsbestätigung von Vergölst. Trage den darin enthaltenen Termin in meinen "
+    "Kalender ein.",
+    "Woher stammt dieser Termin? Der ist falsch. Prüfe die Mails. Da muss ein Termin für den 30.12.2026 "
+    "vorhanden sein.",
+    "Suche den Termin der Firma Vergölst in den Emails.",
+])
+def test_appointment_from_the_archive_is_not_forced_to_the_calendar(msg):
+    assert ct.force_decision(msg, None, archive_access=True) is None
+    assert ct.force_decision(msg, None) is not None        # without archive access the calendar stays forced
+
+
+@pytest.mark.parametrize("msg", ["Wann ist mein nächster Termin?", "Trage morgen um 10 Uhr Zahnarzt in den Kalender ein"])
+def test_plain_calendar_requests_stay_forced_with_archive_access(msg):
+    assert ct.force_decision(msg, None, archive_access=True) is not None
+
+
+def test_open_question_wins_over_archive_words():
+    assert ct.force_decision("Den aus der Mail", ("ambiguous", "calendar_update_event"),
+                             archive_access=True) == ["calendar_update_event"]
+
+
 def test_unclear_request_offers_create_and_list():
     tl, choice = ct.round_tools([], ct.CalendarTurn(
         enabled=True, force_tool=["calendar_create_event", "calendar_list_events"]), 1)

@@ -257,3 +257,32 @@ def test_bare_confirmation_needs_no_search(msg):
 
 def test_yes_with_a_real_question_still_searches():
     assert aq.needs_search("Ja, und wie hoch war die letzte Stromrechnung?")
+
+
+def test_appointment_from_a_mail_searches_first_then_creates(monkeypatch):
+    """Live 2026-12-22: "Termin" forced calendar_create_event in round 1 and the date was invented."""
+    from app import calendar_tools
+    msg = ("In den Mails ist eine Auftragsbestätigung von Vergölst. Trage den darin enthaltenen Termin in "
+           "meinen Kalender ein.")
+    ct = calendar_tools.CalendarTurn(enabled=True, session_id="s", turn=1, lang="de",
+                                     force_tool=calendar_tools.force_decision(msg, None, archive_access=True))
+    cal_calls = []
+
+    async def fake_cal(name, args, client, turn):
+        cal_calls.append((name, args))
+        return {"status": "created", "event": {"title": "Vergölst", "date": "2026-12-30", "all_day": False,
+                                               "start_time": "09:00", "calendar": "Privat"}}
+    monkeypatch.setattr(calendar_tools, "execute", fake_cal)
+    out, calls = run(monkeypatch, msg,
+                     [_tool_call_round("search_emails", {"query": "Vergölst Auftragsbestätigung"}),
+                      _tool_call_round("calendar_create_event", {"title": "Vergölst", "date": "2026-12-30",
+                                                                 "start_time": "09:00"})],
+                     {"search_emails": {"kind": "email", "results": [
+                         {"source_id": "m1", "title": "Auftragsbestätigung Vergölst 30.12.2026 09:00"}]}},
+                     calendar=ct)
+    first, second = _FakeLLMClient.payloads
+    assert first["tool_choice"] == "required" and "search_emails" in names(first)
+    assert not any(n.startswith("calendar_") for n in names(first))
+    assert "calendar_create_event" in names(second) and second.get("tool_choice") != "required"
+    assert calls[0][0] == "search_emails"
+    assert cal_calls == [("calendar_create_event", {"title": "Vergölst", "date": "2026-12-30", "start_time": "09:00"})]

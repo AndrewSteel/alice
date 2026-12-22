@@ -613,7 +613,8 @@ async def stream_chat_endpoint(
                         )
                     calendar_turn.lang = (profile.get("preferences") or {}).get("sprache") or "de"
                     if calendar_turn.enabled:
-                        calendar_turn.force_tool = calendar_tools.force_decision(user_message, open_question)
+                        calendar_turn.force_tool = calendar_tools.force_decision(
+                            user_message, open_question, archive_access=archive_ok)
                     if calendar_turn.prompt_lines:
                         llm_system_prompt = system_prompt + "\n" + "\n".join(calendar_turn.prompt_lines)
                 except Exception as exc:

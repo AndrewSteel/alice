@@ -27,6 +27,8 @@ from typing import Any
 
 import httpx
 
+from . import answer_quality
+
 logger = logging.getLogger("alice-agent.calendar")
 
 CALENDAR_URL = os.environ.get("CALENDAR_URL", "").strip().rstrip("/")
@@ -171,7 +173,8 @@ def bypass_fast_path(message: str, open_question: tuple[str, str] | None) -> boo
     return open_question is not None or is_calendar_intent(message)
 
 
-def force_decision(message: str, open_question: tuple[str, str] | None) -> list[str] | None:
+def force_decision(message: str, open_question: tuple[str, str] | None,
+                   archive_access: bool = False) -> list[str] | None:
     """The calendar tool(s) the first LLM round must choose from, or None."""
     if open_question is not None:
         status, tool = open_question
@@ -182,6 +185,11 @@ def force_decision(message: str, open_question: tuple[str, str] | None) -> list[
             return ["calendar_confirm_delete"] if _AFFIRMATIVE_RE.match(message or "") else None
         return [tool]
     if is_calendar_intent(message):
+        # PROJ-151: an appointment taken from the archive ("Termin aus der Mail …") starts with the search
+        # duty; the calendar tools stay available in the later rounds (live 2026-12-22: forced create
+        # without the mail invented the date).
+        if archive_access and answer_quality.needs_search(message):
+            return None
         return detect_action(message)
     return None
 
