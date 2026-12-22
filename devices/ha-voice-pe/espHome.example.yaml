@@ -90,7 +90,7 @@ substitutions:
 # Official HA Voice PE firmware as the base. Pin to a release tag instead of
 # @main before flashing (see the firmware-update procedure above).
 packages:
-  nabu_casa.voice_pe: github://esphome/home-assistant-voice-pe/home-assistant-voice.yaml@26.4.0
+  nabu_casa.voice_pe: github://esphome/home-assistant-voice-pe/home-assistant-voice.yaml@26.9.0
 
 esphome:
   name: ${name}
@@ -144,7 +144,7 @@ wyoming_satellite:
 # -----------------------------------------------------------------------------
 # Dual wakeword.
 #
-# The @26.4.0 package declares micro_wake_word (id: mww) with on_wake_word_detected.
+# The @26.9.0 package declares micro_wake_word (id: mww) with on_wake_word_detected.
 # ESPHome MERGES automation triggers — it does NOT replace them. So we only add
 # the hey_jarvis intercept here; the package handler keeps running for all wake words.
 #

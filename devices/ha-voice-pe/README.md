@@ -29,6 +29,9 @@ components/wyoming_satellite/       # custom Wyoming TCP-client component (C++)
 - A machine with the **ESPHome CLI** (`pip install esphome`, or the ESPHome
   Builder add-on in HA). Version should match the one the device currently runs
   — check **Settings → Add-ons → ESPHome** or `esphome version`.
+  The pinned package `home-assistant-voice-pe@26.9.0` needs ESPHome ≥ 2026.6.0
+  (checked with 2026.12.2). The older `@26.4.0` overrode ESPHome components with
+  forks and fails on ESPHome 2026.12 with "Platform missing … stm32".
 - A `secrets.yaml` next to `espHome.yaml` (or your global ESPHome secrets) with:
   ```yaml
   wifi_ssid: "<your SSID>"
