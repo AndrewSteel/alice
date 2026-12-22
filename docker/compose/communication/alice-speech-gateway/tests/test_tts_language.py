@@ -349,3 +349,22 @@ async def test_empty_answer_still_announces_failure(spoken, profiles, monkeypatc
     monkeypatch.setattr(pipeline, "stream_reply", _reply(ChatEvent("done")))
     await _pipe("u-de").run_turn(b"x" * 100)
     assert spoken == [(config.SPEECH_ERRORS["ai_failed"], "de")]
+
+
+async def test_guest_greeting_waiting_message_has_no_question(spoken, profiles, monkeypatch):
+    """PROJ-168 AK-1/AK-2: guest greeting is exact, then the LLM reply follows."""
+    monkeypatch.setattr(pipeline, "stream_reply", _reply(
+        ChatEvent("thinking_start", "du"), ChatEvent("token", "Sure."), ChatEvent("done"),
+    ))
+    p = _pipe("u-en", jwt_factory=lambda uid: f"jwt-{uid}")
+    await p.run_text_turn("hi", speaker_user_id=None, speaker_display_name=None,
+                          is_first_turn=True)
+    assert spoken[0] == ("Hallo Gast, einen Moment…", "de")
+    assert spoken[1][0] == "Sure."
+
+
+def test_greeting_texts_have_no_question():
+    """PROJ-168 AK-9."""
+    for text in config.SPEECH_GREETING_THINKING.values():
+        assert "?" not in text
+        assert "was kann ich" not in text.lower()

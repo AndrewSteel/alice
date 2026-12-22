@@ -114,7 +114,7 @@ SPEECH_QUEUE_WAIT = {
 # {name} is substituted with the speaker's display_name or "Gast".
 SPEECH_GREETING_THINKING = {
     "known": "Hallo {name}, einen Moment…",   # U+2026 HORIZONTAL ELLIPSIS
-    "guest": "Hallo Gast, was kann ich für dich tun?",
+    "guest": "Hallo Gast, einen Moment…",
 }
 
 # Spoken error messages (German) — surfaced to the user as TTS audio.
