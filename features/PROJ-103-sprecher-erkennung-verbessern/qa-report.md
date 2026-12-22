@@ -27,6 +27,7 @@ Automatische Tests im Gateway (ohne GPU, Audio-Hardware und Produktivsysteme; Fa
 | AK-21 bis AK-24 Übersicht, Löschen pro Quelle, Admin, unbekanntes Gerät | ✅ | `test_summarize_with_unknown_device`, `test_api_samples_list_and_delete_one_source`, `test_remove_source_and_empty` |
 | AK-25 Sprache / i18n | ✅ | `test_english_user_hears_english`, `test_enroll_texts_language_fallback`, `de.ts`/`en.ts` |
 | AK-26 bis AK-28 Live-Tests | ⏳ nicht live geprüft | nach dem Deploy durch den Menschen (AK-28: Messwert in `design.md` eintragen) |
+| AK-26 bis AK-28 Live-Tests (nach Deploy, 2026-12-22) | ✅ mit Einschränkung | AK-26: Sätze ab ca. 2,5 s 11/11, kurze Befehle unter 2 s nicht zuverlässig. AK-27: 0 von 5 fremden Stimmen/Radio/TV erkannt, dazu 5 Turns Fernsehton als Gast (0,10–0,14). AK-28: Küche **mit** eigenen Proben statt ohne, Schwelle 0,58: 8 von 10 (bei 0,75: 4 von 10), Details in `design.md` „Messwert AK-28“ |
 
 ## Nicht geprüft
 - Echte Aufnahmen, Voice PE, Speaker-Modell (ECAPA) und TTS-Ausgabe am Gerät.

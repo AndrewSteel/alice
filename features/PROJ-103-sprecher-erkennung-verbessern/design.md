@@ -48,7 +48,28 @@ Keine.
 - Danach Live-Tests AK-26 bis AK-28 (siehe `qa-report.md`).
 
 ## Messwert AK-28
-Nach dem Deploy hier eintragen: Anzahl erkannter Turns am zweiten Voice PE ohne eigene Proben (Ziel ≥ 7 von 10): _offen (Küche, noch nicht gemessen, Stand 2026-12-21)_
+Gemessen 2026-12-22 am Küchen-Gerät, **mit Abweichung von AK-28**: Die Küche hat inzwischen 5 eigene Proben (`device:kueche`, Nachlernen am Gerät). Sie lief erst mit Schwelle 0,75, dann wie im Büro mit 0,58 (Änderung in `device-mapping.yaml` 15:41 UTC, Gateway neu erstellt 15:42 UTC). Die Turns mit 0,75 sind nicht mehr im Log und nicht ausgewertet. Den Fall „ohne eigene Proben“ kann man an der Küche nicht mehr messen.
+
+**Ergebnis: 8 von 10 ganzen Sätzen erkannt (Schwelle 0,58, Ziel ≥ 7 erreicht).** Mit der alten Schwelle 0,75 wären es 4 von 10 gewesen.
+
+| Satz | Wert | Ergebnis |
+|---|---|---|
+| Welchen Termin habe ich morgen? | 0,579 | Gast (knapp) |
+| Schalte den Fernseher ein. | 0,649 | erkannt |
+| Welche Termine habe ich morgen? | 0,700 | erkannt |
+| Setze einen Timer auf 2 Minuten. | 0,751 | erkannt |
+| Setze einen Eiertimer auf 3 Minuten. | 0,781 | erkannt |
+| Welche Timer habe ich aktuell? | 0,681 | erkannt |
+| Stelle das Heizungsthermometer im Esszimmer auf 22 Grad. | 0,770 | erkannt |
+| Stelle das Thermostat im Esszimmer auf 22 Grad. | 0,762 | erkannt |
+| Welchen Wochentag haben wir heute? | 0,681 | erkannt |
+| Wiederhole das bitte. (Folgefrage) | 0,563 | Gast |
+
+Nicht mitgezählt: kurze Befehle („Licht aus.“ 0,32, „ausschalten“ 0,50/0,37, „Stopp!“ 0,28, wie in AK-26), ein abgeschnittener Satz („Stelle“ 0,30), Timer-Quittungen („Was liegt an?“ 0,66) und „Danke.“ (0,16, richtig als Halluzination verworfen, PROJ-157).
+
+**Ergänzung zu AK-27 (Fernsehton, 2026-12-22):** Der Nutzer hat in der Küche mit dem Wake-Word Sitzungen gestartet und nur den Fernseher (Football-Übertragung) laufen lassen. Alle 5 Turns blieben Gast, Werte 0,10–0,14 bei Schwelle 0,58.
+
+**Befunde aus der Messung:** Spracheingaben werden nach 6 s abgeschnitten (Sicherheitsnetz aus PROJ-57 nutzt `listen_timeout_ms`) → PROJ-169. Stoppwörter beenden die Sprachsitzung nicht → PROJ-170.
 
 ## Deployment
 
@@ -64,6 +85,6 @@ Nach dem Deploy hier eintragen: Anzahl erkannter Turns am zweiten Voice PE ohne 
 **Live-Tests:**
 - AK-26: ✅ mit Einschränkung (vom Nutzer akzeptiert). Anfragen ab etwa 2,5 s Sprache: 11 von 11 erkannt (Werte 0,60–0,76). Kurze Einzelanweisungen unter 2 s („Licht“, „Licht an“, „Licht aus“, VAD 1,2–1,6 s) werden nicht zuverlässig erkannt (0,14–0,50); Grenze des Verfahrens, keine Frage der Schwelle. Schwelle bleibt 0,58.
 - AK-27: ✅ 5 Tests mit fremder Stimme/Radio/TV, 0 erkannt, höchster Wert 0,305 (Abstand zur Schwelle 0,58 rund 0,28).
-- AK-28: ⏳ offen, Messung am Küchen-Gerät (ohne eigene Proben, Schwelle 0,75, 10 ganze Sätze) wird nachgeholt.
+- AK-28: ✅ mit Einschränkung (2026-12-22): Küche mit eigenen Proben statt ohne, Schwelle 0,58, 8 von 10 erkannt (bei 0,75: 4 von 10), siehe „Messwert AK-28“.
 
 **Nebenbefund:** Bei unerkanntem Sprecher sagt das Gateway im ersten Turn „Hallo Gast, was kann ich für dich tun?“, obwohl die Anfrage schon bearbeitet wird (Verhalten aus PROJ-43) → PROJ-168 (Roadmap).
