@@ -214,8 +214,19 @@ void WyomingSatellite::on_mic_data_(const std::vector<uint8_t> &data) {
     const int16_t *samples = reinterpret_cast<const int16_t *>(pcm16.data());
     if (!this->is_silent_(samples, pcm16.size() / 2)) {
       this->last_voice_ms_ = millis();
-      if (!this->speech_seen_)
+      if (!this->speech_seen_) {
         this->speech_start_ms_ = this->last_voice_ms_;  // PROJ-169
+        // PROJ-171: diagnostic — when (relative to utterance start) and how loud
+        // the first speech frame was, to tell the wake sound apart from the user.
+        const size_t n = pcm16.size() / 2;
+        uint64_t sum_sq = 0;
+        for (size_t i = 0; i < n; ++i)
+          sum_sq += static_cast<int32_t>(samples[i]) * static_cast<int32_t>(samples[i]);
+        const float rms = std::sqrt(static_cast<float>(sum_sq) / n);
+        ESP_LOGD(TAG, "First speech at +%u ms (rms %.0f, threshold %u)",
+                 static_cast<unsigned>(this->speech_start_ms_ - this->utterance_start_ms_), rms,
+                 static_cast<unsigned>(this->silence_threshold_));
+      }
       this->speech_seen_ = true;
     }
   }
