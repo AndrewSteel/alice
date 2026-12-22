@@ -128,6 +128,15 @@ Defaults are conservative. In `espHome.yaml` under `wyoming_satellite:`:
   counted from the first speech, so thinking time before speaking does not count.
   When reached, the utterance is processed like a normal end of sentence. Constant
   noise counts as speech at once, so this also caps such captures (PROJ-57).
+- `media_player`, `wake_sound_tail_ms` (default 200), `wake_sound_max_ms`
+  (default 2000) (PROJ-171): only after the wake word, not before a follow-up, no
+  frame counts as speech while the media player plays the wake sound, plus
+  `wake_sound_tail_ms` for the buffered tail, and never longer than
+  `wake_sound_max_ms` from the start of the utterance. Without it the wake sound
+  itself could count as speech and end the capture after ~1 s. Audio still streams
+  to the gateway during the gate, so words spoken into the wake sound are kept.
+  `listen_timeout_ms` starts when the gate ends. Without `media_player` the gate
+  always lasts `wake_sound_max_ms`.
 
 Re-flash over OTA after the first USB flash:
 ```bash

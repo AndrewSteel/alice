@@ -140,6 +140,11 @@ wyoming_satellite:
   # before a follow-up) ends the session silently
   max_utterance_ms: 15000 # PROJ-169: max length of one utterance, counted from the
   # first speech; also ends captures held open by constant noise (PROJ-57)
+  # PROJ-171: after the wake word (not before a follow-up) nothing counts as speech
+  # while the wake sound plays; audio still goes to the gateway.
+  media_player: external_media_player # plays the wake sound (from the package)
+  wake_sound_tail_ms: 200 # gate ends this long after the wake sound stopped
+  wake_sound_max_ms: 2000 # gate never lasts longer, counted from the utterance start
 
 # -----------------------------------------------------------------------------
 # Dual wakeword.

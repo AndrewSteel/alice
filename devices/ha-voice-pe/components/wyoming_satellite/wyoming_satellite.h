@@ -25,6 +25,9 @@
 #include "esphome/core/automation.h"
 #include "esphome/components/audio/audio.h"
 #include "esphome/components/light/light_state.h"
+#ifdef USE_MEDIA_PLAYER
+#include "esphome/components/media_player/media_player.h"
+#endif
 #include "esphome/components/microphone/microphone.h"
 #include "esphome/components/speaker/speaker.h"
 #include "esphome/components/socket/socket.h"
@@ -67,6 +70,11 @@ class WyomingSatellite : public Component {
   void set_silence_ms(uint32_t v) { this->silence_ms_ = v; }
   void set_listen_timeout_ms(uint32_t v) { this->listen_timeout_ms_ = v; }
   void set_max_utterance_ms(uint32_t v) { this->max_utterance_ms_ = v; }
+#ifdef USE_MEDIA_PLAYER
+  void set_media_player(media_player::MediaPlayer *mp) { this->media_player_ = mp; }
+#endif
+  void set_wake_sound_tail_ms(uint32_t v) { this->wake_sound_tail_ms_ = v; }
+  void set_wake_sound_max_ms(uint32_t v) { this->wake_sound_max_ms_ = v; }
 
   // Bound to the "Hey Jarvis" wake-word handler via wyoming_satellite.start.
   void start();
@@ -102,6 +110,9 @@ class WyomingSatellite : public Component {
   // Re-arm the mic for the next continued-conversation turn once the speaker
   // has drained the current TTS reply.
   void rearm_when_drained_();
+  // PROJ-171: end the wake-sound gate once the media player stopped announcing
+  // (plus wake_sound_tail_ms_) or wake_sound_max_ms_ has passed.
+  void update_wake_sound_gate_();
 
   bool is_silent_(const int16_t *samples, size_t num_samples) const;
 
@@ -121,6 +132,15 @@ class WyomingSatellite : public Component {
   uint32_t silence_ms_{900};
   uint32_t listen_timeout_ms_{4000};   // no speech yet → end session (first turn and follow-up)
   uint32_t max_utterance_ms_{15000};   // PROJ-169: cap counted from the first speech frame
+  // PROJ-171: wake-sound gate (first turn after the wake word only).
+#ifdef USE_MEDIA_PLAYER
+  media_player::MediaPlayer *media_player_{nullptr};
+#endif
+  uint32_t wake_sound_tail_ms_{200};   // after the media player stops announcing
+  uint32_t wake_sound_max_ms_{2000};   // gate never lasts longer, from utterance start
+  bool wake_sound_gate_{false};        // frames do not count as speech while true
+  uint32_t last_announcing_ms_{0};     // last loop() that saw the wake sound playing
+  uint32_t listen_start_ms_{0};        // listen_timeout_ms_ counts from here
 
   // PROJ-57: adaptive noise floor. configured_min_threshold_ is the YAML value
   // (captured once in setup()) and acts both as the boot-time starting point and

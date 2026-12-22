@@ -57,6 +57,13 @@ void WyomingSatellite::dump_config() {
   ESP_LOGCONFIG(TAG, "  Silence threshold: %u, silence_ms: %u, listen_timeout_ms: %u, max_utterance_ms: %u",
                 this->silence_threshold_, this->silence_ms_, this->listen_timeout_ms_,
                 this->max_utterance_ms_);
+  bool has_mp = false;
+#ifdef USE_MEDIA_PLAYER
+  has_mp = this->media_player_ != nullptr;
+#endif
+  ESP_LOGCONFIG(TAG, "  Wake sound gate: media player %s, wake_sound_tail_ms: %u, wake_sound_max_ms: %u",
+                has_mp ? "set" : "none (fixed gate)", static_cast<unsigned>(this->wake_sound_tail_ms_),
+                static_cast<unsigned>(this->wake_sound_max_ms_));
 }
 
 void WyomingSatellite::loop() {
@@ -68,6 +75,7 @@ void WyomingSatellite::loop() {
     case State::CAPTURE:
       // Detect a peer-side close while we are talking.
       this->read_socket_();
+      this->update_wake_sound_gate_();
       // Silence detection: end utterance after silence_ms_ of quiet once speech has been
       // detected. on_mic_data_() converts raw I2S to mono 16-bit before updating
       // speech_seen_ / last_voice_ms_, so is_silent_() threshold is calibrated correctly.
@@ -81,8 +89,9 @@ void WyomingSatellite::loop() {
       // STT. Sending audio-stop would cause the gateway to transcribe silence
       // and reply "Ich habe nichts verstanden" — bad UX for accidental triggers.
       // We disconnect cleanly; the gateway sees an EOF and closes gracefully.
-      if (this->capturing_utterance_ && !this->speech_seen_ &&
-          (millis() - this->utterance_start_ms_) > this->listen_timeout_ms_) {
+      // PROJ-171: the wait starts once the wake-sound gate has ended.
+      if (this->capturing_utterance_ && !this->speech_seen_ && !this->wake_sound_gate_ &&
+          (millis() - this->listen_start_ms_) > this->listen_timeout_ms_) {
         ESP_LOGD(TAG, "Listen timeout (%.0f s) without speech — ending session silently",
                  this->listen_timeout_ms_ / 1000.0f);
         this->finish_session_();
@@ -143,6 +152,10 @@ void WyomingSatellite::start() {
     this->mic_->start();
   this->mic_started_ = true;
   this->set_state_(State::CAPTURE);
+  // PROJ-171: the wake sound is still playing — do not count it as speech.
+  // Audio still streams to the gateway, so words spoken into it are kept.
+  this->wake_sound_gate_ = true;
+  this->last_announcing_ms_ = millis();
   this->begin_utterance_();  // sends audio-start to gateway
   this->set_led_effect_("Listening For Command");
 }
@@ -212,7 +225,8 @@ void WyomingSatellite::on_mic_data_(const std::vector<uint8_t> &data) {
     // valid here. Track the last non-silent frame so loop() can end the utterance
     // after silence_ms_ of quiet following speech.
     const int16_t *samples = reinterpret_cast<const int16_t *>(pcm16.data());
-    if (!this->is_silent_(samples, pcm16.size() / 2)) {
+    // PROJ-171: frames during the wake-sound gate never count as speech.
+    if (!this->wake_sound_gate_ && !this->is_silent_(samples, pcm16.size() / 2)) {
       this->last_voice_ms_ = millis();
       if (!this->speech_seen_) {
         this->speech_start_ms_ = this->last_voice_ms_;  // PROJ-169
@@ -292,6 +306,7 @@ void WyomingSatellite::begin_utterance_() {
   }
   this->capturing_utterance_ = true;
   this->utterance_start_ms_ = millis();
+  this->listen_start_ms_ = this->utterance_start_ms_;
   ESP_LOGD(TAG, "Utterance start");
 }
 
@@ -507,6 +522,32 @@ void WyomingSatellite::handle_inbound_event_(const std::string &type, const std:
   }
 }
 
+void WyomingSatellite::update_wake_sound_gate_() {
+  if (!this->wake_sound_gate_ || !this->capturing_utterance_)
+    return;
+  const uint32_t now = millis();
+  const char *reason = nullptr;
+#ifdef USE_MEDIA_PLAYER
+  if (this->media_player_ != nullptr) {
+    // The package plays the wake sound through the media player's announcement
+    // pipeline: ANNOUNCING while it plays, then IDLE. Mixer and I2S buffers
+    // still play out afterwards, hence the tail.
+    if (this->media_player_->state == media_player::MEDIA_PLAYER_STATE_ANNOUNCING)
+      this->last_announcing_ms_ = now;
+    else if (now - this->last_announcing_ms_ >= this->wake_sound_tail_ms_)
+      reason = "wake sound ended";
+  }
+#endif
+  if (reason == nullptr && now - this->utterance_start_ms_ >= this->wake_sound_max_ms_)
+    reason = "max gate time";
+  if (reason == nullptr)
+    return;
+  this->wake_sound_gate_ = false;
+  this->listen_start_ms_ = now;
+  ESP_LOGD(TAG, "Wake sound gate off at +%u ms (%s)",
+           static_cast<unsigned>(now - this->utterance_start_ms_), reason);
+}
+
 void WyomingSatellite::rearm_when_drained_() {
   // is_running() is unreliable across ESPHome versions — it may never return
   // false even after playback ends ([VERSION] marker). Use a fixed 400 ms delay
@@ -524,6 +565,7 @@ void WyomingSatellite::rearm_when_drained_() {
   this->speech_seen_ = false;
   this->last_voice_ms_ = millis();
   this->capture_armed_ms_ = millis();
+  this->wake_sound_gate_ = false;  // PROJ-171: no wake sound before a follow-up
   this->mic_->start();
   this->mic_started_ = true;
   this->set_state_(State::CAPTURE);
@@ -602,6 +644,7 @@ void WyomingSatellite::finish_session_() {
   this->capturing_utterance_ = false;
   this->tts_playing_ = false;
   this->pending_rearm_ = false;
+  this->wake_sound_gate_ = false;
   this->set_state_(State::IDLE);
   this->led_idle_();
   ESP_LOGD(TAG, "Session ended — wake-word listening");

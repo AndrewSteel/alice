@@ -17,7 +17,7 @@
 import esphome.codegen as cg
 import esphome.config_validation as cv
 from esphome import automation
-from esphome.components import light, microphone, speaker
+from esphome.components import light, media_player, microphone, speaker
 from esphome.const import CONF_ID, CONF_LIGHT, CONF_MICROPHONE, CONF_SPEAKER
 
 CODEOWNERS = ["@alice"]
@@ -38,6 +38,9 @@ CONF_SILENCE_THRESHOLD = "silence_threshold"
 CONF_SILENCE_MS = "silence_ms"
 CONF_LISTEN_TIMEOUT_MS = "listen_timeout_ms"
 CONF_MAX_UTTERANCE_MS = "max_utterance_ms"
+CONF_MEDIA_PLAYER = "media_player"
+CONF_WAKE_SOUND_TAIL_MS = "wake_sound_tail_ms"
+CONF_WAKE_SOUND_MAX_MS = "wake_sound_max_ms"
 
 CONFIG_SCHEMA = cv.Schema(
     {
@@ -57,6 +60,14 @@ CONFIG_SCHEMA = cv.Schema(
         # PROJ-169: maximum length of one utterance, counted from the first
         # speech frame (also caps captures held open by constant noise).
         cv.Optional(CONF_MAX_UTTERANCE_MS, default=15000): cv.positive_int,
+        # PROJ-171: the media player that plays the wake sound. After the wake
+        # word no frame counts as speech while it announces, plus
+        # wake_sound_tail_ms for the buffered tail; never longer than
+        # wake_sound_max_ms from the start of the utterance. Without a media
+        # player the gate always lasts wake_sound_max_ms.
+        cv.Optional(CONF_MEDIA_PLAYER): cv.use_id(media_player.MediaPlayer),
+        cv.Optional(CONF_WAKE_SOUND_TAIL_MS, default=200): cv.positive_int,
+        cv.Optional(CONF_WAKE_SOUND_MAX_MS, default=2000): cv.positive_int,
     }
 ).extend(cv.COMPONENT_SCHEMA)
 
@@ -80,6 +91,11 @@ async def to_code(config):
     cg.add(var.set_silence_ms(config[CONF_SILENCE_MS]))
     cg.add(var.set_listen_timeout_ms(config[CONF_LISTEN_TIMEOUT_MS]))
     cg.add(var.set_max_utterance_ms(config[CONF_MAX_UTTERANCE_MS]))
+    if CONF_MEDIA_PLAYER in config:
+        mp = await cg.get_variable(config[CONF_MEDIA_PLAYER])
+        cg.add(var.set_media_player(mp))
+    cg.add(var.set_wake_sound_tail_ms(config[CONF_WAKE_SOUND_TAIL_MS]))
+    cg.add(var.set_wake_sound_max_ms(config[CONF_WAKE_SOUND_MAX_MS]))
 
 
 WYOMING_SATELLITE_ACTION_SCHEMA = automation.maybe_simple_id(

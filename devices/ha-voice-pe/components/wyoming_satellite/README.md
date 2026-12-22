@@ -25,6 +25,11 @@ wyoming_satellite:
                            # ends the session silently
   max_utterance_ms: 15000  # PROJ-169: max utterance length from the first speech
                            # (also the PROJ-57 cap for constant noise)
+  media_player: external_media_player  # PROJ-171: plays the wake sound; while it
+                           # announces (+ tail) nothing counts as speech, first
+                           # turn only; listen_timeout_ms starts after the gate
+  wake_sound_tail_ms: 200  # gate ends this long after the wake sound stopped
+  wake_sound_max_ms: 2000  # gate never lasts longer (also without media_player)
 ```
 
 Actions: `wyoming_satellite.start` (begin a session — bind to the "Hey Jarvis"
