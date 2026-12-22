@@ -66,6 +66,7 @@ class WyomingSatellite : public Component {
   void set_silence_threshold(uint16_t v) { this->silence_threshold_ = v; }
   void set_silence_ms(uint32_t v) { this->silence_ms_ = v; }
   void set_listen_timeout_ms(uint32_t v) { this->listen_timeout_ms_ = v; }
+  void set_max_utterance_ms(uint32_t v) { this->max_utterance_ms_ = v; }
 
   // Bound to the "Hey Jarvis" wake-word handler via wyoming_satellite.start.
   void start();
@@ -118,7 +119,8 @@ class WyomingSatellite : public Component {
   speaker::Speaker *speaker_{nullptr};
   uint16_t silence_threshold_{700};
   uint32_t silence_ms_{900};
-  uint32_t listen_timeout_ms_{8000};
+  uint32_t listen_timeout_ms_{4000};   // no speech yet → end session (first turn and follow-up)
+  uint32_t max_utterance_ms_{15000};   // PROJ-169: cap counted from the first speech frame
 
   // PROJ-57: adaptive noise floor. configured_min_threshold_ is the YAML value
   // (captured once in setup()) and acts both as the boot-time starting point and
@@ -141,6 +143,7 @@ class WyomingSatellite : public Component {
   bool capturing_utterance_{false};   // AudioStart already sent for this utterance
   bool speech_seen_{false};           // any non-silent frame since (re)arming
   uint32_t last_voice_ms_{0};         // last frame with speech energy
+  uint32_t speech_start_ms_{0};       // first frame with speech energy (PROJ-169)
   uint32_t capture_armed_ms_{0};      // when we (re)armed the mic for an utterance
   uint32_t utterance_start_ms_{0};    // when begin_utterance_() was last called
 

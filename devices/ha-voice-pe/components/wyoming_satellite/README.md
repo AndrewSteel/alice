@@ -21,7 +21,10 @@ wyoming_satellite:
                            # adaptive noise-floor threshold (0-32767 RMS) — no
                            # longer a fixed value, see PROJ-57 spec/tech design
   silence_ms: 900          # trailing silence that ends one utterance
-  listen_timeout_ms: 8000  # no-speech silence that ends the session
+  listen_timeout_ms: 4000  # no speech within this time (first turn or follow-up)
+                           # ends the session silently
+  max_utterance_ms: 15000  # PROJ-169: max utterance length from the first speech
+                           # (also the PROJ-57 cap for constant noise)
 ```
 
 Actions: `wyoming_satellite.start` (begin a session — bind to the "Hey Jarvis"

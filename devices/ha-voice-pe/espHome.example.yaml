@@ -136,7 +136,10 @@ wyoming_satellite:
     700 # PROJ-57: floor + boot-time starting point for the
     # adaptive noise-floor threshold, not a fixed value
   silence_ms: 900
-  listen_timeout_ms: 6000 # total utterance window; keep short to minimise STT latency
+  listen_timeout_ms: 4000 # PROJ-169: no speech within this time (after the wake word or
+  # before a follow-up) ends the session silently
+  max_utterance_ms: 15000 # PROJ-169: max length of one utterance, counted from the
+  # first speech; also ends captures held open by constant noise (PROJ-57)
 
 # -----------------------------------------------------------------------------
 # Dual wakeword.

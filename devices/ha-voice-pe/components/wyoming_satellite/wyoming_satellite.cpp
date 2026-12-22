@@ -54,8 +54,9 @@ void WyomingSatellite::setup() {
 void WyomingSatellite::dump_config() {
   ESP_LOGCONFIG(TAG, "Wyoming Satellite:");
   ESP_LOGCONFIG(TAG, "  Gateway: %s:%u", this->host_.c_str(), this->port_);
-  ESP_LOGCONFIG(TAG, "  Silence threshold: %u, silence_ms: %u, listen_timeout_ms: %u",
-                this->silence_threshold_, this->silence_ms_, this->listen_timeout_ms_);
+  ESP_LOGCONFIG(TAG, "  Silence threshold: %u, silence_ms: %u, listen_timeout_ms: %u, max_utterance_ms: %u",
+                this->silence_threshold_, this->silence_ms_, this->listen_timeout_ms_,
+                this->max_utterance_ms_);
 }
 
 void WyomingSatellite::loop() {
@@ -87,14 +88,15 @@ void WyomingSatellite::loop() {
         this->finish_session_();
         break;
       }
-      // PROJ-57 safety net: an absolute cap independent of speech_seen_/is_silent_.
-      // If ambient noise never dips below the (adaptive) threshold for the whole
-      // utterance — e.g. a vacuum cleaner right next to the device — the two
-      // branches above never fire and capture would otherwise run forever.
-      if (this->capturing_utterance_ &&
-          (millis() - this->utterance_start_ms_) > this->listen_timeout_ms_) {
-        ESP_LOGD(TAG, "Hard timeout (%.0f s) while capturing — ending utterance (safety net)",
-                 this->listen_timeout_ms_ / 1000.0f);
+      // PROJ-169: maximum utterance length, counted from the first speech frame
+      // so thinking time before speaking does not eat into it. Also the PROJ-57
+      // safety net: if ambient noise never dips below the (adaptive) threshold —
+      // e.g. a vacuum cleaner right next to the device — it counts as speech at
+      // once, the silence branch above never fires, and this cap ends the capture.
+      if (this->capturing_utterance_ && this->speech_seen_ &&
+          (millis() - this->speech_start_ms_) > this->max_utterance_ms_) {
+        ESP_LOGD(TAG, "Max utterance (%.0f s) reached — ending utterance",
+                 this->max_utterance_ms_ / 1000.0f);
         this->end_utterance_();
       }
       break;
@@ -212,6 +214,8 @@ void WyomingSatellite::on_mic_data_(const std::vector<uint8_t> &data) {
     const int16_t *samples = reinterpret_cast<const int16_t *>(pcm16.data());
     if (!this->is_silent_(samples, pcm16.size() / 2)) {
       this->last_voice_ms_ = millis();
+      if (!this->speech_seen_)
+        this->speech_start_ms_ = this->last_voice_ms_;  // PROJ-169
       this->speech_seen_ = true;
     }
   }

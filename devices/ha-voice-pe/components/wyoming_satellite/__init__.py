@@ -37,6 +37,7 @@ CONF_PORT = "port"
 CONF_SILENCE_THRESHOLD = "silence_threshold"
 CONF_SILENCE_MS = "silence_ms"
 CONF_LISTEN_TIMEOUT_MS = "listen_timeout_ms"
+CONF_MAX_UTTERANCE_MS = "max_utterance_ms"
 
 CONFIG_SCHEMA = cv.Schema(
     {
@@ -50,9 +51,12 @@ CONFIG_SCHEMA = cv.Schema(
         cv.Optional(CONF_SILENCE_THRESHOLD, default=700): cv.int_range(min=0, max=32767),
         # Continuous silence that ends one utterance (sends Wyoming AudioStop).
         cv.Optional(CONF_SILENCE_MS, default=900): cv.positive_int,
-        # Continued conversation: silence with no speech that ends the session
-        # and returns the device to wake-word listening.
-        cv.Optional(CONF_LISTEN_TIMEOUT_MS, default=8000): cv.positive_int,
+        # Wait for speech after the wake word and before a follow-up: no speech
+        # within this time ends the session and returns to wake-word listening.
+        cv.Optional(CONF_LISTEN_TIMEOUT_MS, default=4000): cv.positive_int,
+        # PROJ-169: maximum length of one utterance, counted from the first
+        # speech frame (also caps captures held open by constant noise).
+        cv.Optional(CONF_MAX_UTTERANCE_MS, default=15000): cv.positive_int,
     }
 ).extend(cv.COMPONENT_SCHEMA)
 
@@ -75,6 +79,7 @@ async def to_code(config):
     cg.add(var.set_silence_threshold(config[CONF_SILENCE_THRESHOLD]))
     cg.add(var.set_silence_ms(config[CONF_SILENCE_MS]))
     cg.add(var.set_listen_timeout_ms(config[CONF_LISTEN_TIMEOUT_MS]))
+    cg.add(var.set_max_utterance_ms(config[CONF_MAX_UTTERANCE_MS]))
 
 
 WYOMING_SATELLITE_ACTION_SCHEMA = automation.maybe_simple_id(

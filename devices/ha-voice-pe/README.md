@@ -118,8 +118,13 @@ Defaults are conservative. In `espHome.yaml` under `wyoming_satellite:`:
   lower if quiet speech is cut off.
 - `silence_ms`: trailing silence that ends one utterance (lower = snappier, but
   may clip slow speakers).
-- `listen_timeout_ms`: how long the device keeps listening for a follow-up after
-  Alice replies before returning to wake-word mode (continued conversation).
+- `listen_timeout_ms` (default 4000): how long the device waits for speech, both
+  after the wake word and for a follow-up after Alice replies, before it ends the
+  session silently and returns to wake-word mode.
+- `max_utterance_ms` (default 15000, PROJ-169): maximum length of one utterance,
+  counted from the first speech, so thinking time before speaking does not count.
+  When reached, the utterance is processed like a normal end of sentence. Constant
+  noise counts as speech at once, so this also caps such captures (PROJ-57).
 
 Re-flash over OTA after the first USB flash:
 ```bash
