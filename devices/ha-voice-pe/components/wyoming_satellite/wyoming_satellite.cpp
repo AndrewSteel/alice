@@ -448,29 +448,40 @@ void WyomingSatellite::handle_inbound_event_(const std::string &type, const std:
     // Cancel any pending mic rearm — new TTS is arriving so the "Warte bitte…"
     // interstitial sequence doesn't erroneously switch to CC-listening state.
     this->pending_rearm_ = false;
-    // i2s_audio_speaker is co-owned by the package's mixing_speaker (which feeds
-    // it 16-bit stereo from the resampler chain). Using 16-bit stereo here keeps
-    // audio_stream_info consistent with what the mixer leaves behind after each
-    // use — preventing the I2S channel format from being left in mono mode
-    // (I2S_CHANNEL_FMT_ONLY_LEFT), which causes the next wake sound to play at
-    // the wrong pitch (Bug 2 root cause).
-    this->speaker_->set_audio_stream_info(
-        audio::AudioStreamInfo(SAMPLE_WIDTH * 8, 2, SAMPLE_RATE));
+    // i2s_audio_speaker is co-owned by the package's mixing_speaker. The mixer
+    // only re-applies its own output format when the sample rate changes, so
+    // TTS must use exactly the format the mixer leaves behind — otherwise the
+    // next wake sound plays at the wrong pitch (PROJ-49 Bug 2). That format is
+    // stereo and, since ESPHome 2026.12, inherits the I2S speaker's 32-bit depth
+    // (16-bit before). Keep the bit depth currently set on the speaker and
+    // convert our 16-bit mono PCM to it in audio-chunk.
+    uint8_t bits = this->speaker_->get_audio_stream_info().get_bits_per_sample();
+    if (bits != 16 && bits != 32)
+      bits = 16;
+    this->tts_bytes_per_sample_ = bits / 8;
+    this->speaker_->set_audio_stream_info(audio::AudioStreamInfo(bits, 2, SAMPLE_RATE));
     this->speaker_->start();
     this->tts_playing_ = true;
     this->set_led_effect_("Replying");
   } else if (type == "audio-chunk") {
     if (!payload.empty()) {
-      // Gateway sends 16-bit mono 48 kHz PCM. Duplicate each sample to stereo so
-      // the data matches the 16-bit stereo audio_stream_info set above.
+      // Gateway sends 16-bit mono 48 kHz PCM. Duplicate each sample to stereo
+      // and, for a 32-bit speaker format, left-justify it (sample << 16, little
+      // endian: two zero bytes, then the 16-bit sample) so the data matches the
+      // audio_stream_info set in audio-start.
       const size_t samples = payload.size() / 2;
+      const bool wide = this->tts_bytes_per_sample_ == 4;
       std::vector<uint8_t> stereo;
-      stereo.reserve(samples * 4);  // 2 bytes in → 4 bytes out (L + R)
+      stereo.reserve(samples * 2 * this->tts_bytes_per_sample_);
       for (size_t i = 0; i < samples; ++i) {
-        stereo.push_back(payload[i * 2]);      // L low byte
-        stereo.push_back(payload[i * 2 + 1]);  // L high byte
-        stereo.push_back(payload[i * 2]);      // R low byte (duplicate)
-        stereo.push_back(payload[i * 2 + 1]);  // R high byte (duplicate)
+        for (int ch = 0; ch < 2; ++ch) {  // L, then R (duplicate)
+          if (wide) {
+            stereo.push_back(0);
+            stereo.push_back(0);
+          }
+          stereo.push_back(payload[i * 2]);      // low byte
+          stereo.push_back(payload[i * 2 + 1]);  // high byte
+        }
       }
       this->speaker_->play(stereo.data(), stereo.size());
     }

@@ -150,6 +150,7 @@ class WyomingSatellite : public Component {
   // Inbound framing buffer (header line + data + payload).
   std::vector<uint8_t> rx_buffer_;
   bool tts_playing_{false};           // an inbound AudioStart was seen
+  uint8_t tts_bytes_per_sample_{2};   // speaker sample width used for TTS (2 or 4)
   bool pending_rearm_{false};         // TTS done; waiting for speaker to drain
   uint32_t tts_stop_ms_{0};           // millis() when audio-stop was received
   // True when the mic is running (started by us or by the wake-word component at boot).
