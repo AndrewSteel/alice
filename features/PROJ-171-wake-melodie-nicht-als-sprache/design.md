@@ -56,3 +56,13 @@ Nur die Firmware-Komponente `devices/ha-voice-pe/components/wyoming_satellite/` 
 1. Beide Geräte per OTA flashen (`esphome run espHome-buero.yaml` bzw. `espHome-kueche.yaml` in `devices/ha-voice-pe/`).
 2. Startlog prüfen: `Wake sound gate: media player set, wake_sound_tail_ms: 200, wake_sound_max_ms: 2000`.
 3. Live-Tests AK-13 und AK-14 (siehe `qa-report.md`). Pro Wake-Word sollte `Wake sound gate off at +650…850 ms (wake sound ended)` erscheinen.
+
+## Deployment
+
+**Datum:** 2026-12-22. Büro und Küche mit ESPHome 2026.12.2 kompiliert und per OTA geflasht. Das Startlog zeigt `Wake sound gate: media player set, wake_sound_tail_ms: 200, wake_sound_max_ms: 2000`.
+
+**Live-Tests:**
+- AK-13: ✅ Büro und Küche. Ohne Sprache endet die Sperre bei +860 bzw. +847 ms (wake sound ended), die Sitzung jeweils 4,01 s später still. Es gibt keine Aufnahme von etwa 1 s mehr.
+- AK-14: ✅ Kurze Sätze wurden nach dem Ende der Sperre (+651 bis +697 ms) erkannt und beantwortet. Das Nachlernen in der Küche lief mit sechs Folgeaufnahmen ohne Sperre durch.
+
+In allen Fällen endete die Sperre über das Ende der Melodie, kein einziges Mal über die Obergrenze, und zwar 651 bis 860 ms nach Aufnahmebeginn.
