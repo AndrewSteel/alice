@@ -75,7 +75,7 @@ Docs are in German; code comments and commit messages should be in English.
 
 - **Product-internal language is English**: container names, frontend code, n8n workflow/node names, database identifiers (tables, columns, etc.), code comments, commit messages.
 - **Frontend must support i18n**: no hardcoded user-facing strings, route them through the i18n layer.
-- **LLM output** (Alice's assistant responses, including any thinking/intermediate output shown to the user) must follow the user's configured language setting, not be hardcoded.
+- **LLM output** (Alice's assistant responses and intermediate output shown to the user, e.g. tool status) must follow the user's configured language setting, not be hardcoded. Exception: the model's thinking may stay in its own language (usually English) — no language rule for it, no translation (decided 2026-12-22: forcing it is unreliable and costs tokens).
 - **Feature documentation** in `features/PROJ-XX-*/` (and the history in `features/old/`) is written in German.
 - **Communication between the user and Claude Code** happens in German.
 
