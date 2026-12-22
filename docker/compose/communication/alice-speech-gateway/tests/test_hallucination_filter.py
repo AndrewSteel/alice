@@ -49,7 +49,7 @@ def test_loader_valid(tmp_path):
 
 def test_loader_example_file_has_start_list():
     phrases = config.load_hallucination_phrases("config/hallucination-phrases.example.yaml")
-    assert len(phrases) == 17 and "Danke" in phrases and "Bye" in phrases
+    assert len(phrases) == 24 and "Danke" in phrases and "Bye" in phrases
 
 
 @pytest.mark.parametrize("content", [None, "", "phrases: {}\n", "phrases: [a]\n", ": : :\n[", "phrases:\n  de: []\n"])
@@ -59,7 +59,7 @@ def test_loader_fallback(tmp_path, caplog, content):
         path.write_text(content)
     with caplog.at_level(logging.WARNING):
         phrases = config.load_hallucination_phrases(str(path))
-    assert len(phrases) == 17 and "Bis zum nächsten Mal" in phrases
+    assert len(phrases) == 24 and "Bis zum nächsten Mal" in phrases
     assert any(r.levelno == logging.WARNING for r in caplog.records)
 
 

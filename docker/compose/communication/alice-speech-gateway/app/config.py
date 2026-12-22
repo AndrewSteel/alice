@@ -311,6 +311,9 @@ _HALLUCINATION_FALLBACK: dict[str, list[str]] = {
     "de": [
         "Bis zum nächsten Mal", "Vielen Dank fürs Zuschauen", "Danke fürs Zuschauen",
         "Untertitel im Auftrag des ZDF", "Untertitel der Amara.org-Community",
+        "Untertitelung. BR 2018", "Untertitelung BR", "Untertitelung des BR",
+        "Untertitelung im Auftrag des ZDF", "Untertitelung des ZDF",
+        "Untertitelung im Auftrag des ZDF für funk", "Untertitel im Auftrag des ZDF für funk",
         "Bis zum nächsten Video", "Abonniert den Kanal", "Tschüss",
         "Vielen Dank", "Danke", "Bis dann",
     ],
