@@ -254,11 +254,11 @@ def test_detect_action_create_variants_and_fallback(msg, tools):
 
 # PROJ-151 live 2026-12-22: "Termin" in a request about a mail forced the calendar, the mail was never searched
 @pytest.mark.parametrize("msg", [
-    "In den Mails ist eine Auftragsbestätigung von Vergölst. Trage den darin enthaltenen Termin in meinen "
+    "In den Mails ist eine Auftragsbestätigung von Köhler. Trage den darin enthaltenen Termin in meinen "
     "Kalender ein.",
     "Woher stammt dieser Termin? Der ist falsch. Prüfe die Mails. Da muss ein Termin für den 30.12.2026 "
     "vorhanden sein.",
-    "Suche den Termin der Firma Vergölst in den Emails.",
+    "Suche den Termin der Firma Köhler in den Emails.",
 ])
 def test_appointment_from_the_archive_is_not_forced_to_the_calendar(msg):
     assert ct.force_decision(msg, None, archive_access=True) is None

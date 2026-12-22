@@ -44,6 +44,8 @@ def matches(obj: dict, f) -> bool:
         return have is None or value not in _values(have)
     if op == "Like":
         needle = value.strip("*").lower()
+        if not value.startswith("*"):    # "word*": prefix of a token, like Weaviate
+            return have is not None and any(t.startswith(needle) for t in _tokens(have))
         return have is not None and any(needle in t for t in _tokens(have))
     if have is None:
         return False

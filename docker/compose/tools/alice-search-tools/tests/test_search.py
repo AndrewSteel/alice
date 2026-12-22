@@ -322,6 +322,25 @@ async def test_sender_filter_finds_forwarded_mail(app, data, weaviate, user):
         assert {h["source_id"] for h in r["results"]} == {"mail00000001", "mail00000002"}, q
 
 
+
+async def test_sender_with_umlaut_finds_spelled_out_addresses(app, data, weaviate, user):
+    """PROJ-151 live 2026-12-22: 'Köhler' missed the mails from ...@koehler-reifen.example without the name in from_name;
+    'Koehler' finds the mail named 'Reifen Köhler GmbH' too."""
+    await add_mail(data, weaviate, "mail00000001", "Ihre Auftragsbestätigung", ["Termin 30.12.2026 12:30"],
+                   sender=("Reifen Köhler GmbH", "auftrag@koehler-reifen.example"))
+    await add_mail(data, weaviate, "mail00000002", "Termin Reifenwechsel", ["Bitte Felgen mitbringen"],
+                   sender=("Berger, Tom", "t.berger@koehler-reifen.example"))
+    await add_mail(data, weaviate, "mail00000003", "Fwd: Termin bei Köhler", ["Weitergeleitet von Köhler Nord"],
+                   sender=("Ich", "ich@home.org"))
+    await add_mail(data, weaviate, "mail00000004", "Fwd: Werbung von Nichtköhler", ["Angebot von Nichtköhler"],
+                   sender=("Ich", "ich@home.org"))  # text only by word prefix: no infix match in the body
+    for sender in ("Köhler", "Koehler"):
+        for q in ({}, {"query": "Termin"}):
+            r = await app.call("search_emails", user, {**q, "sender": sender})
+            assert {h["source_id"] for h in r["results"]} == {"mail00000001", "mail00000002", "mail00000003"}, \
+                (sender, q)
+
+
 # ---------------------------------------------------------------- PROJ-160 recipients
 async def test_mail_recipients_count_preview_matched(app, data, weaviate, user):
     """PROJ-160 AK-1..10"""

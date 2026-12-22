@@ -226,6 +226,14 @@ FINAL_ROUND_HINT = (
     "results do not contain the answer, say so plainly and summarise what was found."
 )
 
+# PROJ-151: a search duty round offers only the search tools; without this hint the model concluded the
+# calendar did not exist and planned to tell the user so (live 2026-12-22, "Termin aus der Mail eintragen").
+SEARCH_ROUND_HINT = (
+    "This round offers only the search tools: search first. All other tools of the system prompt "
+    "(calendar, lists, smart home, memory) are available again in the next round, so never tell the user "
+    "that one of them is missing."
+)
+
 # Hard cap per LLM round (reasoning + answer). Without it a degenerate model
 # output ran for 14 799 tokens / 93 s, read aloud sentence by sentence on the
 # Voice PE until the device was unplugged (PROJ-87 live test 2026-10-05).
@@ -689,11 +697,13 @@ async def stream_chat(
                     round_tool_list = [t for t in base_tools if t["function"]["name"] in names]
                     tool_choice = "required"
                     duty = "search"
+                    payload["messages"] = messages + [{"role": "user", "content": SEARCH_ROUND_HINT}]
             fallback_round = fallback_pending is not None
             if fallback_round:
                 # PROJ-165 AK-1: one fallback round — same messages, all tools of the role, no duty, no thinking
                 fallback_used = True
                 duty = "fallback"
+                payload["messages"] = messages    # all tools again: no search round hint
                 round_tool_list, tool_choice = lists_tools.round_tools(base_tools, calendar, lists, 2)
                 if tool_choice == "required":
                     tool_choice = None

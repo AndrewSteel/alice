@@ -65,7 +65,9 @@ def word_forms(word: str) -> list[str]:
     back = folded
     for plain, uml in _BACK:
         back = back.replace(plain, uml)
-    out = [word, low, folded, back]
+    # umlauts spelled out (Köhler -> koehler, as in mail addresses)
+    spelled = low.replace("ä", "ae").replace("ö", "oe").replace("ü", "ue").replace("ß", "ss")
+    out = [word, low, folded, spelled, back]
     for acc in ("é", "è"):
         out.append(folded.replace("e", acc))
         out += [folded[:i] + acc + folded[i + 1:] for i, c in enumerate(folded) if c == "e"]
@@ -89,13 +91,16 @@ def query_variants(query: str) -> list[str]:
     return out[:_MAX_FORMS]
 
 
-def like_words(path: str, term: str):
+def like_words(path: str, term: str, *, prefix: bool = False):
     """Substring on a word-tokenized property: every word of `term` (split like the tokenizer does) as `*word*`,
-    each word in all its accent spellings (OR), so Zaehler/Zähler and Cafe/Café match both ways."""
+    each word in all its accent spellings (OR), so Zaehler/Zähler and Cafe/Café match both ways.
+    prefix=True matches `word*` only: a leading wildcard scans the whole term dictionary (~0.5 s per form on the
+    mail text, live 2026-12-22), a prefix is an index lookup."""
     words = re.findall(r"\w+", term.lower()) or [term.strip().lower()]
+    lead = "" if prefix else "*"
     nodes = []
     for w in words:
-        likes = [(path, "Like", f"*{f.lower()}*") for f in word_forms(w)]
+        likes = [(path, "Like", f"{lead}{f.lower()}*") for f in word_forms(w)]
         nodes.append(likes[0] if len(likes) == 1 else ("or", likes))
     return all_of(nodes)
 

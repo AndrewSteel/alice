@@ -42,7 +42,9 @@ def test_always_length_gives_two_calls_and_error(monkeypatch):
     assert p[0]["tool_choice"] == "required"
     assert p[1]["tool_choice"] == "auto" and p[1]["chat_template_kwargs"] == {"enable_thinking": False}
     assert {t["function"]["name"] for t in p[1]["tools"]} == {"search_documents", "recall"}
-    assert p[1]["messages"] == p[0]["messages"]
+    # same conversation; only the hint of the search duty round is gone (PROJ-151)
+    assert p[0]["messages"][-1]["content"] == streaming.SEARCH_ROUND_HINT
+    assert p[1]["messages"] == p[0]["messages"][:-1]
     errors = [json.loads(e[6:]) for e in events if e.startswith('data: {"type": "error"')]
     assert errors and errors[0]["code"] == streaming.NO_ANSWER_ERROR_CODE
     assert events[-1].strip() == "data: [DONE]"

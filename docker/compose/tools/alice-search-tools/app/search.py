@@ -346,11 +346,11 @@ FORWARD_WORDS = ("fwd", "fw", "wg", "weitergeleitet", "forwarded")
 def _sender_filter(sender: str):
     """PROJ-151: a forwarded mail has the forwarding person as sender. So the sender also matches mails whose
     subject marks a forward (Fwd:/Fw:/WG:) and whose text names the original sender."""
-    nodes = []
-    for term in dict.fromkeys([sender, fold(sender)]):
-        nodes += [like_words("from_name", term), like_words("from_address", term),
-                  ("and", [("or", [like_words("title", w) for w in FORWARD_WORDS]), like_words("text", term)])]
-    return ("or", nodes)
+    # word_forms already covers the folded spellings; the mail text only by word prefix (an infix Like on the
+    # text took seconds per spelling and ran into the Weaviate timeout, live 2026-12-22)
+    return ("or", [like_words("from_name", sender), like_words("from_address", sender),
+                   ("and", [("or", [like_words("title", w) for w in FORWARD_WORDS]),
+                            like_words("text", sender, prefix=True)])])
 
 
 def _recipients(g: dict, head: dict, recipient: str | None) -> dict:
