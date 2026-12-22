@@ -12,8 +12,12 @@ Lokal geprüft, 2026-12-22. Für die Firmware gibt es keine automatischen Tests;
 | AK-7 Werte pro Gerät einstellbar | ✅ | zwei getrennte Schema-Optionen mit Settern |
 | AK-8 Beispielkonfiguration und README | ✅ | `espHome.example.yaml`, `README.md`, `components/wyoming_satellite/README.md`; YAML geparst (4000/15000) |
 | AK-9 Satzende unverändert | ✅ Code-Review | Zweig `silence_ms_` unverändert und vor der Höchstdauer geprüft |
-| Kompilieren | ⏳ offen | durch den Menschen beim Flashen |
-| AK-10 bis AK-12 Live-Tests | ⏳ nicht live geprüft | nach dem Flashen beider Geräte |
+| Kompilieren | ✅ | ESPHome 2026.12.2, Paket 26.9.0, `esphome compile` „Successfully compiled program.“ (2026-12-22) |
+| AK-10 Satz über 6 s (Live) | ✅ | Büro 11,7 s, ganzer Satz bei Whisper |
+| AK-11 still nach 4 s (Live) | ✅ | Büro und Küche, nach dem Wake-Word und vor der Folgefrage |
+| AK-12 Nachlernen am Gerät (Live) | ✅ | Küche, Probesatz 0,760, gespeichert |
+| Melodie nach Antwort gleich (Live) | ✅ | nach Fix `8f2a508`, Nutzer bestätigt |
 
 ## Fehler
-Keine bekannt.
+- Behoben: Wake-Word-Melodie nach der ersten Antwort zu tief (ESPHome 2026.12, Bittiefe des Mixers), Fix `8f2a508`.
+- Offen, außerhalb des Umfangs: Melodie wird als Sprache gewertet, Aufnahme endet zu früh → PROJ-171.
