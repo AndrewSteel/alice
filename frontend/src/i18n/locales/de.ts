@@ -881,14 +881,14 @@ const de = {
 
     deviceEnroll: {
       title: "Am Gerät einlernen",
-      desc: "Wähle ein Sprachgerät und sag dort das Wake-Word. Alice sagt dir fünf Sätze zum Nachsprechen an und testet am Ende deine Stimme.",
+      desc: "Wähle ein Sprachgerät und sag dort das Wake-Word und gleich danach einen kurzen Satz, z. B. „Stimme einlernen“. Alice sagt dir fünf Sätze zum Nachsprechen an und testet am Ende deine Stimme.",
       deviceLabel: "Gerät",
       devicePlaceholder: "Gerät wählen",
       noDevices: "Es sind keine Geräte eingerichtet.",
       start: "Einlernen starten",
       cancel: "Abbrechen",
       retry: "Neu starten",
-      sayWakeWord: "Sag jetzt am Gerät „{{device}}“ das Wake-Word.",
+      sayWakeWord: "Sag jetzt am Gerät „{{device}}“ das Wake-Word und gleich danach einen kurzen Satz, z. B. „Stimme einlernen“. Bleibt es nach dem Wake-Word still, beendet das Gerät die Verbindung nach wenigen Sekunden.",
       secondsLeft_one: "(noch {{count}} Sekunde)",
       secondsLeft_other: "(noch {{count}} Sekunden)",
       recording: "Sätze nachsprechen",

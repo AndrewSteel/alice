@@ -877,14 +877,14 @@ const en = {
 
     deviceEnroll: {
       title: "Enroll at a device",
-      desc: "Pick a voice device and say the wake word there. Alice reads out five sentences for you to repeat and finally tests your voice.",
+      desc: "Pick a voice device and say the wake word there, followed right away by a short phrase such as “enroll my voice”. Alice reads out five sentences for you to repeat and finally tests your voice.",
       deviceLabel: "Device",
       devicePlaceholder: "Choose a device",
       noDevices: "No devices are set up.",
       start: "Start enrollment",
       cancel: "Cancel",
       retry: "Start over",
-      sayWakeWord: "Say the wake word at “{{device}}” now.",
+      sayWakeWord: "Say the wake word at “{{device}}” now, followed right away by a short phrase such as “enroll my voice”. If it stays silent after the wake word, the device ends the connection after a few seconds.",
       secondsLeft_one: "({{count}} second left)",
       secondsLeft_other: "({{count}} seconds left)",
       recording: "Repeat the sentences",
