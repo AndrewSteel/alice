@@ -17,3 +17,10 @@ Treffer: eine Log-Zeile (Sitzung, Gerät, Turn, Text), Sitzung endet still, kein
 
 ## Abweichungen von der Spec
 Keine. WebApp, Agent, `interrupt-phrases.yaml` und Firmware unverändert.
+
+## Deployment
+Deployed 2026-12-23 (PR #100): Merge, Pull, `sync-compose`, Rebuild `alice-speech-gateway` durch den Nutzer; Container healthy, `stop-phrases.yaml` auf dem Server ohne „ausschalten“, beim ersten Turn geladen („Loaded 11 stop phrases“).
+
+Live-Tests (Büro-Gerät):
+- AK-13 ✅: Folgefrage „Stopp!“ (Turn 2, Gast, 0,12) → eine Log-Zeile „session ended by stop word“, kein Agent-Aufruf, keine Ausgabe, Sitzung beendet. Ein erster Versuch zählte nicht: Das Stoppwort fiel noch in Alices Ausgabe (Mikrofon aus, Fall von PROJ-172); das Gerät schloss die Folgefrage dann schon nach etwa 2 s ohne Aufnahmeende (Firmware, nicht Teil dieses Features).
+- AK-14 ✅: Folgefrage „Halt, ich meine das Licht im Büro einschalten.“ ging an den Agenten, Bürolicht eingeschaltet.
