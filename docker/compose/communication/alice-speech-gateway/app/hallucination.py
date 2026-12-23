@@ -34,3 +34,9 @@ class HallucinationFilter:
 def get_filter() -> HallucinationFilter:
     """Loaded once per process: phrase changes need a container restart."""
     return HallucinationFilter(config.load_hallucination_phrases())
+
+
+@lru_cache(maxsize=1)
+def get_stop_filter() -> HallucinationFilter:
+    """PROJ-170 — stop words, same whole-text matcher. Loaded once per process."""
+    return HallucinationFilter(config.load_stop_phrases())

@@ -1,0 +1,30 @@
+# Stop words that end a voice session (PROJ-170).
+#
+# If the WHOLE transcript of a turn equals one of these phrases, the session
+# ends silently: no call to alice-agent, no spoken answer. Applies to the first
+# turn and to follow-up turns, for every speaker (including guests).
+# Not applied during a running enrollment, and a timer acknowledgement (PROJ-85)
+# takes precedence. "Halt die Heizung auf 20 Grad" stays a normal request.
+#
+# Matching ignores case, punctuation, whitespace and ae/oe/ue/ss spelling
+# (ä/ae, ö/oe, ü/ue, ß/ss). All languages are checked for every text.
+# "ausschalten" is deliberately not included (it can answer an agent question).
+# Changes take effect after a container restart.
+#
+# Synced to the server by scripts/sync-compose.sh, mounted as /config:
+#   /srv/compose/communication/alice-speech-gateway/config/stop-phrases.yaml
+
+phrases:
+  de:
+    - stopp
+    - halt
+    - ruhe
+    - abbrechen
+    - schluss
+    - ende
+    - sei still
+    - hör auf
+    - das reicht
+    - das wars
+  en:
+    - stop
