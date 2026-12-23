@@ -39,6 +39,7 @@ from wyoming.server import AsyncEventHandler, AsyncServer
 from . import config, device_enroll, tts
 from . import samples as smp
 from .hallucination import get_filter as get_hallucination_filter
+from .hallucination import get_stop_filter
 from .pipeline import VoicePipeline
 from .stt import STTError, get_engine
 
@@ -315,6 +316,19 @@ class GatewayWyomingHandler(AsyncEventHandler):
                 # Not admin or unrecognised → reject
                 await self._speak_error(config.SPEECH_ERRORS["enrollment_not_admin"])
                 continue
+
+            # --- PROJ-170 — stop word ends the session silently ---
+            # Whole-text match only, any speaker, any turn. Runs after the
+            # timer acknowledgement and the active enrollment (both handled
+            # above), before the agent is called.
+            if get_stop_filter().matches(transcript):
+                logger.info(
+                    "Wyoming session ended by stop word "
+                    "(session=%s device=%s turn=%d text=%r)",
+                    session_id, device_label, turn_count + 1, transcript,
+                    extra={"session_id": session_id, "device": device_label},
+                )
+                break
 
             # --- PROJ-157 — drop Whisper hallucinations in follow-up turns ---
             # Only after at least one answered turn, only on a whole-text phrase

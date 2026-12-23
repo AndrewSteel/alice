@@ -78,6 +78,8 @@ HALLUCINATION_PHRASES_PATH = _get(
     "HALLUCINATION_PHRASES_PATH", "/config/hallucination-phrases.yaml"
 )
 
+STOP_PHRASES_PATH = _get("STOP_PHRASES_PATH", "/config/stop-phrases.yaml")
+
 # --- Logging ---
 LOG_LEVEL = _get("LOG_LEVEL", "INFO").upper()
 
@@ -357,6 +359,42 @@ def load_hallucination_phrases(path: str = HALLUCINATION_PHRASES_PATH) -> list[s
         logger.warning("Hallucination phrases file has no phrases — using fallback")
         return fallback
     logger.info("Loaded %d hallucination phrases", len(phrases))
+    return phrases
+
+
+def load_stop_phrases(path: str = STOP_PHRASES_PATH) -> list[str]:
+    """
+    PROJ-170 — load the stop words that end a voice session (all languages,
+    flattened). YAML layout: ``phrases: {de: [...], en: [...]}``.
+
+    Unlike the hallucination list there is no built-in fallback: a missing,
+    empty or invalid file logs a warning and yields an empty list (nothing
+    counts as a stop word), so the gateway always starts.
+    """
+    try:
+        with open(path) as f:
+            data = yaml.safe_load(f)
+    except FileNotFoundError:
+        logger.warning("Stop phrases file not found: %s — no stop words active", path)
+        return []
+    except (yaml.YAMLError, OSError) as exc:
+        logger.warning("Stop phrases file unreadable: %s — no stop words active", exc)
+        return []
+
+    groups = data.get("phrases") if isinstance(data, dict) else None
+    if not isinstance(groups, dict):
+        logger.warning("Stop phrases file empty or invalid — no stop words active")
+        return []
+    phrases: list[str] = []
+    for lang, items in groups.items():
+        if not isinstance(items, list):
+            logger.warning("Stop phrases: language %r is not a list — ignored", lang)
+            continue
+        phrases.extend(str(p).strip() for p in items if str(p).strip())
+    if not phrases:
+        logger.warning("Stop phrases file has no phrases — no stop words active")
+        return []
+    logger.info("Loaded %d stop phrases", len(phrases))
     return phrases
 
 
