@@ -64,6 +64,12 @@ void WyomingSatellite::dump_config() {
   ESP_LOGCONFIG(TAG, "  Wake sound gate: media player %s, wake_sound_tail_ms: %u, wake_sound_max_ms: %u",
                 has_mp ? "set" : "none (fixed gate)", static_cast<unsigned>(this->wake_sound_tail_ms_),
                 static_cast<unsigned>(this->wake_sound_max_ms_));
+  bool has_stop_model = false;
+#ifdef USE_MICRO_WAKE_WORD
+  has_stop_model = this->stop_word_model_ != nullptr;
+#endif
+  ESP_LOGCONFIG(TAG, "  Mic during thinking/reply: %s, stop word model: %s",
+                this->mic_during_output_ ? "on" : "off", has_stop_model ? "set" : "none");
 }
 
 void WyomingSatellite::loop() {
@@ -164,6 +170,11 @@ void WyomingSatellite::stop() {
   if (this->state_ == State::IDLE)
     return;
   ESP_LOGD(TAG, "stop() — aborting session");
+  // PROJ-172: between the gateway's audio-stop and the follow-up rearm the
+  // speaker still drains our TTS (tts_playing_ is already false). Stop it so a
+  // wake sound started right after this does not collide with the tail.
+  if (this->pending_rearm_ && this->speaker_ != nullptr)
+    this->speaker_->stop();
   this->finish_session_();
 }
 
@@ -314,11 +325,17 @@ void WyomingSatellite::end_utterance_() {
   ESP_LOGD(TAG, "Utterance end (silence) — awaiting response");
   this->send_event_("audio-stop", nullptr, 0);
   this->capturing_utterance_ = false;
-  this->mic_->stop();
-  this->mic_started_ = false;
+  // PROJ-172: with mic_during_output_ the mic keeps feeding micro_wake_word
+  // (on_mic_data_() ignores frames in AWAIT_RESPONSE), so "Hey Jarvis" and the
+  // stop word model can interrupt thinking and the reply.
+  if (!this->mic_during_output_) {
+    this->mic_->stop();
+    this->mic_started_ = false;
+  }
   this->pending_rearm_ = false;
   this->set_state_(State::AWAIT_RESPONSE);
   this->set_led_effect_("Thinking");
+  this->enable_stop_word_();
 }
 
 // ---------------------------------------------------------------------------
@@ -548,6 +565,29 @@ void WyomingSatellite::update_wake_sound_gate_() {
            static_cast<unsigned>(now - this->utterance_start_ms_), reason);
 }
 
+void WyomingSatellite::enable_stop_word_() {
+#ifdef USE_MICRO_WAKE_WORD
+  // Only with the mic running; leave the model alone if the package already
+  // enabled it (timer ringing) so we never switch off its stop word.
+  if (!this->mic_during_output_ || this->stop_word_model_ == nullptr ||
+      this->stop_word_model_->is_enabled())
+    return;
+  this->stop_word_model_->enable();
+  this->stop_word_enabled_by_us_ = true;
+  ESP_LOGD(TAG, "Stop word model on (thinking/reply)");
+#endif
+}
+
+void WyomingSatellite::disable_stop_word_() {
+#ifdef USE_MICRO_WAKE_WORD
+  if (!this->stop_word_enabled_by_us_ || this->stop_word_model_ == nullptr)
+    return;
+  this->stop_word_model_->disable();
+  this->stop_word_enabled_by_us_ = false;
+  ESP_LOGD(TAG, "Stop word model off");
+#endif
+}
+
 void WyomingSatellite::rearm_when_drained_() {
   // is_running() is unreliable across ESPHome versions — it may never return
   // false even after playback ends ([VERSION] marker). Use a fixed 400 ms delay
@@ -566,7 +606,12 @@ void WyomingSatellite::rearm_when_drained_() {
   this->last_voice_ms_ = millis();
   this->capture_armed_ms_ = millis();
   this->wake_sound_gate_ = false;  // PROJ-171: no wake sound before a follow-up
-  this->mic_->start();
+  // PROJ-172: the follow-up handles stop words in the gateway (PROJ-170).
+  this->disable_stop_word_();
+  // PROJ-172: the mic may still be running (mic_during_output_); restarting it
+  // would re-initialize the shared I2S bus (Bug 2).
+  if (!this->mic_started_)
+    this->mic_->start();
   this->mic_started_ = true;
   this->set_state_(State::CAPTURE);
   this->begin_utterance_();
@@ -645,6 +690,7 @@ void WyomingSatellite::finish_session_() {
   this->tts_playing_ = false;
   this->pending_rearm_ = false;
   this->wake_sound_gate_ = false;
+  this->disable_stop_word_();  // PROJ-172
   this->set_state_(State::IDLE);
   this->led_idle_();
   ESP_LOGD(TAG, "Session ended — wake-word listening");

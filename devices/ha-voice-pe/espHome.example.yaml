@@ -145,38 +145,106 @@ wyoming_satellite:
   media_player: external_media_player # plays the wake sound (from the package)
   wake_sound_tail_ms: 200 # gate ends this long after the wake sound stopped
   wake_sound_max_ms: 2000 # gate never lasts longer, counted from the utterance start
+  # PROJ-172: mic stays on while Alice thinks and replies, so "Hey Jarvis" and the
+  # stop word ("stop", English on-device model) interrupt her; the XMOS echo
+  # cancellation removes her own voice. false = mic off until the follow-up (old).
+  mic_during_output: true
+  stop_word_model: stop # the package's micro_wake_word model, on while thinking/replying
 
 # -----------------------------------------------------------------------------
-# Dual wakeword.
+# Dual wakeword + interrupting Alice (PROJ-172).
 #
 # The @26.9.0 package declares micro_wake_word (id: mww) with on_wake_word_detected.
-# ESPHome MERGES automation triggers — it does NOT replace them. So we only add
-# the hey_jarvis intercept here; the package handler keeps running for all wake words.
+# ESPHome appends a LIST of actions from this file to the package's list, but a
+# DICT (`then:`) replaces it. We use the dict form and keep a verbatim copy of
+# the package handler, because the package logic must not run while Alice
+# thinks or replies: for "stop" it would play the wake sound and start HA Assist.
+# After re-pinning the package, compare its on_wake_word_detected with the copy.
 #
-# Flow when hey_jarvis fires:
-#   1. Package handler runs first → voice_assistant.start (HA Assist)
-#   2. Our handler runs immediately after → voice_assistant.stop, then
+# While Alice thinks or replies (mic_during_output, no timer ringing):
+#   any wake word (incl. the stop model) -> stop Alice silently
+#   "Hey Jarvis" -> additionally wake sound + new Alice session
+#
+# Otherwise (idle, timer ringing, follow-up capture), unchanged:
+#   1. Package logic → timer stop / wake sound / voice_assistant.start (HA Assist)
+#   2. Alice intercept for "Hey Jarvis" → voice_assistant.stop, then
 #      wyoming_satellite.start (Alice gateway)
-#
-# Flow for all other wake words (okay_nabu, hey_mycroft, stop):
-#   1. Package handler runs → full timer/media/wake-sound/voice_assistant logic
-#   2. Our handler: condition fails → does nothing
 #
 # The mute-switch check mirrors the package guard so we don't bypass it.
 # -----------------------------------------------------------------------------
 micro_wake_word:
   on_wake_word_detected:
-    - if:
-        condition:
-          and:
-            - lambda: 'return wake_word == "Hey Jarvis";'
-            - switch.is_off: master_mute_switch
-        then:
-          # Stop any active Alice session. finish_session_() only stops the speaker
-          # if TTS was playing (see wyoming_satellite.cpp) — this avoids corrupting
-          # the I2S bus state used by the announcement pipeline, which would cause
-          # the package's wake sound to play at the wrong rate on subsequent triggers.
-          - wyoming_satellite.stop: alice_satellite
-          # Undo what the package handler just started, then hand off to Alice.
-          - voice_assistant.stop:
-          - wyoming_satellite.start: alice_satellite
+    # A dict (then:) replaces the package's action list instead of being appended.
+    then:
+      - if:
+          condition:
+            and:
+              - switch.is_off: master_mute_switch
+              - switch.is_off: timer_ringing
+              - lambda: "return id(alice_satellite).is_responding();"
+          # PROJ-172: Alice thinks or replies. Any wake word stops her silently;
+          # "Hey Jarvis" then starts a new session like from idle.
+          then:
+            - wyoming_satellite.stop: alice_satellite
+            - if:
+                condition:
+                  lambda: 'return wake_word == "Hey Jarvis";'
+                then:
+                  - if:
+                      condition:
+                        switch.is_on: wake_sound
+                      then:
+                        - script.execute:
+                            id: play_sound
+                            priority: true
+                            sound_file: "wake_word_triggered_sound"
+                        - delay: 300ms
+                  - wyoming_satellite.start: alice_satellite
+          else:
+            # Copy of the @26.9.0 package handler (unchanged).
+            - if:
+                condition:
+                  switch.is_off: master_mute_switch
+                then:
+                  - if:
+                      condition:
+                        switch.is_on: timer_ringing
+                      then:
+                        - switch.turn_off: timer_ringing
+                      else:
+                        - if:
+                            condition:
+                              voice_assistant.is_running:
+                            then:
+                              voice_assistant.stop:
+                            else:
+                              - if:
+                                  condition:
+                                    media_player.is_announcing:
+                                      id: external_media_player
+                                  then:
+                                    - media_player.stop:
+                                        announcement: true
+                                        id: external_media_player
+                                  else:
+                                    - if:
+                                        condition:
+                                          switch.is_on: wake_sound
+                                        then:
+                                          - script.execute:
+                                              id: play_sound
+                                              priority: true
+                                              sound_file: "wake_word_triggered_sound"
+                                          - delay: 300ms
+                                    - voice_assistant.start:
+                                        wake_word: !lambda return wake_word;
+            # Alice intercept (PROJ-42), unchanged.
+            - if:
+                condition:
+                  and:
+                    - lambda: 'return wake_word == "Hey Jarvis";'
+                    - switch.is_off: master_mute_switch
+                then:
+                  - wyoming_satellite.stop: alice_satellite
+                  - voice_assistant.stop:
+                  - wyoming_satellite.start: alice_satellite

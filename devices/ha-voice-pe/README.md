@@ -137,6 +137,16 @@ Defaults are conservative. In `espHome.yaml` under `wyoming_satellite:`:
   to the gateway during the gate, so words spoken into the wake sound are kept.
   `listen_timeout_ms` starts when the gate ends. Without `media_player` the gate
   always lasts `wake_sound_max_ms`.
+- `mic_during_output` (default true) and `stop_word_model` (PROJ-172): the mic
+  keeps running while Alice thinks and replies, and the package's `stop` model is
+  switched on for that time. Any wake word then stops Alice silently (ring off,
+  back to wake-word mode); "Hey Jarvis" also plays the wake sound and starts a new
+  session. The device's XMOS echo cancellation keeps Alice's own voice from
+  triggering it. The stop model is an English on-device model ("stop"); German
+  "Stopp" works only in part. If Alice interrupts herself too often, set
+  `mic_during_output: false` (old behaviour: mic off until the follow-up). This
+  needs the wake-word handler from `espHome.example.yaml`, which replaces the
+  package's handler (dict form) — compare it after re-pinning the package.
 
 Re-flash over OTA after the first USB flash:
 ```bash
@@ -170,8 +180,10 @@ re-validate, re-compile, re-flash). The inline procedure block at the top of
 
 ## Known limitations (device side)
 
-- **No barge-in:** the device only re-opens the mic *after* Alice finishes
-  speaking (firmware can't echo-cancel its own TTS). Matches the spec.
+- **Interrupting only by wake word (PROJ-172):** while Alice thinks or replies,
+  only the wake words and the on-device `stop` model are heard, not free speech
+  (no barge-in with a new request without "Hey Jarvis"). German stop words in
+  the follow-up are handled by the gateway (PROJ-170).
 - **Continued-conversation end is timeout-driven:** the gateway's internal
   `conversation_end` is not signalled back over Wyoming, so after a control
   command ("Licht aus") the device listens for `listen_timeout_ms` of silence,

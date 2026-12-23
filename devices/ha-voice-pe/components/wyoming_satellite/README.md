@@ -30,7 +30,14 @@ wyoming_satellite:
                            # turn only; listen_timeout_ms starts after the gate
   wake_sound_tail_ms: 200  # gate ends this long after the wake sound stopped
   wake_sound_max_ms: 2000  # gate never lasts longer (also without media_player)
+  mic_during_output: true  # PROJ-172: mic stays on while thinking/replying so the
+                           # wake word can interrupt Alice (false = old behaviour)
+  stop_word_model: stop    # PROJ-172: micro_wake_word model switched on while
+                           # thinking/replying (left alone if already on)
 ```
+
+`is_responding()` is true while Alice thinks or replies; the wake-word handler
+uses it to stop Alice instead of running the package logic (PROJ-172).
 
 Actions: `wyoming_satellite.start` (begin a session — bind to the "Hey Jarvis"
 wake-word handler) and `wyoming_satellite.stop` (abort).

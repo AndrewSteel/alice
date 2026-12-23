@@ -17,7 +17,7 @@
 import esphome.codegen as cg
 import esphome.config_validation as cv
 from esphome import automation
-from esphome.components import light, media_player, microphone, speaker
+from esphome.components import light, media_player, micro_wake_word, microphone, speaker
 from esphome.const import CONF_ID, CONF_LIGHT, CONF_MICROPHONE, CONF_SPEAKER
 
 CODEOWNERS = ["@alice"]
@@ -41,6 +41,8 @@ CONF_MAX_UTTERANCE_MS = "max_utterance_ms"
 CONF_MEDIA_PLAYER = "media_player"
 CONF_WAKE_SOUND_TAIL_MS = "wake_sound_tail_ms"
 CONF_WAKE_SOUND_MAX_MS = "wake_sound_max_ms"
+CONF_MIC_DURING_OUTPUT = "mic_during_output"
+CONF_STOP_WORD_MODEL = "stop_word_model"
 
 CONFIG_SCHEMA = cv.Schema(
     {
@@ -68,6 +70,13 @@ CONFIG_SCHEMA = cv.Schema(
         cv.Optional(CONF_MEDIA_PLAYER): cv.use_id(media_player.MediaPlayer),
         cv.Optional(CONF_WAKE_SOUND_TAIL_MS, default=200): cv.positive_int,
         cv.Optional(CONF_WAKE_SOUND_MAX_MS, default=2000): cv.positive_int,
+        # PROJ-172: keep the mic running while Alice thinks and replies, so the
+        # wake word and the stop word model can interrupt her. false restores
+        # the old behaviour (mic off until the follow-up or the session end).
+        cv.Optional(CONF_MIC_DURING_OUTPUT, default=True): cv.boolean,
+        # PROJ-172: micro_wake_word model enabled while Alice thinks and replies
+        # (the package's "stop" model). Only used with mic_during_output.
+        cv.Optional(CONF_STOP_WORD_MODEL): cv.use_id(micro_wake_word.WakeWordModel),
     }
 ).extend(cv.COMPONENT_SCHEMA)
 
@@ -96,6 +105,10 @@ async def to_code(config):
         cg.add(var.set_media_player(mp))
     cg.add(var.set_wake_sound_tail_ms(config[CONF_WAKE_SOUND_TAIL_MS]))
     cg.add(var.set_wake_sound_max_ms(config[CONF_WAKE_SOUND_MAX_MS]))
+    cg.add(var.set_mic_during_output(config[CONF_MIC_DURING_OUTPUT]))
+    if CONF_STOP_WORD_MODEL in config:
+        model = await cg.get_variable(config[CONF_STOP_WORD_MODEL])
+        cg.add(var.set_stop_word_model(model))
 
 
 WYOMING_SATELLITE_ACTION_SCHEMA = automation.maybe_simple_id(

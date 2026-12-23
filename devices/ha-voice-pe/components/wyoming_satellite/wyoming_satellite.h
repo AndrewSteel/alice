@@ -29,6 +29,9 @@
 #include "esphome/components/media_player/media_player.h"
 #endif
 #include "esphome/components/microphone/microphone.h"
+#ifdef USE_MICRO_WAKE_WORD
+#include "esphome/components/micro_wake_word/streaming_model.h"
+#endif
 #include "esphome/components/speaker/speaker.h"
 #include "esphome/components/socket/socket.h"
 
@@ -75,6 +78,10 @@ class WyomingSatellite : public Component {
 #endif
   void set_wake_sound_tail_ms(uint32_t v) { this->wake_sound_tail_ms_ = v; }
   void set_wake_sound_max_ms(uint32_t v) { this->wake_sound_max_ms_ = v; }
+  void set_mic_during_output(bool v) { this->mic_during_output_ = v; }
+#ifdef USE_MICRO_WAKE_WORD
+  void set_stop_word_model(micro_wake_word::WakeWordModel *m) { this->stop_word_model_ = m; }
+#endif
 
   // Bound to the "Hey Jarvis" wake-word handler via wyoming_satellite.start.
   void start();
@@ -82,6 +89,9 @@ class WyomingSatellite : public Component {
   void stop();
 
   bool is_active() const { return this->state_ != State::IDLE; }
+  // PROJ-172: thinking or replying (utterance sent, follow-up not armed yet).
+  // The wake-word handler checks this to stop Alice instead of the package logic.
+  bool is_responding() const { return this->state_ == State::AWAIT_RESPONSE; }
 
  protected:
   // --- mic capture ---
@@ -113,6 +123,9 @@ class WyomingSatellite : public Component {
   // PROJ-171: end the wake-sound gate once the media player stopped announcing
   // (plus wake_sound_tail_ms_) or wake_sound_max_ms_ has passed.
   void update_wake_sound_gate_();
+  // PROJ-172: stop word model on while thinking/replying, off otherwise.
+  void enable_stop_word_();
+  void disable_stop_word_();
 
   bool is_silent_(const int16_t *samples, size_t num_samples) const;
 
@@ -141,6 +154,14 @@ class WyomingSatellite : public Component {
   bool wake_sound_gate_{false};        // frames do not count as speech while true
   uint32_t last_announcing_ms_{0};     // last loop() that saw the wake sound playing
   uint32_t listen_start_ms_{0};        // listen_timeout_ms_ counts from here
+  // PROJ-172: keep the mic running while thinking/replying so the wake word and
+  // the stop word model can interrupt Alice (XMOS echo cancellation removes her
+  // own voice). false = old behaviour: mic off until the follow-up / session end.
+  bool mic_during_output_{true};
+#ifdef USE_MICRO_WAKE_WORD
+  micro_wake_word::WakeWordModel *stop_word_model_{nullptr};
+#endif
+  bool stop_word_enabled_by_us_{false};  // we turned the stop model on (not the package)
 
   // PROJ-57: adaptive noise floor. configured_min_threshold_ is the YAML value
   // (captured once in setup()) and acts both as the boot-time starting point and
