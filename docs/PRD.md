@@ -79,9 +79,10 @@ Ein vollständiger Neuaufbau aller Daten aus den Originalen ist ausdrücklich ak
 | P2 | DMS-Ordner-API als Service (PROJ-139) | 4.5 | Roadmap |
 | P2 | Postfach-API als Service (PROJ-140) | 4.5 | Roadmap |
 | P2 | Modell-Warmup im LLM-Gateway (PROJ-141) | 4.5 | Roadmap |
-| P2 | Finanzdaten im ETL — Wertpapierabrechnungen zu Depot-, Instrument- und Transaktionsdaten (PROJ-173) | 4.5 | Roadmap |
+| P2 | Finanzdaten im ETL — Wertpapierabrechnungen zu Depot-, Instrument- und Transaktionsdaten (PROJ-173) | 4.5 | Planned |
 | P2 | Finanz-API als Service mit Anmeldung (PROJ-174) | 4.5 | Roadmap |
 | P2 | Finanz-Seite in der WebApp (PROJ-175) | 4.5 | Roadmap |
+| P2 | Prüfbedarf in der ETL-Status-Ansicht — inhaltliche Merker wie `balance_mismatch`, `amount_mismatch` (PROJ-176) | 4.5 | Roadmap |
 | P2 | n8n-Abschaltung + Altbestand aufräumen (PROJ-142) | 4.5 | Roadmap |
 | P2 | Mail-Übersicht in der WebApp — Kategorie je Mail im Überblick (PROJ-145) | 4.6 | Roadmap |
 | P2 | Proaktive Mail-Benachrichtigungen bei „Wichtig“ (PROJ-143) | 4.6 | Roadmap |
