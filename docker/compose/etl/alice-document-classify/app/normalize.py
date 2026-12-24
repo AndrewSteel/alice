@@ -10,7 +10,9 @@ from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
 TYPES = ("Invoice", "BankStatement", "Contract", "SecuritySettlement", "Document")
-TRANSACTION_TYPES = ("buy", "sell", "dividend", "distribution")
+TRANSACTION_TYPES = ("buy", "sell", "reinvest", "dividend", "cancellation")
+# older wording: a distribution is a dividend (PROJ-173)
+TRANSACTION_TYPE_ALIASES = {"distribution": "dividend"}
 TITLE_MAX = 80
 
 COMMON = {"document_date": "date", "document_period": "period", "sender": "text", "sender_original": "text",
@@ -27,13 +29,22 @@ TYPE_FIELDS = {
     "SecuritySettlement": {"bank": "text", "depot_number": "text", "transaction_date": "date",
                            "security_name": "text", "isin": "isin", "transaction_type": "transaction_type",
                            "quantity": "number", "price": "amount", "settlement_amount": "amount",
-                           "currency": "currency"},
+                           "currency": "currency", "account_holder": "text", "wkn": "text",
+                           "order_number": "text", "value_date": "date", "exchange": "text",
+                           "price_currency": "currency", "gross_amount": "amount", "gross_currency": "currency",
+                           "exchange_rate": "number", "exchange_rate_currency": "currency",
+                           "dividend_per_unit": "amount", "dividend_currency": "currency", "fees": "fees"},
     "Contract": {"contract_type": "text", "contract_partner": "text", "contract_partner_original": "text", "sign_date": "date", "start_date": "date",
                  "end_date": "date", "notice_period": "text", "monthly_cost": "amount", "annual_cost": "amount",
                  "currency": "currency"},
     "Document": {},
 }
 LINE_ITEM = {"description": "text", "quantity": "number", "amount": "amount"}
+FEE = {"type": "text", "amount": "amount", "currency": "currency"}
+# wording of the settlement -> fee type; unknown fees keep their original wording as type
+FEE_TYPES = {"commission": "commission", "courtage": "commission", "exchange_fee": "exchange_fee",
+             "handelsplatzgebühr": "exchange_fee", "handelsplatzgebuehr": "exchange_fee",
+             "brokerage": "brokerage", "provision": "brokerage"}
 TRANSACTION = {"booking_date": "date", "value_date": "date", "booking_type": "text", "counterparty": "text",
                "purpose": "text", "amount": "amount"}
 
@@ -260,7 +271,13 @@ def convert(kind: str, value):
         return tags(value)
     if kind == "transaction_type":
         v = text(value)
-        return v.lower() if v and v.lower() in TRANSACTION_TYPES else None
+        v = TRANSACTION_TYPE_ALIASES.get(v.lower(), v.lower()) if v else None
+        return v if v in TRANSACTION_TYPES else None
+    if kind == "fees":
+        fees = _records(value, FEE, required="amount")
+        for fee in fees or []:
+            fee["type"] = FEE_TYPES.get((fee["type"] or "").lower(), fee["type"])
+        return fees
     if kind == "line_items":
         return _records(value, LINE_ITEM)
     if kind == "transactions":
@@ -344,6 +361,33 @@ def balance_check(fields: dict) -> dict:
     if abs(diff) > 0.01:
         return {"balance_mismatch": True, "balance_difference": diff}
     return {}
+
+
+def settlement_check(fields: dict, tolerance: float = 0.01) -> dict:
+    """Without LLM (PROJ-173): quantity x price (foreign currency: divided by the exchange rate) = gross
+    amount, for a dividend quantity x dividend per unit; relative tolerance. Mismatch -> flag + difference
+    (gross minus expected). A missing value needed for the check -> no check, no flag."""
+    qty, gross = fields.get("quantity"), fields.get("gross_amount")
+    if qty is None or gross is None:
+        return {}
+    if fields.get("transaction_type") == "dividend":
+        unit, unit_currency = fields.get("dividend_per_unit"), fields.get("dividend_currency")
+    else:
+        unit, unit_currency = fields.get("price"), fields.get("price_currency")
+    if unit is None:
+        return {}
+    expected = qty * unit
+    gross_currency = fields.get("gross_currency")
+    if unit_currency and gross_currency and unit_currency != gross_currency:
+        rate = fields.get("exchange_rate")
+        if not rate:
+            return {}
+        expected /= rate
+    diff = gross - expected
+    base = abs(gross) or abs(expected)
+    if base == 0 or abs(diff) / base <= tolerance:
+        return {}
+    return {"amount_mismatch": True, "amount_difference": round(diff, 2)}
 
 
 def line_items_check(fields: dict) -> dict:

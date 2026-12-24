@@ -204,6 +204,8 @@ class Classifier:
             fields.update(normalize.balance_check(fields))
         if doc_type == "Invoice":
             fields.update(normalize.line_items_check(fields))
+        if doc_type == "SecuritySettlement":
+            fields.update(normalize.settlement_check(fields, self.s.amount_tolerance))
         out["title"] = normalize.build_title(data["title"], original_name(fm), fm.get("modified"),
                                              fm.get("captured"), self.s.timezone, (mail or {}).get("time"))
         out["summary"] = data["summary"]

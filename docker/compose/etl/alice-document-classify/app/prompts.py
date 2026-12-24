@@ -16,7 +16,8 @@ TYPE_FEATURES = {
                 "agreement); a household member is named as a party (name, customer or contract number); "
                 "contract type, start/end date, notice period, recurring costs, signatures",
     "SecuritySettlement": "Wertpapierabrechnung/securities settlement: depot number, security name, ISIN, "
-                          "buy/sell/dividend/distribution, quantity, price, settlement amount",
+                          "buy/sell/reinvestment/dividend or fund distribution/cancellation (Storno), quantity, "
+                          "price, gross amount, settlement amount, order number",
     "Document": "any other document (letters, notices, information, manuals, certificates …) — fallback type; "
                 "also general contract material without a concrete party: terms and conditions (AGB), general "
                 "insurance conditions, price lists, service descriptions, product information sheets, "
@@ -37,7 +38,17 @@ FIELD_HINTS = {
     "period_to": "last day of the period", "opening_balance": "balance at the start (signed)",
     "closing_balance": "balance at the end (signed)", "bank": "bank / broker", "depot_number": "depot number",
     "transaction_date": "trade or payment date", "security_name": "name of the security", "isin": "ISIN",
-    "transaction_type": "one of buy, sell, dividend, distribution", "quantity": "number of units",
+    "transaction_type": "one of buy, sell, reinvest (Wiederanlage), dividend (dividend or any distribution/"
+                        "Ausschüttung), cancellation (Storno)", "quantity": "number of units",
+    "account_holder": "account holder / depot owner", "wkn": "WKN of the security",
+    "order_number": "order number (Auftragsnummer) incl. partial execution number if stated",
+    "value_date": "value date (Valuta / Wertstellung)", "exchange": "trading or execution venue (Handelsplatz)",
+    "price_currency": "currency of the price", "gross_amount": "gross amount (Kurswert / Brutto) in the "
+                        "settlement currency of the bank", "gross_currency": "currency of the gross amount",
+    "exchange_rate": "exchange rate (Devisenkurs), only for a foreign currency",
+    "exchange_rate_currency": "currency of the exchange rate", "dividend_per_unit": "distribution per unit, "
+                        "only for dividend", "dividend_currency": "currency of the distribution per unit",
+    "fees": "list of {type, amount, currency}; see the rules for settlements",
     "price": "price per unit", "settlement_amount": "final amount of the settlement",
     "contract_type": "kind of contract, e.g. Stromvertrag", "contract_partner": "the other contract party, Latin script",
     "sign_date": "date of signature", "start_date": "start of the contract", "end_date": "end of the contract",
@@ -66,6 +77,18 @@ INVOICE_RULES = ("Line items: `quantity` only if the document states it explicit
                  "at the start of a line are neither quantity nor part of the description. `amount` is the "
                  "amount of the same line or item group. Subtotals and total lines are no line items; discounts "
                  "and credits are items with a negative amount.")
+
+
+SETTLEMENT_RULES = ("Settlements: one settlement concerns exactly one security. `transaction_type`: buy, sell, "
+                    "reinvest (Wiederanlage), dividend (also every fund distribution/Ausschüttung — never "
+                    "\"distribution\"), cancellation (Storno). Mapping of wording: Nominale/Stück → `quantity`; "
+                    "Kurswert/Brutto → `gross_amount`; Zahltag/Ausführungstag/Schlusstag → `transaction_date`; "
+                    "Valuta → `value_date`. If the price is in a foreign currency, `price` and `price_currency` "
+                    "stay in that currency, `gross_amount` is the amount in the settlement currency, "
+                    "`exchange_rate` with `exchange_rate_currency` is the Devisenkurs. `fees`: one entry per "
+                    "fee with `type` commission (Courtage), exchange_fee (Handelsplatzgebühr) or brokerage "
+                    "(Provision); any other fee with its original wording as `type`; an empty list without fees. "
+                    "`wkn` and `order_number` are null if not stated.")
 
 
 def document_block(text: str, language: str | None, label: str = "document") -> str:
@@ -118,6 +141,8 @@ def extract(doc_type: str, head: str, language: str | None, strict_german: bool 
                    "entirely in German. Translate, do not copy English sentences. Only proper names may stay.")
     note = " Only the header data of the statement, no bookings." if doc_type == "BankStatement" else ""
     extra = f"\n{INVOICE_RULES}" if doc_type == "Invoice" else ""
+    if doc_type == "SecuritySettlement":
+        extra = f"\n{SETTLEMENT_RULES}"
     system = ("TASK: extract\n"
               f"The document is of type {doc_type}. Extract these fields:{note}\n{fields}\n"
               f"{VALUE_RULES}\n{NAME_RULES}{extra}\n{german}\n"

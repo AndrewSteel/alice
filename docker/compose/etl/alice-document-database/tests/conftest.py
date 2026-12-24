@@ -181,6 +181,7 @@ async def env(tmp_path, settings):
     async with pool.acquire() as con:
         await con.execute("TRUNCATE alice.sources CASCADE")
         await con.execute("TRUNCATE alice.doc_documents CASCADE")
+        await con.execute("TRUNCATE alice.fin_depots, alice.fin_instruments CASCADE")
     repo = tmp_path / "sot"
     repo.mkdir()
     reg = rservice.Registry(rconfig.Settings(repo_path=str(repo), postgres_dsn=DSN), pool, None)

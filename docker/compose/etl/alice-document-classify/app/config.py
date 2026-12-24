@@ -31,6 +31,7 @@ class Settings:
     timezone: str = "Europe/Berlin"
     registry_grace_seconds: float = 60
     batch: bool = False
+    amount_tolerance: float = 0.01
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -61,4 +62,5 @@ class Settings:
             timezone=env.get("CLASSIFY_TIMEZONE") or d.timezone,
             registry_grace_seconds=num("CLASSIFY_REGISTRY_GRACE_SECONDS", d.registry_grace_seconds),
             batch=_bool(env.get("CLASSIFY_BATCH")),
+            amount_tolerance=max(0.0, num("CLASSIFY_AMOUNT_TOLERANCE", d.amount_tolerance)),
         )

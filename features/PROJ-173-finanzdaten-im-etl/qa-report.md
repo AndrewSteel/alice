@@ -1,0 +1,30 @@
+# PROJ-173: QA-Report
+
+Geprüft in der Factory (Wegwerf-PostgreSQL, temporäres Git-Repo, gemocktes LLM). Alle Daten synthetisch.
+
+| Kriterium | Ergebnis | Nachweis |
+|---|---|---|
+| AK-1 Felder und Aktionen | ✅ | `alice-document-classify/tests/test_settlement.py::test_actions_and_new_fields` |
+| AK-2 Ausschüttung = `dividend` | ✅ | `test_distribution_is_dividend` |
+| AK-3 Fremdwährung | ✅ | `test_foreign_currency` |
+| AK-4 Gebühren | ✅ | `test_fees` |
+| AK-5, AK-6 fehlende Werte, ungültige ISIN | ✅ | `test_missing_values_stay_null` |
+| AK-7 andere Typen ohne neue Felder | ✅ | `test_other_types_without_security_fields` |
+| AK-8–AK-13 Rechenprobe, Toleranz | ✅ | `test_check_ok_and_mismatch`, `test_dividend_check`, `test_check_not_possible_without_value`, `test_tolerance`, `test_tolerance_setting` |
+| AK-14, AK-24 Zeilen, Typen, Merker | ✅ | `alice-document-database/tests/test_finance.py::test_buy_rows` |
+| AK-15, AK-16 Depot, Wertpapier, Stammdaten | ✅ | `test_depots_instruments_and_master_data` |
+| AK-17 Pflichtfelder | ✅ | `test_required_fields_missing` |
+| AK-18, AK-19 Dividende, Wiederanlage, `distribution` | ✅ | `test_dividend_reinvest_distribution` |
+| AK-20–AK-22 Hand-Korrektur, Löschen, Typwechsel | ✅ | `test_hand_correction_delete_and_type_change` |
+| AK-23 Atomarität | ✅ | `test_atomic_on_error` |
+| AK-25–AK-29 Dubletten | ✅ | `test_duplicates`, `test_no_duplicate_without_order_or_different_keys`, `test_resolve_duplicates` |
+| AK-30–AK-33, AK-35–AK-37 Storno | ✅ | `test_cancellation_any_order`, `test_unmatched_correction_and_two_stornos`, `test_cancel_hand_correction`, `test_resolve_*` |
+| AK-34 Korrekturabrechnung | ✅ | `test_unmatched_correction_and_two_stornos` |
+| AK-38, AK-39, AK-41 Neuaufbau | ✅ | `test_targeted_rebuild`; das Erhalten von `manual`-Feldern leistet die Registry (PROJ-118, dort getestet) |
+| AK-40 alte Abrechnung ohne neue Felder | ✅ | `test_required_fields_missing`, `test_convert_finance` |
+| EC-3, EC-4, EC-5, EC-10 | ✅ | `test_buy_rows`, `test_cancel_dividend`, `test_depots_instruments_and_master_data`, `test_same_source_twice_is_identical` |
+| AK-42–AK-46 Live-Tests nach Deploy | ⏳ offen | erst nach Deploy mit echten Daten möglich |
+
+Nicht live geprüft: echtes LLM (Prompt-Zuordnung der Bezeichnungen), echte Abrechnungen, Vergleich mit der alten Finanz-Datenbank.
+
+Sicherheit: keine neuen Endpunkte, keine Zugangsdaten, Tabellen mit RLS wie die übrigen `doc_*`-Tabellen; SQL nur mit Parametern.

@@ -8,6 +8,7 @@ import json
 
 import asyncpg
 
+from . import finance
 from .convert import DETAIL, DETAIL_TABLE, LINE_ITEM, TRANSACTION, Document
 
 # Errors that mean "PostgreSQL not reachable right now" (AK-30): no failed attempt.
@@ -67,6 +68,46 @@ def _insert_many(table: str, cols, types) -> str:
             f"SELECT $1, * FROM unnest({arrays})")
 
 
+_FIN_COLS = ("document_id", "depot_id", "isin", "action", "quantity", "price", "price_currency", "trade_date",
+             "value_date", "exchange", "gross_amount", "gross_currency", "exchange_rate", "exchange_rate_currency",
+             "dividend_per_unit", "dividend_currency", "order_number", "captured", "amount_mismatch",
+             "amount_difference")
+
+_OLD_KEYS_SQL = """SELECT d.bank, d.depot_number, t.isin FROM alice.fin_transactions t
+                     JOIN alice.fin_depots d ON d.id = t.depot_id WHERE t.document_id = $1"""
+
+_GROUP_SQL = """SELECT t.id, t.action, t.order_number, t.captured, t.document_id FROM alice.fin_transactions t
+                  JOIN alice.fin_depots d ON d.id = t.depot_id
+                 WHERE COALESCE(d.bank, '') = COALESCE($1, '') AND d.depot_number = $2 AND t.isin = $3"""
+
+_FIN_UPDATE_SQL = """
+UPDATE alice.fin_transactions t
+   SET duplicate_of = m.duplicate_of, cancelled = m.cancelled, cancelled_by = m.cancelled_by,
+       cancels = m.cancels, cancellation_unmatched = m.unmatched
+  FROM unnest($1::bigint[], $2::bigint[], $3::boolean[], $4::bigint[], $5::bigint[], $6::boolean[])
+       AS m(id, duplicate_of, cancelled, cancelled_by, cancels, unmatched)
+ WHERE t.id = m.id"""
+
+# Master data from the settlement with the latest trade date (tie: later captured, then id)
+_STAMM_SQL = """
+UPDATE alice.fin_instruments i
+   SET wkn = l.wkn, name = l.security_name
+  FROM (SELECT DISTINCT ON (t.isin) t.isin, s.wkn, s.security_name FROM alice.fin_transactions t
+          JOIN alice.doc_security_settlements s ON s.document_id = t.document_id
+         WHERE t.isin = ANY($1::text[])
+         ORDER BY t.isin, t.trade_date DESC, t.captured DESC NULLS LAST, t.document_id DESC) l
+ WHERE i.isin = l.isin;
+"""
+_DEPOT_STAMM_SQL = """
+UPDATE alice.fin_depots d SET account_holder = l.account_holder
+  FROM (SELECT DISTINCT ON (t.depot_id) t.depot_id, s.account_holder FROM alice.fin_transactions t
+          JOIN alice.doc_security_settlements s ON s.document_id = t.document_id
+         WHERE t.depot_id = ANY($1::bigint[])
+         ORDER BY t.depot_id, t.trade_date DESC, t.captured DESC NULLS LAST, t.document_id DESC) l
+ WHERE d.id = l.depot_id
+"""
+
+
 class Store:
     def __init__(self, dsn: str, pool=None):
         self.dsn = dsn
@@ -105,6 +146,53 @@ class Store:
         for key in sorted({i for i in ibans if i}):
             await con.execute(_DEDUP_SQL, key)
 
+    # ---------------------------------------------------------------- finance data (PROJ-173)
+    async def _lock_finance(self, con) -> None:
+        """Finance data of all sources strictly one write after the other (links between sources)."""
+        await con.execute("SELECT pg_advisory_xact_lock(hashtext('alice.fin'))")
+
+    async def _fin_keys(self, con, source_id: str) -> set[tuple]:
+        return {(r["bank"], r["depot_number"], r["isin"]) for r in await con.fetch(_OLD_KEYS_SQL, source_id)}
+
+    async def _fin_insert(self, con, doc: Document) -> tuple:
+        f = doc.finance
+        depot_id = await con.fetchval(
+            """INSERT INTO alice.fin_depots (bank, depot_number, account_holder) VALUES ($1, $2, $3)
+               ON CONFLICT (COALESCE(bank, ''), depot_number) DO UPDATE SET depot_number = EXCLUDED.depot_number
+               RETURNING id""", f["bank"], f["depot_number"], f["account_holder"])
+        await con.execute("INSERT INTO alice.fin_instruments (isin, wkn, name) VALUES ($1, $2, $3) "
+                          "ON CONFLICT (isin) DO NOTHING", f["isin"], f["wkn"], f["name"])
+        values = {**f, "document_id": doc.id, "depot_id": depot_id}
+        tx_id = await con.fetchval(_insert("fin_transactions", _FIN_COLS) + " RETURNING id",
+                                   *[values[c] for c in _FIN_COLS])
+        for fee in doc.fees:
+            await con.execute("INSERT INTO alice.fin_fees (transaction_id, position, fee_type, amount, currency) "
+                              "VALUES ($1, $2, $3, $4, $5)", tx_id, fee["position"], fee["fee_type"], fee["amount"],
+                              fee["currency"])
+        return depot_id, tx_id
+
+    async def _fin_resolve(self, con, keys: set[tuple]) -> None:
+        """Duplicate/cancellation marks of the affected depot + ISIN groups from scratch, master data of
+        the instruments and depots, and removal of depots and instruments nothing refers to any more."""
+        for bank, depot_number, isin in sorted(keys, key=lambda k: tuple(x or "" for x in k)):
+            rows = [dict(r) for r in await con.fetch(_GROUP_SQL, bank, depot_number, isin)]
+            if not rows:
+                continue
+            res = finance.resolve(rows)
+            ids = [r["id"] for r in rows]
+            await con.execute(_FIN_UPDATE_SQL, ids, [res[i]["duplicate_of"] for i in ids],
+                              [res[i]["cancelled"] for i in ids], [res[i]["cancelled_by"] for i in ids],
+                              [res[i]["cancels"] for i in ids], [res[i]["cancellation_unmatched"] for i in ids])
+        isins = sorted({k[2] for k in keys})
+        await con.execute("DELETE FROM alice.fin_instruments i WHERE i.isin = ANY($1::text[]) "
+                          "AND NOT EXISTS (SELECT 1 FROM alice.fin_transactions t WHERE t.isin = i.isin)", isins)
+        await con.execute(_STAMM_SQL, isins)
+        await con.execute("DELETE FROM alice.fin_depots d WHERE NOT EXISTS "
+                          "(SELECT 1 FROM alice.fin_transactions t WHERE t.depot_id = d.id)")
+        depots = await con.fetch("SELECT d.id FROM alice.fin_depots d WHERE d.depot_number = ANY($1::text[])",
+                                 sorted({k[1] for k in keys}))
+        await con.execute(_DEPOT_STAMM_SQL, [r["id"] for r in depots])
+
     async def replace(self, doc: Document, before_commit=None) -> None:
         """Replace everything of this document with `doc` in one transaction (AK-15, AK-16, AK-18, AK-19).
         `before_commit` (tests): awaited inside the transaction after all writes."""
@@ -113,6 +201,9 @@ class Store:
             await self._lock_document(con, doc.id)
             ibans = await self._old_ibans(con, doc.id) | {doc.iban}
             await self._lock_accounts(con, ibans)
+            fin_keys = await self._fin_keys(con, doc.id)
+            if fin_keys or doc.finance is not None:
+                await self._lock_finance(con)
             # detail rows, bookings and line items go with the document row (ON DELETE CASCADE)
             await con.execute("DELETE FROM alice.doc_documents WHERE id = $1", doc.id)
             await con.execute(_insert("doc_documents", _DOC_COLS), *[doc.row[c] for c in _DOC_COLS])
@@ -127,6 +218,11 @@ class Store:
                 await con.execute(_insert_many("doc_bank_transactions", _TX_COLS, _TX_TYPES), doc.id,
                                   *[[r[c] for r in doc.transactions] for c in _TX_COLS])
             await self._dedup(con, ibans)
+            if doc.finance is not None:
+                await self._fin_insert(con, doc)
+                fin_keys.add((doc.finance["bank"], doc.finance["depot_number"], doc.finance["isin"]))
+            if fin_keys:
+                await self._fin_resolve(con, fin_keys)
             if before_commit is not None:
                 await before_commit()
 
@@ -137,9 +233,14 @@ class Store:
             await self._lock_document(con, source_id)
             ibans = await self._old_ibans(con, source_id)
             await self._lock_accounts(con, ibans)
+            fin_keys = await self._fin_keys(con, source_id)
+            if fin_keys:
+                await self._lock_finance(con)
             n = await con.fetchval("WITH d AS (DELETE FROM alice.doc_documents WHERE id = $1 RETURNING 1) "
                                    "SELECT count(*) FROM d", source_id)
             await self._dedup(con, ibans)
+            if fin_keys:
+                await self._fin_resolve(con, fin_keys)
         return bool(n)
 
 

@@ -220,6 +220,8 @@ class Worker:
             logger.exception("Writing %s failed", sid)
             return await self._failed(sid, token, f"Schreiben in die Datenbank fehlgeschlagen: "
                                                   f"{exc.__class__.__name__}: {exc}")
+        if rows.finance_skipped:
+            logger.info("No finance transaction for %s: %s", sid, rows.finance_skipped)
         await self._finish(self.registry.done, sid, token)
         self.stats["written"] += 1
         logger.info("Wrote %s (%s, %d bookings, %d line items)", sid, rows.type, len(rows.transactions),
