@@ -30,4 +30,4 @@ Deployt am 2026-12-21 (PR #86): `alice-agent` neu gebaut, nginx neu geladen. Liv
 - **AK-33:** Mechanismus bestanden: `fast path skipped: timer_reference (part='Bis zum nächsten Mal', domain=timer, service=timer.query)`, keine Timer-Antwort, `LLM_ONLY`. Die Antwort des LLM war wie bei AK-32 wegen des nicht erkannten Sprechers nicht brauchbar; nach PROJ-103 erneut prüfen.
 - **AK-34:** bestanden: `fast path skipped: domain (part='Mach es mal heller', domain=switch, service=switch.turn_off)`, nichts geschaltet.
 - **AK-35:** bestanden: drei Befehle über `HA_FAST` (56–140 ms), keine Ablehnungs-Einträge.
-- **AK-14:** durch AK-32 nicht belegt (andere Sperre griff zuerst, Gast-Kontext); offen bis nach PROJ-103.
+- **AK-14:** durch AK-32 nicht belegt (andere Sperre griff zuerst, Gast-Kontext). Nach PROJ-103 nicht nachgeholt: Kurze Sätze erkennt die Sprechererkennung grundsätzlich nicht (Grenze unter etwa 2 s, siehe PROJ-103), solche Sprachtests laufen weiter als Gast. Bleibt so, abgeschlossen (Nutzer, 2026-12-24).
