@@ -33,3 +33,12 @@ Lokal gebaut (nicht über die Software Factory, siehe Product Decisions in `spec
 - Fängt ein Timer erst während Alices Antwort an zu klingeln, schaltet die Folgefrage oder das Sitzungsende das Stop-Modell ab, obwohl der Timer es braucht. Der Timer stoppt dann nur per Taste oder nach 15 min. Seltener Fall, hingenommen.
 - Late Audio nach dem Abbruch (EC-4): Die Verbindung ist zu, es wird nichts mehr gelesen.
 - Gateway-Seite (EC-8): Der Abbruch ist für das Gateway ein Verbindungsabbruch wie heute beim Wake-Word in der Folgefrage; ob dabei unerwartete Fehler im Log stehen, prüft der Live-Test.
+
+## Live-Test (2026-12-23/24)
+
+Beide Geräte per OTA geflasht, Startlog `Mic during thinking/reply: on, stop word model: set`. Ergebnisse in `qa-report.md`, alle Kriterien erfüllt. Befunde:
+- Die Echo-Unterdrückung reicht: In 17 vollständigen Antworten im Büro und den Tests in der Küche brach Alice nie ungewollt ab. Einmal sagte das Stop-Modell während einer Antwort „Stop“ voraus, der VAD blockte. Bei mehr Fehlauslösungen im Alltag: `mic_during_output: false`.
+- „Stop“ und „Stopp“ klingen fürs Modell ähnlich und greifen beide, nicht immer beim ersten Versuch.
+- Wake-Melodie nach Abbruch per „Stop“ und „Hey Jarvis“ normal (kein Bug 2).
+- Nach einer Zwischenansage gilt die Sitzung bis zum `audio-stop` als Ausgabe (Ring „Replying“), auch wenn Alice noch rechnet. Für den Abbruch ist das egal, beides ist `AWAIT_RESPONSE`.
+- Alice-Timer (PROJ-85) bleiben ohne Stoppwort; wird nicht weiter verfolgt (2026-12-24).

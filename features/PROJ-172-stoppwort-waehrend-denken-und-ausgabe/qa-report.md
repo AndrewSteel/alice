@@ -16,8 +16,8 @@ Lokal geprüft, 2026-12-23. Für die Firmware gibt es keine automatischen Tests.
 | AK-10 Abschalten per Einstellung | ✅ Code-Review | `mic_during_output: false` → alter Ablauf |
 | AK-11 Beispielkonfiguration, README | ✅ | `espHome.example.yaml`, `README.md`, `components/wyoming_satellite/README.md` |
 | AK-12 Build | ✅ | `esphome config` Büro ohne Fehler, Handler ersetzt (ein `voice_assistant.start`); `esphome compile` Büro und Küche ohne Fehler (ESPHome 2026.12.2), nur bekannte Warnung (Mikrofon-Callback) |
-| AK-13 Stop bei langer Antwort (Live) | offen | nach dem Flashen |
-| AK-14 Stop beim Denken (Live) | offen | |
-| AK-15 Hey Jarvis während der Ausgabe (Live) | offen | |
-| AK-16 Fehlauslösungen ≤ 1/10 pro Gerät (Live) | offen | |
-| AK-17 Timer-Stop (Live) | offen | |
+| AK-13 Stop bei langer Antwort (Live) | ✅ | Büro (Log 2026-12-23/24): 3× `Detected 'Stop'` während der Ausgabe (nach 11 s, 85 s und 4,5 min), jeweils sofort `stop()` → `Session ended`, danach „Hey Jarvis“ normal. Küche OK (Nutzer). „Stop“ und „Stopp“ greifen beide, aber nicht immer beim ersten Versuch (10:02:53: erster Versuch vom VAD geblockt, 2,7 s später erkannt) |
+| AK-14 Stop beim Denken (Live) | ✅ Nutzer | Am Gerät funktioniert (Nutzer). Im Log nicht als eigene Phase sichtbar: die Denkphasen bis zur ersten Ausgabe dauerten nur 1,1–1,5 s. Vermutlich lag der Test nach einer Zwischenansage („Moment …“): ab deren `audio-start` gilt die Sitzung bis zum `audio-stop` als Ausgabe, obwohl Alice noch rechnet (z. B. 4,5 min ab 09:58:24). Beide Phasen sind derselbe Zustand `AWAIT_RESPONSE` |
+| AK-15 Hey Jarvis während der Ausgabe (Live) | ✅ | Büro 09:54:40: Abbruch nach 7 s Ausgabe, neue Sitzung 0,3 s später, Frage beantwortet; Wake-Melodie danach normal (Nutzer) |
+| AK-16 Fehlauslösungen ≤ 1/10 pro Gerät (Live) | ✅ | Büro: 17 Antworten ohne Zutun vollständig, 4 davon ≥ 10 s (eine 85 s), 0 ungewollte Abbrüche. Küche: keine (Nutzer). Knapp: 09:57:30 sagte das Stop-Modell während einer 19-s-Antwort 7× „Stop“ voraus, der VAD des Modells blockte |
+| AK-17 Timer-Stop (Live) | ✅ keine Verschlechterung | Paket-Timer nicht getestet (Zweig läuft über die unveränderte Paket-Logik). Alice-Timer (PROJ-85, klingeln über den Media Player) lassen sich per „Stop“ nicht beenden, wie vorher; Bestätigung weiter per Wake-Word. Wird nicht weiter verfolgt (Nutzer, 2026-12-24) |
