@@ -1,6 +1,6 @@
 # Features
 
-Nächste freie ID: PROJ-177
+Nächste freie ID: PROJ-178
 
 Ablage wie im Starter Kit der Software Factory: pro Feature ein Ordner `features/PROJ-X-<name>/` mit `spec.md` (WAS, vom Menschen), `design.md` (WIE, Factory) und `qa-report.md` (Testbericht, Factory).
 
@@ -46,7 +46,7 @@ Status: `Roadmap` → `Planned` (Spec fertig) → `Architected` → `In Progress
 | PROJ-135 | 4.4 | Agent-Schritte im Chat sichtbar — aufklappbare Tool-Schritte (Argumente, Ergebnis, Dauer), Sammelzeile, Kennzeichnung bei Cloud-Nutzung; ohne Plan-Teil (PROJ-148 verworfen) | Deployed | features/PROJ-135-agent-schritte-sichtbar/ |
 | PROJ-136 | 4.7 | Cloud-Recherche — Recherche-Sub-Agent mit Websuche über austauschbaren Cloud-Provider, Start mit `claude -p` nur für Admin-Anfragen; Datenschutzgrenze mit Freigabe pro Anfrage, Protokoll aller Cloud-Aufrufe; per Sprache Kurzantwort mit Hinweis auf die WebApp; ersetzt PROJ-90 | Roadmap | |
 | PROJ-137 | 4.7 | Cloud-Provider per API mit Budget-Stopp — API-Key, hartes Monatsbudget, Kostenanzeige je Anfrage, Freigabe der Recherche für die Rolle `haushalt` | Roadmap | |
-| PROJ-138 | 4.5 | Session-API + Session-Cleanup als Service — ersetzt `alice-session-api` und `alice-session-cleanup` | Roadmap | |
+| PROJ-138 | 4.5 | Session-API + Session-Cleanup als Service — ersetzt `alice-session-api` und `alice-session-cleanup` | Planned | features/PROJ-138-session-api-service/ |
 | PROJ-139 | 4.5 | DMS-Ordner-API als Service — ersetzt `alice-dms-folder-api` und `alice-dms-folder-conflict-check` | Roadmap | |
 | PROJ-140 | 4.5 | Postfach-API als Service — ersetzt `alice-mail-api` | Roadmap | |
 | PROJ-141 | 4.5 | Modell-Warmup im LLM-Gateway — ersetzt `alice-llm-model-warmup` | Roadmap | |
@@ -85,6 +85,7 @@ Status: `Roadmap` → `Planned` (Spec fertig) → `Architected` → `In Progress
 | PROJ-174 | 4.5 | Finanz-API als Service — Depots, Instrumente, Bestands-Summary, Instrument-Summary mit FIFO-Berechnung, Transaktionen und Kursabfrage (ING-Component-API) auf den Finanzdaten aus PROJ-173, mit JWT und Rollenrecht (die n8n-Webhooks haben heute keine Anmeldung); ersetzt `FinanceWebAppAPI`; braucht PROJ-173; aufgenommen 2026-12-24 | Roadmap | |
 | PROJ-175 | 4.5 | Finanz-Seite in der WebApp — die Ansichten der Finanz-App (Depot → Instrument → Details/Transaktionen) als Seite der Next.js-WebApp mit i18n auf der API aus PROJ-174; danach entfallen die Vite-Apps unter `finance/`, `nginx/html/finance_upload/`, der Sidebar-Link „Finance Upload“ (`ServiceLinks.tsx`) und die Ausnahme in `scripts/deploy-frontend.sh`; braucht PROJ-174; aufgenommen 2026-12-24 | Roadmap | |
 | PROJ-176 | 4.5 | Prüfbedarf in der ETL-Status-Ansicht — neuer Bereich „Prüfbedarf“ in der ETL-Status-Ansicht (PROJ-122): Anzahl und Liste je inhaltlichem Merker (`balance_mismatch` bei Kontoauszügen, `line_items_mismatch` bei Rechnungen, unsichere Klassifizierung, aus PROJ-173 `amount_mismatch` und `cancellation_unmatched` bei Wertpapierabrechnungen) mit Sprung ins Quellen-Detail; die Ansicht zeigt heute nur Stufen-Zustände und Fehler, der Admin hat keinen Überblick über inhaltlich nicht korrekte Daten. Merker der Kontoauszüge und Rechnungen sofort baubar, Finanz-Merker brauchen PROJ-173; aufgenommen 2026-12-24 | Roadmap | |
+| PROJ-177 | 4.6 | Fehlertexte der WebApp über i18n — fest verdrahtete deutsche Fehlermeldungen in `frontend/src/services/` und `frontend/src/hooks/` (z. B. „Netzwerkfehler -- Sessions konnten nicht geladen werden.“) laufen über die i18n-Schicht und folgen der Spracheinstellung (Befund aus PROJ-138, 2026-12-24) | Roadmap | |
 
 ## Bau-Reihenfolge Phase 4
 
