@@ -1,0 +1,43 @@
+# ---------------------------------------------------------------------------
+# alice-session-api — WebApp session API + nightly cleanup of expired ha_only
+# sessions (PROJ-138). Replaces the n8n workflows alice-session-api and
+# alice-session-cleanup.
+#
+# Verifies Alice JWTs (RS256 public key). nginx exposes /api/sessions and
+# /api/sessions/messages only.
+# ---------------------------------------------------------------------------
+services:
+  alice-session-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: alice-session-api
+    labels:
+      - "com.centurylinklabs.watchtower.enable=false"
+    env_file:
+      - .env
+    volumes:
+      - /srv/warm/alice/keys/jwt_public.pem:/run/secrets/jwt_public.pem:ro
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          'python -c "import urllib.request; urllib.request.urlopen(''http://localhost:8026/health'', timeout=2)" || exit 1',
+        ]
+      interval: 20s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+    networks:
+      automation:
+        aliases: [alice-session-api]
+      backend:
+        aliases: [alice-session-api]
+
+networks:
+  backend:
+    external: true
+    name: backend
+  automation:
+    external: true
+    name: automation

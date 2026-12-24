@@ -2,7 +2,7 @@ import { clearToken, getToken } from "./auth";
 import { fetchWithAuth } from "./fetchWithAuth";
 
 const CHAT_ENDPOINT = "/api/webhook/v1/chat/completions";
-const SESSIONS_ENDPOINT = "/api/webhook/alice/sessions";
+const SESSIONS_ENDPOINT = "/api/sessions";
 
 /**
  * Streaming endpoint base URL. When undefined, the chat falls back to

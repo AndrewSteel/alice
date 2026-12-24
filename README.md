@@ -148,8 +148,8 @@ Workflows live in `workflows/`. The streaming endpoint is `POST /api/stream/chat
 | `alice-mail-tools`               | Workflow call                  | Mail search and retrieval tools for LLM (no longer called since PROJ-128, removed with PROJ-142) |
 | `alice-mail-api`                 | Webhook                        | Mail folder management API                            |
 | `alice-mail-sync`                | Schedule                       | IMAP → Weaviate mail sync                             |
-| `alice-session-api`              | Webhook                        | Session list, detail, and delete endpoints            |
-| `alice-session-cleanup`          | Schedule (daily)               | Purge sessions older than 30 days                     |
+| `alice-session-api`              | Webhook (deactivated, PROJ-138) | Replaced by the Python service `alice-session-api` (`/api/sessions`) |
+| `alice-session-cleanup`          | Schedule (deactivated, PROJ-138) | Replaced by the nightly cleanup inside `alice-session-api` |
 | `alice-dms-scanner`              | Schedule (hourly)              | NAS scan → lifecycle detection → MQTT queues          |
 | `alice-dms-processor`            | Schedule (nightly)             | MQTT queue → LLM classify + extract → Weaviate        |
 | `alice-dms-lifecycle`            | MQTT `alice/dms/lifecycle`     | Duplicate/move events: Weaviate PATCH, no LLM         |
@@ -272,7 +272,7 @@ alice/
 │   ├── etl/                 # ETL pipeline (source registry → extraction → classification → RAG/wiki), alice-ha-sync
 │   ├── communication/       # alice-speech-gateway, alice-tts, hassil-parser, alice-auth, alice-wiki-view
 │   ├── agent/               # alice-agent, alice-agent-eval
-│   ├── tools/               # alice-calendar, alice-lists, alice-search-tools, alice-google-connect
+│   ├── tools/               # alice-calendar, alice-lists, alice-session-api, alice-search-tools, alice-google-connect
 │   ├── mcps/                # ha-mcp
 │   ├── automations/         # n8n, alice-mail-reader, legacy DMS extractors/thumbnailer
 │   └── nas-volumes.yml      # shared NAS mounts (from nas-volumes.example.yml)
