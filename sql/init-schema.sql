@@ -2222,7 +2222,7 @@ CREATE TABLE IF NOT EXISTS alice.fin_instruments (
 );
 
 -- 28.4 Transaction: one per source (the deletion of the source removes it).
---  action: buy, sell, reinvest, dividend, cancellation (`distribution` of old frontmatter counts as dividend)
+--  action: buy, sell, reinvest, dividend, cancellation, advance_lump_sum (see 28.7; `distribution` of old frontmatter counts as dividend)
 --  duplicate_of: same order number + depot + ISIN + action in an earlier captured source
 --  cancelled_by / cancels: a cancellation and the settlement it cancels point at each other;
 --  `cancelled` is TRUE on both. cancellation_unmatched: a cancellation without an original.
@@ -2291,3 +2291,40 @@ BEGIN
         EXECUTE format('CREATE POLICY %I_delete ON alice.%I FOR DELETE USING (TRUE)', t, t);
     END LOOP;
 END $$;
+
+-- 28.7 Revision 2026-12-24 (live tests): taxes apart from fees, advance lump sum, cancelled order number,
+-- partial exemption per unit. Idempotent; also available as sql/migrations/2026-12-24_PROJ-173_taxes.sql.
+ALTER TABLE alice.doc_security_settlements ADD COLUMN IF NOT EXISTS dividend_per_unit_exempt  NUMERIC;
+ALTER TABLE alice.doc_security_settlements ADD COLUMN IF NOT EXISTS dividend_exempt_currency  TEXT;
+ALTER TABLE alice.doc_security_settlements ADD COLUMN IF NOT EXISTS cancelled_order_number    TEXT;
+
+ALTER TABLE alice.fin_transactions ADD COLUMN IF NOT EXISTS dividend_per_unit_exempt  NUMERIC;
+ALTER TABLE alice.fin_transactions ADD COLUMN IF NOT EXISTS dividend_exempt_currency  TEXT;
+ALTER TABLE alice.fin_transactions ADD COLUMN IF NOT EXISTS cancelled_order_number    TEXT;
+ALTER TABLE alice.fin_transactions DROP CONSTRAINT IF EXISTS fin_transactions_action_check;
+ALTER TABLE alice.fin_transactions ADD CONSTRAINT fin_transactions_action_check
+    CHECK (action IN ('buy', 'sell', 'reinvest', 'dividend', 'cancellation', 'advance_lump_sum'));
+
+-- Taxes of a transaction, apart from the fees. tax_type: capital_gains_tax, solidarity_surcharge,
+-- church_tax, foreign_withholding_tax or the original wording; rate in percent; amount positive,
+-- negative only for an explicit refund.
+CREATE TABLE IF NOT EXISTS alice.fin_taxes (
+    transaction_id  BIGINT  NOT NULL REFERENCES alice.fin_transactions(id) ON DELETE CASCADE,
+    position        INTEGER NOT NULL CHECK (position >= 1),
+    tax_type        TEXT,
+    rate            NUMERIC,
+    amount          NUMERIC NOT NULL,
+    currency        TEXT,
+    PRIMARY KEY (transaction_id, position)
+);
+CREATE INDEX IF NOT EXISTS idx_fin_taxes_type ON alice.fin_taxes(tax_type);
+
+ALTER TABLE alice.fin_taxes ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS fin_taxes_select ON alice.fin_taxes;
+DROP POLICY IF EXISTS fin_taxes_insert ON alice.fin_taxes;
+DROP POLICY IF EXISTS fin_taxes_update ON alice.fin_taxes;
+DROP POLICY IF EXISTS fin_taxes_delete ON alice.fin_taxes;
+CREATE POLICY fin_taxes_select ON alice.fin_taxes FOR SELECT USING (TRUE);
+CREATE POLICY fin_taxes_insert ON alice.fin_taxes FOR INSERT WITH CHECK (TRUE);
+CREATE POLICY fin_taxes_update ON alice.fin_taxes FOR UPDATE USING (TRUE);
+CREATE POLICY fin_taxes_delete ON alice.fin_taxes FOR DELETE USING (TRUE);

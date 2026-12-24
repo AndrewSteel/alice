@@ -39,16 +39,21 @@ FIELD_HINTS = {
     "closing_balance": "balance at the end (signed)", "bank": "bank / broker", "depot_number": "depot number",
     "transaction_date": "trade or payment date", "security_name": "name of the security", "isin": "ISIN",
     "transaction_type": "one of buy, sell, reinvest (Wiederanlage), dividend (dividend or any distribution/"
-                        "Ausschüttung), cancellation (Storno)", "quantity": "number of units",
+                        "Ausschüttung), cancellation (Storno), advance_lump_sum (Vorabpauschale)", "quantity": "number of units",
     "account_holder": "account holder / depot owner", "wkn": "WKN of the security",
     "order_number": "order number (Auftragsnummer) incl. partial execution number if stated",
     "value_date": "value date (Valuta / Wertstellung)", "exchange": "trading or execution venue (Handelsplatz)",
     "price_currency": "currency of the price", "gross_amount": "gross amount (Kurswert / Brutto) in the "
                         "settlement currency of the bank", "gross_currency": "currency of the gross amount",
     "exchange_rate": "exchange rate (Devisenkurs), only for a foreign currency",
-    "exchange_rate_currency": "currency of the exchange rate", "dividend_per_unit": "distribution per unit, "
-                        "only for dividend", "dividend_currency": "currency of the distribution per unit",
+    "exchange_rate_currency": "currency of the exchange rate", "dividend_per_unit": "distribution per unit (dividend) or advance "
+                        "lump sum per unit (advance_lump_sum)", "dividend_currency": "currency of the distribution per unit",
     "fees": "list of {type, amount, currency}; see the rules for settlements",
+    "taxes": "list of {type, rate, amount, currency}; see the rules for settlements",
+    "dividend_per_unit_exempt": "distribution / advance lump sum per unit after partial exemption "
+                        "(Teilfreistellung), only if stated", "dividend_exempt_currency": "currency of that amount",
+    "cancelled_order_number": "only for cancellation: the cancelled order number from the line "
+                        "\"Storno der Ordernummer …\"",
     "price": "price per unit", "settlement_amount": "final amount of the settlement",
     "contract_type": "kind of contract, e.g. Stromvertrag", "contract_partner": "the other contract party, Latin script",
     "sign_date": "date of signature", "start_date": "start of the contract", "end_date": "end of the contract",
@@ -81,14 +86,30 @@ INVOICE_RULES = ("Line items: `quantity` only if the document states it explicit
 
 SETTLEMENT_RULES = ("Settlements: one settlement concerns exactly one security. `transaction_type`: buy, sell, "
                     "reinvest (Wiederanlage), dividend (also every fund distribution/Ausschüttung — never "
-                    "\"distribution\"), cancellation (Storno). Mapping of wording: Nominale/Stück → `quantity`; "
+                    "\"distribution\"), cancellation (Storno), advance_lump_sum (a settlement titled "
+                    "\"Vorabpauschale\" is always advance_lump_sum, never dividend, even if the amount is 0). "
+                    "A settlement with the line \"Storno der Ordernummer X\" is always `cancellation`, even "
+                    "if \"Wertpapierabrechnung Verkauf/Kauf\" stands below: `cancelled_order_number` is X, "
+                    "`order_number` is the own order number of the settlement. "
+                    "Mapping of wording: Nominale/Stück → `quantity`; "
                     "Kurswert/Brutto → `gross_amount`; Zahltag/Ausführungstag/Schlusstag → `transaction_date`; "
-                    "Valuta → `value_date`. If the price is in a foreign currency, `price` and `price_currency` "
-                    "stay in that currency, `gross_amount` is the amount in the settlement currency, "
-                    "`exchange_rate` with `exchange_rate_currency` is the Devisenkurs. `fees`: one entry per "
-                    "fee with `type` commission (Courtage), exchange_fee (Handelsplatzgebühr) or brokerage "
-                    "(Provision); any other fee with its original wording as `type`; an empty list without fees. "
-                    "`wkn` and `order_number` are null if not stated.")
+                    "Valuta → `value_date`. `gross_amount` is always the amount in EUR (the settlement "
+                    "currency), for a distribution the total, for an advance lump sum the total advance lump "
+                    "sum (0 if it is 0). If the price is in a foreign currency, `price` and `price_currency` "
+                    "stay in that currency, `exchange_rate` with `exchange_rate_currency` is the Devisenkurs. "
+                    "Older layouts show \"Brutto USD …\" followed by \"Umg. z. Dev.-Kurs (…) EUR …\": "
+                    "`gross_amount` is the EUR line, `gross_currency` EUR; the distribution per unit stays in "
+                    "the original currency. `dividend_per_unit` (Ausschüttung/Vorabpauschale per Stück) and "
+                    "`dividend_per_unit_exempt` (\"mit Teilfreist. per Stück/St.\") with their currencies. "
+                    "`fees`: one entry per fee with `type` commission (Courtage), exchange_fee "
+                    "(Handelsplatzgebühr) or brokerage (Provision); any other fee with its original wording as "
+                    "`type`; no taxes in `fees`; an empty list without fees. `taxes`: one entry per tax with "
+                    "`type` capital_gains_tax (Kapitalertragsteuer), solidarity_surcharge (Solidaritätszuschlag), "
+                    "church_tax (Kirchensteuer) or foreign_withholding_tax (ausländische Quellensteuer); any "
+                    "other tax with its original wording as `type`; `rate` the tax rate in percent (null if "
+                    "not stated), `amount`; an empty list without taxes. Fees, taxes and `settlement_amount` "
+                    "are always positive numbers exactly as printed; only a tax explicitly shown as a refund "
+                    "(Erstattung) is negative. `wkn` and `order_number` are null if not stated.")
 
 
 def document_block(text: str, language: str | None, label: str = "document") -> str:

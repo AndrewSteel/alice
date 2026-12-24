@@ -10,7 +10,7 @@ from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
 TYPES = ("Invoice", "BankStatement", "Contract", "SecuritySettlement", "Document")
-TRANSACTION_TYPES = ("buy", "sell", "reinvest", "dividend", "cancellation")
+TRANSACTION_TYPES = ("buy", "sell", "reinvest", "dividend", "cancellation", "advance_lump_sum")
 # older wording: a distribution is a dividend (PROJ-173)
 TRANSACTION_TYPE_ALIASES = {"distribution": "dividend"}
 TITLE_MAX = 80
@@ -33,7 +33,9 @@ TYPE_FIELDS = {
                            "order_number": "text", "value_date": "date", "exchange": "text",
                            "price_currency": "currency", "gross_amount": "amount", "gross_currency": "currency",
                            "exchange_rate": "number", "exchange_rate_currency": "currency",
-                           "dividend_per_unit": "amount", "dividend_currency": "currency", "fees": "fees"},
+                           "dividend_per_unit": "amount", "dividend_currency": "currency", "dividend_per_unit_exempt": "amount",
+                           "dividend_exempt_currency": "currency", "cancelled_order_number": "text",
+                           "fees": "fees", "taxes": "taxes"},
     "Contract": {"contract_type": "text", "contract_partner": "text", "contract_partner_original": "text", "sign_date": "date", "start_date": "date",
                  "end_date": "date", "notice_period": "text", "monthly_cost": "amount", "annual_cost": "amount",
                  "currency": "currency"},
@@ -45,6 +47,17 @@ FEE = {"type": "text", "amount": "amount", "currency": "currency"}
 FEE_TYPES = {"commission": "commission", "courtage": "commission", "exchange_fee": "exchange_fee",
              "handelsplatzgebühr": "exchange_fee", "handelsplatzgebuehr": "exchange_fee",
              "brokerage": "brokerage", "provision": "brokerage"}
+TAX = {"type": "text", "rate": "number", "amount": "amount", "currency": "currency"}
+# wording of the settlement -> tax type; unknown taxes keep their original wording as type
+TAX_TYPES = {"capital_gains_tax": "capital_gains_tax", "kapitalertragsteuer": "capital_gains_tax",
+             "kapitalertragssteuer": "capital_gains_tax", "kapst": "capital_gains_tax",
+             "solidarity_surcharge": "solidarity_surcharge", "solidaritätszuschlag": "solidarity_surcharge",
+             "solidaritaetszuschlag": "solidarity_surcharge", "soli": "solidarity_surcharge",
+             "church_tax": "church_tax", "kirchensteuer": "church_tax",
+             "foreign_withholding_tax": "foreign_withholding_tax", "quellensteuer": "foreign_withholding_tax",
+             "ausländische quellensteuer": "foreign_withholding_tax",
+             "auslaendische quellensteuer": "foreign_withholding_tax"}
+SETTLEMENT_CURRENCY = "EUR"
 TRANSACTION = {"booking_date": "date", "value_date": "date", "booking_type": "text", "counterparty": "text",
                "purpose": "text", "amount": "amount"}
 
@@ -277,7 +290,13 @@ def convert(kind: str, value):
         fees = _records(value, FEE, required="amount")
         for fee in fees or []:
             fee["type"] = FEE_TYPES.get((fee["type"] or "").lower(), fee["type"])
+            fee["amount"] = abs(fee["amount"])  # fees are positive as in the PDF (PROJ-173)
         return fees
+    if kind == "taxes":
+        taxes = _records(value, TAX, required="amount")
+        for tax in taxes or []:
+            tax["type"] = TAX_TYPES.get((tax["type"] or "").lower(), tax["type"])
+        return taxes
     if kind == "line_items":
         return _records(value, LINE_ITEM)
     if kind == "transactions":
@@ -363,31 +382,58 @@ def balance_check(fields: dict) -> dict:
     return {}
 
 
+def _within(diff: float, base: float, tolerance: float) -> bool:
+    """Relative tolerance; below 1 EUR an absolute tolerance of 0.01."""
+    if abs(base) < 1:
+        return abs(diff) <= 0.01
+    return abs(diff) / abs(base) <= tolerance
+
+
 def settlement_check(fields: dict, tolerance: float = 0.01) -> dict:
-    """Without LLM (PROJ-173): quantity x price (foreign currency: divided by the exchange rate) = gross
-    amount, for a dividend quantity x dividend per unit; relative tolerance. Mismatch -> flag + difference
-    (gross minus expected). A missing value needed for the check -> no check, no flag."""
-    qty, gross = fields.get("quantity"), fields.get("gross_amount")
-    if qty is None or gross is None:
+    """Without LLM (PROJ-173). Checks: (1) gross amount must be in the settlement currency (EUR);
+    (2) quantity x price (dividend / advance lump sum: x amount per unit; foreign currency: divided by the
+    exchange rate) = gross amount; (3) final amount: buy gross + fees + taxes, sell/dividend gross - fees
+    - taxes, advance lump sum taxes (no check for reinvest and cancellation). Mismatch -> flag + the
+    largest difference. A missing value needed for a check -> that check is skipped."""
+    action = fields.get("transaction_type")
+    gross = fields.get("gross_amount")
+    diffs: list[float] = []
+    currency = fields.get("gross_currency")
+    if currency and currency != SETTLEMENT_CURRENCY:
+        return {"amount_mismatch": True, "amount_difference": None}
+    qty = fields.get("quantity")
+    if qty is not None and gross is not None:
+        if action in ("dividend", "advance_lump_sum"):
+            unit, unit_currency = fields.get("dividend_per_unit"), fields.get("dividend_currency")
+        else:
+            unit, unit_currency = fields.get("price"), fields.get("price_currency")
+        if unit is not None:
+            expected, rate_ok = qty * unit, True
+            if unit_currency and currency and unit_currency != currency:
+                rate = fields.get("exchange_rate")
+                rate_ok = bool(rate)
+                if rate_ok:
+                    expected /= rate
+            if rate_ok:
+                diff = gross - expected
+                if not _within(diff, gross or expected, tolerance):
+                    diffs.append(diff)
+    final = fields.get("settlement_amount")
+    if final is not None and action in ("buy", "sell", "dividend", "advance_lump_sum"):
+        fees = sum(f["amount"] for f in fields.get("fees") or [] if f.get("amount") is not None)
+        taxes = sum(t["amount"] for t in fields.get("taxes") or [] if t.get("amount") is not None)
+        expected = None
+        if action == "advance_lump_sum":
+            expected = taxes
+        elif gross is not None:
+            expected = gross + fees + taxes if action == "buy" else gross - fees - taxes
+        if expected is not None:
+            diff = final - expected
+            if not _within(diff, final or expected, tolerance):
+                diffs.append(diff)
+    if not diffs:
         return {}
-    if fields.get("transaction_type") == "dividend":
-        unit, unit_currency = fields.get("dividend_per_unit"), fields.get("dividend_currency")
-    else:
-        unit, unit_currency = fields.get("price"), fields.get("price_currency")
-    if unit is None:
-        return {}
-    expected = qty * unit
-    gross_currency = fields.get("gross_currency")
-    if unit_currency and gross_currency and unit_currency != gross_currency:
-        rate = fields.get("exchange_rate")
-        if not rate:
-            return {}
-        expected /= rate
-    diff = gross - expected
-    base = abs(gross) or abs(expected)
-    if base == 0 or abs(diff) / base <= tolerance:
-        return {}
-    return {"amount_mismatch": True, "amount_difference": round(diff, 2)}
+    return {"amount_mismatch": True, "amount_difference": round(max(diffs, key=abs), 2)}
 
 
 def line_items_check(fields: dict) -> dict:

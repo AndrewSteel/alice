@@ -26,7 +26,9 @@ DETAIL = {
                            "value_date": "date", "exchange": "text", "price_currency": "text",
                            "gross_amount": "number", "gross_currency": "text", "exchange_rate": "number",
                            "exchange_rate_currency": "text", "dividend_per_unit": "number",
-                           "dividend_currency": "text", "amount_mismatch": "bool", "amount_difference": "number"},
+                           "dividend_currency": "text", "dividend_per_unit_exempt": "number",
+                           "dividend_exempt_currency": "text", "cancelled_order_number": "text",
+                           "amount_mismatch": "bool", "amount_difference": "number"},
     "Contract": {"contract_type": "text", "contract_partner": "text", "contract_partner_original": "text",
                  "sign_date": "date", "start_date": "date",
                  "end_date": "date", "notice_period": "text", "monthly_cost": "number", "annual_cost": "number",
@@ -37,7 +39,7 @@ DETAIL_TABLE = {"Invoice": "doc_invoices", "BankStatement": "doc_bank_statements
                 "SecuritySettlement": "doc_security_settlements", "Contract": "doc_contracts"}
 LINE_ITEM = {"description": "text", "quantity": "number", "amount": "number"}
 # PROJ-173: actions of the finance data; `distribution` of older frontmatter is a dividend
-ACTIONS = ("buy", "sell", "reinvest", "dividend", "cancellation")
+ACTIONS = ("buy", "sell", "reinvest", "dividend", "cancellation", "advance_lump_sum")
 REQUIRED = {"action": "Aktion", "depot_number": "Depotnummer", "isin": "ISIN", "transaction_date": "Handelstag",
             "quantity": "Stückzahl", "gross_amount": "Bruttobetrag"}
 TRANSACTION = {"booking_date": "date", "value_date": "date", "booking_type": "text", "counterparty": "text",
@@ -67,6 +69,7 @@ class Document:
     line_items: list[dict] = field(default_factory=list)
     transactions: list[dict] = field(default_factory=list)
     fees: list[dict] = field(default_factory=list)
+    taxes: list[dict] = field(default_factory=list)
     finance: dict | None = None          # PROJ-173: the finance transaction of a settlement
     finance_skipped: str | None = None   # why a settlement has none (missing required fields)
 
@@ -236,6 +239,10 @@ def convert(source_id: str, path: str, fm: dict) -> Document:
         fees = _records("fields.fees", fields.get("fees"), {"type": "text", "amount": "number", "currency": "text"})
         doc.fees = [{"position": f["position"], "fee_type": f["type"], "amount": f["amount"],
                      "currency": f["currency"]} for f in fees if f["amount"] is not None]
+        taxes = _records("fields.taxes", fields.get("taxes"),
+                         {"type": "text", "rate": "number", "amount": "number", "currency": "text"})
+        doc.taxes = [{"position": t["position"], "tax_type": t["type"], "rate": t["rate"], "amount": t["amount"],
+                      "currency": t["currency"]} for t in taxes if t["amount"] is not None]
         _finance(doc)
     if doc_type == "BankStatement":
         doc.transactions = _records("fields.transactions", fields.get("transactions"), TRANSACTION)
@@ -264,5 +271,8 @@ def _finance(doc: Document) -> None:
         "exchange": d["exchange"], "gross_amount": d["gross_amount"], "gross_currency": d["gross_currency"],
         "exchange_rate": d["exchange_rate"], "exchange_rate_currency": d["exchange_rate_currency"],
         "dividend_per_unit": d["dividend_per_unit"], "dividend_currency": d["dividend_currency"],
+        "dividend_per_unit_exempt": d["dividend_per_unit_exempt"],
+        "dividend_exempt_currency": d["dividend_exempt_currency"],
+        "cancelled_order_number": (d["cancelled_order_number"] or "").strip() or None,
         "order_number": (d["order_number"] or "").strip() or None, "amount_mismatch": d["amount_mismatch"],
         "amount_difference": d["amount_difference"], "captured": doc.row["captured"]}

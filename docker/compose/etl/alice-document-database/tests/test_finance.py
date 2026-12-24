@@ -26,8 +26,12 @@ def settle(**kw):
 
 
 # ---------------------------------------------------------------- pure rules
-def T(i, action="buy", order="A", minutes=0):
+def T(i, action="buy", order="A", minutes=0, cancelled="A"):
+    """A cancellation has its own order number `order` and names `cancelled` (PROJ-173)."""
+    if action == "cancellation" and order == "A":
+        order = "N"
     return {"id": i, "action": action, "order_number": order, "document_id": f"d{i:02d}",
+            "cancelled_order_number": cancelled if action == "cancellation" else None,
             "captured": NOV + timedelta(minutes=minutes)}
 
 
@@ -37,8 +41,11 @@ def test_resolve_cancel_and_unmatched():
     assert r[2]["cancelled"] and not r[2]["cancellation_unmatched"]
     r = finance.resolve([T(2, "cancellation", minutes=1), T(1, minutes=2)])  # storno first
     assert r[1]["cancelled_by"] == 2 and not r[2]["cancellation_unmatched"]
-    r = finance.resolve([T(2, "cancellation", order=None)])
-    assert r[2]["cancellation_unmatched"] and not r[2]["cancelled"]
+    r = finance.resolve([T(1, minutes=1), T(2, "cancellation", cancelled=None, minutes=2)])
+    assert r[2]["cancellation_unmatched"] and not r[2]["cancelled"] and not r[1]["cancelled"]
+    # the own order number of the cancellation is not the one of the original
+    r = finance.resolve([T(1, minutes=1), T(2, "cancellation", order="A", cancelled="Z", minutes=2)])
+    assert r[2]["cancellation_unmatched"] and not r[1]["cancelled"]
 
 
 def test_resolve_duplicates():
@@ -197,7 +204,7 @@ async def test_cancellation_any_order(env):  # AK-30, AK-31, AK-32, AK-33
         await env.pool.execute("TRUNCATE alice.sources CASCADE")
         await env.pool.execute("TRUNCATE alice.doc_documents CASCADE")
         await env.pool.execute("TRUNCATE alice.fin_depots, alice.fin_instruments CASCADE")
-        sto = settle(transaction_type="cancellation")
+        sto = settle(transaction_type="cancellation", order_number="N-1", cancelled_order_number="A-1")
         if first_storno:
             s = await env.add("SecuritySettlement", sto, captured=later(1))
             await env.run()
@@ -217,13 +224,14 @@ async def test_cancellation_any_order(env):  # AK-30, AK-31, AK-32, AK-33
 
 
 async def test_unmatched_correction_and_two_stornos(env):  # AK-32, AK-34, AK-36, EC-4
-    await env.add("SecuritySettlement", settle(transaction_type="cancellation", order_number=None),
+    await env.add("SecuritySettlement", settle(transaction_type="cancellation", order_number="N-0"),
                   captured=later(1))
     await env.run()
     assert await env.fetchval("SELECT cancellation_unmatched FROM alice.fin_transactions") is True
     a = await env.add("SecuritySettlement", settle(), captured=later(2))
-    s1 = await env.add("SecuritySettlement", settle(transaction_type="cancellation"), captured=later(3))
-    s2 = await env.add("SecuritySettlement", settle(transaction_type="cancellation"), captured=later(4))
+    sto = settle(transaction_type="cancellation", order_number="N-1", cancelled_order_number="A-1")
+    s1 = await env.add("SecuritySettlement", sto, captured=later(3))
+    s2 = await env.add("SecuritySettlement", sto, captured=later(4))
     k = await env.add("SecuritySettlement", settle(), captured=later(5))
     await env.run()
     t1, t2, tk = [await by_doc(env, s) for s in (s1, s2, k)]
@@ -234,19 +242,46 @@ async def test_unmatched_correction_and_two_stornos(env):  # AK-32, AK-34, AK-36
 
 async def test_cancel_hand_correction(env):  # AK-37
     a = await env.add("SecuritySettlement", settle(), captured=later(1))
-    s = await env.add("SecuritySettlement", settle(transaction_type="cancellation"), captured=later(2))
+    s = await env.add("SecuritySettlement", settle(transaction_type="cancellation", order_number="N-1",
+                                                   cancelled_order_number="A-1"), captured=later(2))
     await env.run()
-    await env.hand_edit(s, lambda f: f["fields"].update(order_number="ZZZ"))
+    await env.hand_edit(s, lambda f: f["fields"].update(cancelled_order_number="ZZZ"))
     await env.run()
     assert not (await by_doc(env, a))["cancelled"] and (await by_doc(env, s))["cancellation_unmatched"]
 
 
 async def test_cancel_dividend(env):  # EC-4
     a = await env.add("SecuritySettlement", settle(transaction_type="dividend", order_number="D-9"), captured=later(1))
-    s = await env.add("SecuritySettlement", settle(transaction_type="cancellation", order_number="D-9"),
-                      captured=later(2))
+    s = await env.add("SecuritySettlement", settle(transaction_type="cancellation", order_number="D-10",
+                                                   cancelled_order_number="D-9"), captured=later(2))
     await env.run()
     assert (await by_doc(env, a))["cancelled"] and (await by_doc(env, s))["cancels"] is not None
+
+
+async def test_taxes_and_advance_lump_sum(env):  # AK-50, AK-56, AK-57
+    taxes = [{"type": "capital_gains_tax", "rate": 25.0, "amount": 10.0, "currency": "EUR"},
+             {"type": "solidarity_surcharge", "rate": 5.5, "amount": 0.55, "currency": "EUR"}]
+    a = await env.add("SecuritySettlement", settle(transaction_type="sell", taxes=taxes, order_number="S-1",
+                                                   dividend_per_unit_exempt=0.084, dividend_exempt_currency="USD"))
+    b = await env.add("SecuritySettlement", settle(transaction_type="advance_lump_sum", gross_amount=0,
+                                                   order_number=None, transaction_date="2026-01-05"))
+    c = await env.add("SecuritySettlement", settle(transaction_type="advance_lump_sum", gross_amount=12.5,
+                                                   order_number=None, transaction_date="2026-01-06"))
+    await env.run()
+    ta = await by_doc(env, a)
+    rows = await env.fetch("SELECT * FROM alice.fin_taxes WHERE transaction_id = $1 ORDER BY position", ta["id"])
+    assert [(r["tax_type"], r["rate"], r["amount"], r["currency"]) for r in rows] == [
+        ("capital_gains_tax", Decimal("25.0"), Decimal("10.0"), "EUR"),
+        ("solidarity_surcharge", Decimal("5.5"), Decimal("0.55"), "EUR")]
+    assert await env.fetchval("SELECT count(*) FROM alice.fin_fees WHERE transaction_id = $1", ta["id"]) == 2
+    assert (ta["dividend_per_unit_exempt"], ta["dividend_exempt_currency"]) == (Decimal("0.084"), "USD")
+    tb, tc = await by_doc(env, b), await by_doc(env, c)
+    assert (tb["action"], tb["gross_amount"], tc["action"], tc["gross_amount"]) == (
+        "advance_lump_sum", 0, "advance_lump_sum", Decimal("12.5"))
+    assert await env.fetchval("SELECT count(*) FROM alice.fin_transactions WHERE action = 'dividend'") == 0
+    await env.delete(a)
+    await env.run()
+    assert await env.fetchval("SELECT count(*) FROM alice.fin_taxes") == 0
 
 
 async def test_atomic_on_error(env):  # AK-23

@@ -13,7 +13,7 @@ BASE = {"bank": "Musterbank", "depot_number": "DEP-0001", "transaction_date": "2
         "price": 50.0, "settlement_amount": 505.0, "currency": "EUR", "account_holder": "Erika Muster",
         "wkn": "A0TEST", "order_number": "1234/5678.01", "value_date": "2026-09-03", "exchange": "XETRA",
         "price_currency": "EUR", "gross_amount": 500.0, "gross_currency": "EUR",
-        "fees": [{"type": "Courtage", "amount": 4.0, "currency": "EUR"},
+        "taxes": [], "fees": [{"type": "Courtage", "amount": 4.0, "currency": "EUR"},
                  {"type": "handelsplatzgebühr", "amount": "0,5", "currency": "EUR"},
                  {"type": "Provision", "amount": 0.5, "currency": "EUR"},
                  {"type": "Fremde Spesen", "amount": 1, "currency": "EUR"}]}
@@ -73,7 +73,7 @@ def test_other_types_without_security_fields(doc_type):  # AK-7
 
 async def test_check_ok_and_mismatch(classifier, gateway):  # AK-8, AK-9
     assert "amount_mismatch" not in (await run(classifier, gateway, "x", BASE))["fields"]
-    f = (await run(classifier, gateway, "x", {**BASE, "gross_amount": 520.0}))["fields"]
+    f = (await run(classifier, gateway, "x", {**BASE, "gross_amount": 520.0, "settlement_amount": 526.0}))["fields"]
     assert f["amount_mismatch"] is True and f["amount_difference"] == 20.0
 
 
@@ -102,3 +102,59 @@ def test_tolerance_setting(monkeypatch):
     monkeypatch.setenv("CLASSIFY_AMOUNT_TOLERANCE", "0.05")
     assert Settings.from_env().amount_tolerance == 0.05
     assert Settings().amount_tolerance == 0.01
+
+
+TAXES = [{"type": "Kapitalertragsteuer", "rate": 25.0, "amount": "10,00", "currency": "EUR"},
+         {"type": "Solidaritätszuschlag", "rate": 5.5, "amount": 0.55, "currency": "EUR"}]
+
+
+async def test_taxes_apart_from_fees(classifier, gateway):  # AK-47, AK-48
+    fields = {**BASE, "transaction_type": "sell", "gross_amount": 500.0, "settlement_amount": 484.45,
+              "fees": [{"type": "Provision", "amount": -5.0, "currency": "EUR"}],
+              "taxes": TAXES + [{"type": "Kirchensteuer", "rate": None, "amount": -1.0, "currency": "EUR"},
+                                {"type": "Sondersteuer", "amount": 0.01}]}
+    f = (await run(classifier, gateway, "x", fields))["fields"]
+    assert [t["type"] for t in f["taxes"]] == ["capital_gains_tax", "solidarity_surcharge", "church_tax",
+                                                "Sondersteuer"]
+    assert f["taxes"][0]["rate"] == 25.0 and f["taxes"][0]["amount"] == 10.0 and f["taxes"][2]["amount"] == -1.0
+    assert [(x["type"], x["amount"]) for x in f["fees"]] == [("brokerage", 5.0)]
+
+
+async def test_old_layout_dividend_and_advance_lump_sum(classifier, gateway):  # AK-49, AK-50, AK-51
+    div = {**BASE, "transaction_type": "dividend", "quantity": 1000, "gross_amount": 100.0, "fees": [],
+           "settlement_amount": 100.0, "price": None, "dividend_per_unit": 0.12, "dividend_currency": "USD",
+           "dividend_per_unit_exempt": "0,084", "dividend_exempt_currency": "USD", "exchange_rate": 1.2,
+           "exchange_rate_currency": "USD"}
+    f = (await run(classifier, gateway, "x", div))["fields"]
+    assert f["dividend_per_unit_exempt"] == 0.084 and f["dividend_exempt_currency"] == "USD"
+    assert "amount_mismatch" not in f
+    adv = {**BASE, "transaction_type": "advance_lump_sum", "gross_amount": 0, "settlement_amount": 0.0,
+           "fees": [], "price": None, "dividend_per_unit": 0.0, "dividend_currency": "EUR"}
+    f = (await run(classifier, gateway, "x", adv))["fields"]
+    assert f["transaction_type"] == "advance_lump_sum" and f["gross_amount"] == 0 and "amount_mismatch" not in f
+    sto = {**BASE, "transaction_type": "cancellation", "cancelled_order_number": "X-1", "settlement_amount": 1.0}
+    f = (await run(classifier, gateway, "x", sto))["fields"]
+    assert (f["order_number"], f["cancelled_order_number"]) == ("1234/5678.01", "X-1")
+    assert "amount_mismatch" not in f  # AK-55
+
+
+def test_gross_currency_mismatch():  # AK-52
+    d = {"transaction_type": "dividend", "quantity": 10.0, "gross_amount": 120.0, "gross_currency": "USD"}
+    assert n.settlement_check(d)["amount_mismatch"] is True
+
+
+def test_final_amount_check():  # AK-53, AK-54, AK-55
+    sell = {"transaction_type": "sell", "gross_amount": 1000.0, "settlement_amount": 984.45,
+            "taxes": [{"amount": 10.0}, {"amount": 0.55}], "fees": [{"amount": 5.0}]}
+    assert n.settlement_check(sell) == {}
+    bad = {**sell, "taxes": [{"amount": -10.0}, {"amount": 0.55}]}
+    assert n.settlement_check(bad)["amount_mismatch"] is True and n.settlement_check(bad)["amount_difference"]
+    assert n.settlement_check({**bad, "transaction_type": "dividend"})["amount_mismatch"] is True
+    buy = {"transaction_type": "buy", "gross_amount": 1000.0, "settlement_amount": 1005.0, "fees": [{"amount": 5.0}]}
+    assert n.settlement_check(buy) == {}
+    assert n.settlement_check({**buy, "settlement_amount": 995.0})["amount_mismatch"] is True
+    adv = {"transaction_type": "advance_lump_sum", "gross_amount": 0, "settlement_amount": 0.0}
+    assert n.settlement_check(adv) == {}
+    assert n.settlement_check({**adv, "settlement_amount": 2.0, "taxes": [{"amount": 2.0}]}) == {}
+    for kind in ("cancellation", "reinvest"):
+        assert n.settlement_check({**buy, "transaction_type": kind, "settlement_amount": 1.0}) == {}
