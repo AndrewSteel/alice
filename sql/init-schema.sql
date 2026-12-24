@@ -2181,3 +2181,113 @@ BEGIN
         EXECUTE format('CREATE POLICY %I_delete ON alice.%I FOR DELETE USING (TRUE)', t, t);
     END LOOP;
 END $$;
+
+-- ============================================================
+-- 28. FINANCE DATA IN THE ETL (PROJ-173)
+-- ============================================================
+-- Securities settlements (`SecuritySettlement`) become depots, instruments, transactions and fees.
+-- Derived from the frontmatter by alice-document-database (stage `database`), rebuildable at any
+-- time; never edited directly. Amounts and quantities as exact NUMERIC, dates as DATE.
+
+-- 28.1 More fields of the settlement (1:1 from the frontmatter, PROJ-118). Existing rows stay valid (NULL).
+ALTER TABLE alice.doc_security_settlements ADD COLUMN IF NOT EXISTS account_holder          TEXT;
+ALTER TABLE alice.doc_security_settlements ADD COLUMN IF NOT EXISTS wkn                     TEXT;
+ALTER TABLE alice.doc_security_settlements ADD COLUMN IF NOT EXISTS order_number            TEXT;
+ALTER TABLE alice.doc_security_settlements ADD COLUMN IF NOT EXISTS value_date              DATE;
+ALTER TABLE alice.doc_security_settlements ADD COLUMN IF NOT EXISTS exchange                TEXT;
+ALTER TABLE alice.doc_security_settlements ADD COLUMN IF NOT EXISTS price_currency          TEXT;
+ALTER TABLE alice.doc_security_settlements ADD COLUMN IF NOT EXISTS gross_amount            NUMERIC;
+ALTER TABLE alice.doc_security_settlements ADD COLUMN IF NOT EXISTS gross_currency          TEXT;
+ALTER TABLE alice.doc_security_settlements ADD COLUMN IF NOT EXISTS exchange_rate           NUMERIC;
+ALTER TABLE alice.doc_security_settlements ADD COLUMN IF NOT EXISTS exchange_rate_currency  TEXT;
+ALTER TABLE alice.doc_security_settlements ADD COLUMN IF NOT EXISTS dividend_per_unit       NUMERIC;
+ALTER TABLE alice.doc_security_settlements ADD COLUMN IF NOT EXISTS dividend_currency       TEXT;
+ALTER TABLE alice.doc_security_settlements ADD COLUMN IF NOT EXISTS amount_mismatch         BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE alice.doc_security_settlements ADD COLUMN IF NOT EXISTS amount_difference       NUMERIC;
+
+-- 28.2 Depot: one per bank + depot number (the holder is text, no link to Alice users)
+CREATE TABLE IF NOT EXISTS alice.fin_depots (
+    id             BIGSERIAL PRIMARY KEY,
+    bank           TEXT,
+    depot_number   TEXT NOT NULL,
+    account_holder TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_fin_depots_key ON alice.fin_depots (COALESCE(bank, ''), depot_number);
+
+-- 28.3 Instrument: one per ISIN; WKN and name from the settlement with the latest trade date
+CREATE TABLE IF NOT EXISTS alice.fin_instruments (
+    isin  TEXT PRIMARY KEY,
+    wkn   TEXT,
+    name  TEXT
+);
+
+-- 28.4 Transaction: one per source (the deletion of the source removes it).
+--  action: buy, sell, reinvest, dividend, cancellation (`distribution` of old frontmatter counts as dividend)
+--  duplicate_of: same order number + depot + ISIN + action in an earlier captured source
+--  cancelled_by / cancels: a cancellation and the settlement it cancels point at each other;
+--  `cancelled` is TRUE on both. cancellation_unmatched: a cancellation without an original.
+--  Evaluations use the view fin_active_transactions (no duplicates, no cancelled, no unmatched cancellations).
+CREATE TABLE IF NOT EXISTS alice.fin_transactions (
+    id                      BIGSERIAL PRIMARY KEY,
+    document_id             VARCHAR(12) NOT NULL UNIQUE REFERENCES alice.doc_documents(id) ON DELETE CASCADE,
+    depot_id                BIGINT      NOT NULL REFERENCES alice.fin_depots(id),
+    isin                    TEXT        NOT NULL REFERENCES alice.fin_instruments(isin),
+    action                  TEXT        NOT NULL CHECK (action IN ('buy', 'sell', 'reinvest', 'dividend', 'cancellation')),
+    quantity                NUMERIC     NOT NULL,
+    price                   NUMERIC,
+    price_currency          TEXT,
+    trade_date              DATE        NOT NULL,
+    value_date              DATE,
+    exchange                TEXT,
+    gross_amount            NUMERIC     NOT NULL,
+    gross_currency          TEXT,
+    exchange_rate           NUMERIC,
+    exchange_rate_currency  TEXT,
+    dividend_per_unit       NUMERIC,
+    dividend_currency       TEXT,
+    order_number            TEXT,
+    captured                TIMESTAMPTZ,
+    duplicate_of            BIGINT REFERENCES alice.fin_transactions(id) ON DELETE SET NULL,
+    cancelled               BOOLEAN     NOT NULL DEFAULT FALSE,
+    cancelled_by            BIGINT REFERENCES alice.fin_transactions(id) ON DELETE SET NULL,
+    cancels                 BIGINT REFERENCES alice.fin_transactions(id) ON DELETE SET NULL,
+    cancellation_unmatched  BOOLEAN     NOT NULL DEFAULT FALSE,
+    amount_mismatch         BOOLEAN     NOT NULL DEFAULT FALSE,
+    amount_difference       NUMERIC
+);
+CREATE INDEX IF NOT EXISTS idx_fin_transactions_depot ON alice.fin_transactions(depot_id, isin);
+CREATE INDEX IF NOT EXISTS idx_fin_transactions_isin ON alice.fin_transactions(isin, trade_date);
+CREATE INDEX IF NOT EXISTS idx_fin_transactions_order ON alice.fin_transactions(order_number)
+    WHERE order_number IS NOT NULL;
+
+-- 28.5 Fees of a transaction (type: commission, exchange_fee, brokerage or the original wording)
+CREATE TABLE IF NOT EXISTS alice.fin_fees (
+    transaction_id  BIGINT  NOT NULL REFERENCES alice.fin_transactions(id) ON DELETE CASCADE,
+    position        INTEGER NOT NULL CHECK (position >= 1),
+    fee_type        TEXT,
+    amount          NUMERIC NOT NULL,
+    currency        TEXT,
+    PRIMARY KEY (transaction_id, position)
+);
+
+CREATE OR REPLACE VIEW alice.fin_active_transactions AS
+SELECT * FROM alice.fin_transactions
+ WHERE duplicate_of IS NULL AND NOT cancelled AND NOT cancellation_unmatched;
+
+-- 28.6 RLS as for the other doc_* tables
+DO $$
+DECLARE
+    t TEXT;
+BEGIN
+    FOREACH t IN ARRAY ARRAY['fin_depots', 'fin_instruments', 'fin_transactions', 'fin_fees'] LOOP
+        EXECUTE format('ALTER TABLE alice.%I ENABLE ROW LEVEL SECURITY', t);
+        EXECUTE format('DROP POLICY IF EXISTS %I_select ON alice.%I', t, t);
+        EXECUTE format('DROP POLICY IF EXISTS %I_insert ON alice.%I', t, t);
+        EXECUTE format('DROP POLICY IF EXISTS %I_update ON alice.%I', t, t);
+        EXECUTE format('DROP POLICY IF EXISTS %I_delete ON alice.%I', t, t);
+        EXECUTE format('CREATE POLICY %I_select ON alice.%I FOR SELECT USING (TRUE)', t, t);
+        EXECUTE format('CREATE POLICY %I_insert ON alice.%I FOR INSERT WITH CHECK (TRUE)', t, t);
+        EXECUTE format('CREATE POLICY %I_update ON alice.%I FOR UPDATE USING (TRUE)', t, t);
+        EXECUTE format('CREATE POLICY %I_delete ON alice.%I FOR DELETE USING (TRUE)', t, t);
+    END LOOP;
+END $$;
