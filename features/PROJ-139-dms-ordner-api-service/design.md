@@ -49,3 +49,10 @@ Keine. Zusätzlich vergebene Codes für Randfälle, die die Spec nicht nennt: `i
 ## Umsetzungsnotizen
 - Tests: Unit-Tests ohne Datenbank (Pfade, Auth für alle Endpunkte, Eingabeprüfung, Browse-Fehler und Timeout mit Attrappen, echtes Verzeichnis), Integrationstests gegen Wegwerf-Postgres, Container-Rauchtest `tests/container-smoke.sh`.
 - Die n8n-Workflow-JSONs bleiben in `workflows/` (Löschen: PROJ-142).
+
+## Deployment
+Deployt am 2026-12-25 (PR #109). Vor dem Deploy von `tools/` nach `etl/` verschoben (`fd9295a`, konfiguriert die Pipeline; `tools/` ist den Agent-Tools vorbehalten). Die n8n-Workflows `alice-dms-folder-api` und `alice-dms-folder-conflict-check` sind deaktiviert (JSONs bleiben bis PROJ-142).
+
+- AK-33 (Ordnerliste nach Pfad sortiert, ohne Dokumenttyp/Drag & Drop, Ordnerauswahl mit allen NAS-Freigaben): bestanden (Test durch den Nutzer).
+- AK-34 (Testordner anlegen, bearbeiten, deaktivieren, löschen; Aufrufe nur über `/api/dms/folders`): bestanden; im Dienst-Log GET/browse/POST 201/PUT 200/DELETE 204.
+- Befund beim Deploy, nicht durch PROJ-139 verursacht: nach dem Frontend-Deploy sprang die Anmeldung auf `/dashboard.txt`, weil nginx keine Cache-Header sendete und Chrome eine alte `index.html` aus dem Cache nahm. Behoben mit `9777b39` (`no-cache` für Seiten und RSC-Dateien, `immutable` für `/_next/static/`).
