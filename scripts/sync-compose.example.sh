@@ -14,7 +14,7 @@ fi
 REMOTE="user@your-server:/srv/compose/"
 EXCLUDES="$BASE_DIR/.rsyncignore"
 
-rsync -rtvz --delete --itemize-changes --exclude-from="$EXCLUDES" "$LOCAL" "$REMOTE"
+rsync -rtvz --omit-dir-times --delete --itemize-changes --exclude-from="$EXCLUDES" "$LOCAL" "$REMOTE"
 
 # Reload nginx if it is running — picks up any conf.d or snippet changes.
 # echo "==> Reloading nginx config on the server..."

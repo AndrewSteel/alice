@@ -15,3 +15,6 @@ ai/alice-llm-gateway/clients
 # Local test environments (PROJ-87: alice-calendar/.venv must not be synced)
 **/.venv/
 **/.pytest_cache/
+
+# Python bytecode (never needed on the server; container runs may leave root-owned copies there)
+__pycache__/
