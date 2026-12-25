@@ -46,7 +46,7 @@ Status: `Roadmap` → `Planned` (Spec fertig) → `Architected` → `In Progress
 | PROJ-135 | 4.4 | Agent-Schritte im Chat sichtbar — aufklappbare Tool-Schritte (Argumente, Ergebnis, Dauer), Sammelzeile, Kennzeichnung bei Cloud-Nutzung; ohne Plan-Teil (PROJ-148 verworfen) | Deployed | features/PROJ-135-agent-schritte-sichtbar/ |
 | PROJ-136 | 4.7 | Cloud-Recherche — Recherche-Sub-Agent mit Websuche über austauschbaren Cloud-Provider, Start mit `claude -p` nur für Admin-Anfragen; Datenschutzgrenze mit Freigabe pro Anfrage, Protokoll aller Cloud-Aufrufe; per Sprache Kurzantwort mit Hinweis auf die WebApp; ersetzt PROJ-90 | Roadmap | |
 | PROJ-137 | 4.7 | Cloud-Provider per API mit Budget-Stopp — API-Key, hartes Monatsbudget, Kostenanzeige je Anfrage, Freigabe der Recherche für die Rolle `haushalt` | Roadmap | |
-| PROJ-138 | 4.5 | Session-API + Session-Cleanup als Service — ersetzt `alice-session-api` und `alice-session-cleanup` | In Review | features/PROJ-138-session-api-service/ |
+| PROJ-138 | 4.5 | Session-API + Session-Cleanup als Service — ersetzt `alice-session-api` und `alice-session-cleanup` | Deployed | features/PROJ-138-session-api-service/ |
 | PROJ-139 | 4.5 | DMS-Ordner-API als Service — ersetzt `alice-dms-folder-api` und `alice-dms-folder-conflict-check` | Roadmap | |
 | PROJ-140 | 4.5 | Postfach-API als Service — ersetzt `alice-mail-api` | Roadmap | |
 | PROJ-141 | 4.5 | Modell-Warmup im LLM-Gateway — ersetzt `alice-llm-model-warmup` | Roadmap | |

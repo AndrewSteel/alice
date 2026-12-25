@@ -36,3 +36,9 @@ Keine. Hinweis: `alice.sessions.session_type` ist im Schema `NOT NULL DEFAULT 'l
 ## Umsetzungsnotizen
 - Tests: Unit-Tests (Auth, Eingaben, 503, Zeitplan) ohne DB; Integrationstests gegen Wegwerf-Postgres (`TEST_POSTGRES_DSN`); Container-Rauchtest `tests/container-smoke.sh`.
 - Die n8n-Workflow-JSONs bleiben in `workflows/` (Löschen: PROJ-142).
+
+## Deployment
+Deployt am 2026-12-25 (PR #105). Die Deploy-Schritte aus dem PR sind durchgeführt, die n8n-Workflows `alice-session-api` und `alice-session-cleanup` sind deaktiviert (JSONs bleiben bis PROJ-142).
+
+- AK-31 (WebApp: Liste, öffnen, umbenennen, löschen): bestanden (Test durch den Nutzer). Container `healthy`, Aufrufe kommen mit 200 im Dienst an.
+- AK-32 (erster nächtlicher Cleanup): offen. Erster Lauf am 2026-12-26 03:00; Prüfung mit `docker logs alice-session-api | grep "Session cleanup"`.
