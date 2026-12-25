@@ -23,7 +23,12 @@ Geprüft in der Factory (Wegwerf-PostgreSQL, temporäres Git-Repo, gemocktes LLM
 | AK-38, AK-39, AK-41 Neuaufbau | ✅ | `test_targeted_rebuild`; das Erhalten von `manual`-Feldern leistet die Registry (PROJ-118, dort getestet) |
 | AK-40 alte Abrechnung ohne neue Felder | ✅ | `test_required_fields_missing`, `test_convert_finance` |
 | EC-3, EC-4, EC-5, EC-10 | ✅ | `test_buy_rows`, `test_cancel_dividend`, `test_depots_instruments_and_master_data`, `test_same_source_twice_is_identical` |
-| AK-42–AK-46 Live-Tests nach Deploy | ⏳ offen | erst nach Deploy mit echten Daten möglich |
+| AK-47, AK-48 Steuern getrennt, Vorzeichen | ✅ | `test_taxes_apart_from_fees` |
+| AK-49–AK-51 Fremdwährung älteres Layout, Vorabpauschale, Storno-Zeile | ✅ | `test_old_layout_dividend_and_advance_lump_sum` (Mock-LLM; Prompt-Verhalten nicht live geprüft) |
+| AK-52–AK-55 Brutto-Währung, Endbetrag-Probe | ✅ | `test_gross_currency_mismatch`, `test_final_amount_check` |
+| AK-56, AK-57 Steuer-Zeilen, Vorabpauschale in den Finanzdaten | ✅ | `test_taxes_and_advance_lump_sum` |
+| AK-30–AK-37 Storno über stornierte Auftragsnummer (angepasst) | ✅ | `test_cancellation_any_order`, `test_unmatched_correction_and_two_stornos`, `test_cancel_hand_correction`, `test_cancel_dividend`, `test_resolve_*` |
+| AK-42–AK-46, AK-58 Live-Tests nach Deploy | ⏳ offen | erst nach Deploy mit echten Daten möglich |
 
 Nicht live geprüft: echtes LLM (Prompt-Zuordnung der Bezeichnungen), echte Abrechnungen, Vergleich mit der alten Finanz-Datenbank.
 

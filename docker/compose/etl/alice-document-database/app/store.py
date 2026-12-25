@@ -70,13 +70,14 @@ def _insert_many(table: str, cols, types) -> str:
 
 _FIN_COLS = ("document_id", "depot_id", "isin", "action", "quantity", "price", "price_currency", "trade_date",
              "value_date", "exchange", "gross_amount", "gross_currency", "exchange_rate", "exchange_rate_currency",
-             "dividend_per_unit", "dividend_currency", "order_number", "captured", "amount_mismatch",
+             "dividend_per_unit", "dividend_currency", "dividend_per_unit_exempt", "dividend_exempt_currency",
+             "order_number", "cancelled_order_number", "captured", "amount_mismatch",
              "amount_difference")
 
 _OLD_KEYS_SQL = """SELECT d.bank, d.depot_number, t.isin FROM alice.fin_transactions t
                      JOIN alice.fin_depots d ON d.id = t.depot_id WHERE t.document_id = $1"""
 
-_GROUP_SQL = """SELECT t.id, t.action, t.order_number, t.captured, t.document_id FROM alice.fin_transactions t
+_GROUP_SQL = """SELECT t.id, t.action, t.order_number, t.cancelled_order_number, t.captured, t.document_id FROM alice.fin_transactions t
                   JOIN alice.fin_depots d ON d.id = t.depot_id
                  WHERE COALESCE(d.bank, '') = COALESCE($1, '') AND d.depot_number = $2 AND t.isin = $3"""
 
@@ -169,6 +170,10 @@ class Store:
             await con.execute("INSERT INTO alice.fin_fees (transaction_id, position, fee_type, amount, currency) "
                               "VALUES ($1, $2, $3, $4, $5)", tx_id, fee["position"], fee["fee_type"], fee["amount"],
                               fee["currency"])
+        for tax in doc.taxes:
+            await con.execute("INSERT INTO alice.fin_taxes (transaction_id, position, tax_type, rate, amount, currency) "
+                              "VALUES ($1, $2, $3, $4, $5, $6)", tx_id, tax["position"], tax["tax_type"], tax["rate"],
+                              tax["amount"], tax["currency"])
         return depot_id, tx_id
 
     async def _fin_resolve(self, con, keys: set[tuple]) -> None:

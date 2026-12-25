@@ -1,7 +1,8 @@
 """Pure rules of the finance data (PROJ-173): which transaction is a duplicate, which cancellation
 cancels which settlement. No database access; `store.py` applies the result.
 
-Input: all transactions of one depot + ISIN as dicts with `id`, `action`, `order_number`, `captured`
+Input: all transactions of one depot + ISIN as dicts with `id`, `action`, `order_number`,
+`cancelled_order_number` (only cancellations), `captured`
 (datetime or None), `document_id`. Order of "earlier": (captured, document id); no capture time counts
 as latest.
 
@@ -9,9 +10,11 @@ Rules:
 - Duplicate: same order number + action, a later source of the group points to the earliest one.
   Without an order number never.
 - Cancellation (`cancellation`) cancels the earliest not yet cancelled original (no cancellation, no
-  duplicate) with the same order number, in whatever order the sources arrived.
-- A cancellation of an original that was already cancelled or has none, and a cancellation that is a
-  duplicate of another cancellation (same order number) is `cancellation_unmatched`.
+  duplicate) whose order number is the cancelled order number of the cancellation (the cancellation has
+  its own, new order number), in whatever order the sources arrived.
+- A cancellation without cancelled order number, of an original that was already cancelled or has none,
+  and a cancellation that is a duplicate of another cancellation (same own order number) is
+  `cancellation_unmatched`.
 - A correction (same order number, captured after the cancellation and its original) is no duplicate of
   the cancelled original.
 """
@@ -37,13 +40,13 @@ def resolve(txs: list[dict]) -> dict[int, dict]:
     open_stornos = []
     for s in stornos:
         order = s["order_number"]
-        if not order:
-            continue  # no order number: stays unmatched
-        if order in first_storno:
-            out[s["id"]]["duplicate_of"] = first_storno[order]["id"]
-            continue
-        first_storno[order] = s
-        open_stornos.append(s)
+        if order:
+            if order in first_storno:
+                out[s["id"]]["duplicate_of"] = first_storno[order]["id"]
+                continue
+            first_storno[order] = s
+        if s.get("cancelled_order_number"):  # without it the cancellation stays unmatched
+            open_stornos.append(s)
 
     round_txs = sorted((t for t in txs if t["action"] != "cancellation"), key=_key)
     while round_txs:
@@ -62,7 +65,7 @@ def resolve(txs: list[dict]) -> dict[int, dict]:
         still_open = []
         for s in open_stornos:
             cands = sorted((o for (order, _), o in originals.items()
-                            if order == s["order_number"] and o["id"] not in cancelled_by), key=_key)
+                            if order == s["cancelled_order_number"] and o["id"] not in cancelled_by), key=_key)
             if cands:
                 cancelled_by[cands[0]["id"]] = s
                 out[cands[0]["id"]].update(cancelled=True, cancelled_by=s["id"])

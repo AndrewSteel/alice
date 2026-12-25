@@ -46,3 +46,9 @@ Reihenfolge der Erfassung = (`captured`, Quell-ID). Eingabe sind alle Transaktio
 
 ## Abweichungen von der Spec
 Keine. Die Namen der Tabellen und Felder sind hier festgelegt.
+
+## Überarbeitung 2026-12-24 (Live-Tests)
+- **Felder:** neu `taxes` (Liste `{type, rate, amount, currency}`; Arten `capital_gains_tax`, `solidarity_surcharge`, `church_tax`, `foreign_withholding_tax`, sonst Originalbezeichnung), `dividend_per_unit_exempt` + `dividend_exempt_currency`, `cancelled_order_number`. Aktion `advance_lump_sum`. Gebühren werden in der Normalisierung auf positive Beträge gesetzt, Steuern behalten ihr Vorzeichen (Erstattung negativ). Der Prompt legt Vorzeichen, EUR-Brutto im älteren Layout, Vorabpauschale und „Storno der Ordernummer“ fest.
+- **Rechenprobe:** `gross_currency` ≠ EUR → `amount_mismatch` (ohne Differenz). Dazu die Endbetrag-Probe (Kauf: Brutto + Gebühren + Steuern; Verkauf/Dividende: Brutto − Gebühren − Steuern; Vorabpauschale: Steuern; entfällt bei Storno/Wiederanlage); bei Beträgen unter 1 EUR absolute Toleranz 0,01. Bei mehreren Abweichungen steht die größte Differenz im Merker.
+- **Datenmodell:** Neue Tabelle `fin_taxes` (je Transaktion, getrennt von `fin_fees`); `fin_transactions` und `doc_security_settlements` bekommen die neuen Spalten; die Aktions-Prüfung erlaubt `advance_lump_sum`. Die Änderung steht in `sql/init-schema.sql` als eigener idempotenter Abschnitt 28.7 und identisch als einzeln einspielbare Migration `sql/migrations/2026-12-24_PROJ-173_taxes.sql` (kein Neulauf der ganzen Datei nötig). Bestehende Gebühren-Zeilen mit Steuern werden beim gezielten Neuaufbau ersetzt.
+- **Storno:** `finance.resolve` ordnet über `cancelled_order_number` des Stornos der `order_number` des Originals zu; Storno-Dubletten weiterhin über die eigene Auftragsnummer. Ohne stornierte Nummer: `cancellation_unmatched`.
