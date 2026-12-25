@@ -1,0 +1,47 @@
+# ---------------------------------------------------------------------------
+# alice-dms-folder-api — WebApp API for the watched NAS folders (PROJ-139).
+# Replaces the n8n workflows alice-dms-folder-api and
+# alice-dms-folder-conflict-check.
+#
+# Verifies Alice JWTs (RS256 public key), admin only. Browses the NAS read-only
+# via the shared shares (nas-volumes.yml, NAS account, no root), like
+# alice-file-detection. nginx exposes /api/dms/folders and /api/dms/folders/browse.
+# ---------------------------------------------------------------------------
+services:
+  alice-dms-folder-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: alice-dms-folder-api
+    labels:
+      - "com.centurylinklabs.watchtower.enable=false"
+    extends:
+      file: ../../nas-volumes.yml
+      service: nas-base
+    env_file:
+      - .env
+    volumes:
+      - /srv/warm/alice/keys/jwt_public.pem:/run/secrets/jwt_public.pem:ro
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          'python -c "import urllib.request; urllib.request.urlopen(''http://localhost:8027/health'', timeout=2)" || exit 1',
+        ]
+      interval: 20s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+    networks:
+      automation:
+        aliases: [alice-dms-folder-api]
+      backend:
+        aliases: [alice-dms-folder-api]
+
+networks:
+  backend:
+    external: true
+    name: backend
+  automation:
+    external: true
+    name: automation

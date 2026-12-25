@@ -6,13 +6,13 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useToast } from "@/hooks/use-toast";
 import { useDmsFolders } from "@/hooks/useDmsFolders";
 import { FoldersTable } from "./FoldersTable";
 import { AddFolderDialog } from "./AddFolderDialog";
 import { EditFolderDialog } from "./EditFolderDialog";
 import { DeleteFolderDialog } from "./DeleteFolderDialog";
 import { PdfPasswordsSection } from "./PdfPasswordsSection";
+import { dmsErrorMessage } from "./dms-errors";
 import type {
   DmsFolder,
   CreateFolderInput,
@@ -24,17 +24,13 @@ export function DmsSection() {
   const {
     folders,
     isLoading,
-    isReordering,
     error,
     addFolder,
     editFolder,
     removeFolder,
     toggleFolder,
-    reorderFolders,
-    clearError,
   } = useDmsFolders();
 
-  const { toast } = useToast();
   const [addOpen, setAddOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<DmsFolder | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<DmsFolder | null>(null);
@@ -47,7 +43,7 @@ export function DmsSection() {
       setAddOpen(false);
     } catch (err) {
       setActionError(
-        err instanceof Error ? err.message : t("settings.dms.createError"),
+        dmsErrorMessage(t, err),
       );
       throw err; // Let dialog know it failed
     }
@@ -60,7 +56,7 @@ export function DmsSection() {
       setEditTarget(null);
     } catch (err) {
       setActionError(
-        err instanceof Error ? err.message : t("settings.dms.updateError"),
+        dmsErrorMessage(t, err),
       );
       throw err;
     }
@@ -72,8 +68,9 @@ export function DmsSection() {
       await removeFolder(id);
       setDeleteTarget(null);
     } catch (err) {
+      setDeleteTarget(null); // close the dialog so the error banner is visible
       setActionError(
-        err instanceof Error ? err.message : t("settings.dms.deleteError"),
+        dmsErrorMessage(t, err),
       );
     }
   }
@@ -84,23 +81,8 @@ export function DmsSection() {
       await toggleFolder(folder.id, !folder.enabled);
     } catch (err) {
       setActionError(
-        err instanceof Error ? err.message : t("settings.dms.toggleError"),
+        dmsErrorMessage(t, err),
       );
-    }
-  }
-
-  async function handleReorder(reorderedFolders: DmsFolder[]) {
-    try {
-      await reorderFolders(reorderedFolders);
-    } catch (err) {
-      toast({
-        title: t("common.error"),
-        description:
-          err instanceof Error
-            ? err.message
-            : t("settings.dms.reorderError"),
-        variant: "destructive",
-      });
     }
   }
 
@@ -126,7 +108,7 @@ export function DmsSection() {
     return (
       <Alert variant="destructive" className="bg-red-900/30 border-red-800">
         <AlertCircle className="h-4 w-4" />
-        <AlertDescription>{error}</AlertDescription>
+        <AlertDescription>{dmsErrorMessage(t, error)}</AlertDescription>
       </Alert>
     );
   }
@@ -178,11 +160,9 @@ export function DmsSection() {
       ) : (
         <FoldersTable
           folders={folders}
-          isReordering={isReordering}
           onEdit={setEditTarget}
           onDelete={setDeleteTarget}
           onToggle={handleToggle}
-          onReorder={handleReorder}
         />
       )}
 

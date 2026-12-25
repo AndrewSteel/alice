@@ -22,6 +22,7 @@ import { Button } from "@/components/ui/button";
 import { AlertCircle, Folder, Loader2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { browseFolders, type BrowseEntry } from "@/services/dms";
+import { dmsErrorMessage } from "./dms-errors";
 
 const MOUNT = "/mnt/nas";
 
@@ -71,7 +72,7 @@ export function FolderPathPicker({
       })
       .catch((err) => {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : t("settings.dms.picker.errorGeneric"));
+          setError(dmsErrorMessage(t, err));
         }
       })
       .finally(() => {

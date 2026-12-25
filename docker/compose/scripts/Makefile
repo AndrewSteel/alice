@@ -25,6 +25,7 @@ STACKS ?= \
   tools/alice-calendar \
   tools/alice-lists \
   tools/alice-session-api \
+  tools/alice-dms-folder-api \
   tools/alice-search-tools \
   etl/alice-ha-sync \
   etl/alice-source-registry \
