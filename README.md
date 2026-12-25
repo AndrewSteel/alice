@@ -102,7 +102,7 @@ slot) and the allocator cap on `weaviate-transformers` are what make it fit;
 | `alice-auth`            | JWT issuance (RS256), bcrypt password verification, OTP email                               |
 | `alice-speech-gateway`  | Wyoming + WebSocket speech bridge: Whisper STT, TTS via alice-tts, Speaker-ID embedding     |
 | `alice-ha-sync`         | HA entity sync: conversation-filter, area registry, value placeholder expansion             |
-| `alice-mail-reader`     | IMAP reader: fetches mail metadata → Weaviate; exposes search API for n8n tools             |
+| `alice-mailbox-api`     | Mailbox management of the WebApp (PROJ-140): `/api/mail/mailboxes`, connection test before saving; replaces `alice-mail-api` and `alice-mail-reader` (stopped, code removed with PROJ-142) |
 | `alice-dms-thumbnailer` | DMS thumbnail generation: PDF/Office/image → 400×400 JPEG; serves GET /thumbnail/{uuid}     |
 | `alice-dms-pdf`         | DMS extractor: PDF → plaintext (pdfminer)                                                   |
 | `alice-dms-ocr`         | DMS extractor: scanned PDF/image → plaintext (Tesseract OCR)                                |
@@ -146,7 +146,7 @@ Workflows live in `workflows/`. The streaming endpoint is `POST /api/stream/chat
 | -------------------------------- | ------------------------------ | ----------------------------------------------------- |
 | `alice-tool-search`              | Workflow call                  | Weaviate hybrid search across all DMS collections (no longer called since PROJ-128, removed with PROJ-142) |
 | `alice-mail-tools`               | Workflow call                  | Mail search and retrieval tools for LLM (no longer called since PROJ-128, removed with PROJ-142) |
-| `alice-mail-api`                 | Webhook                        | Mail folder management API                            |
+| `alice-mail-api`                 | Webhook (deactivated, PROJ-140) | Replaced by the Python service `alice-mailbox-api` (`/api/mail/mailboxes`) |
 | `alice-mail-sync`                | Schedule                       | IMAP → Weaviate mail sync                             |
 | `alice-session-api`              | Webhook (deactivated, PROJ-138) | Replaced by the Python service `alice-session-api` (`/api/sessions`) |
 | `alice-session-cleanup`          | Schedule (deactivated, PROJ-138) | Replaced by the nightly cleanup inside `alice-session-api` |
@@ -271,7 +271,7 @@ alice/
 │   ├── ai/                  # llama-3090 (llama.cpp), Ollama (Jupyter), Whisper, OpenWebUI, alice-llm-gateway
 │   ├── infra/               # nginx, Prometheus, Grafana, MQTT
 │   ├── data/                # PostgreSQL, Redis, Weaviate
-│   ├── etl/                 # ETL pipeline (source registry → extraction → classification → RAG/wiki), alice-ha-sync, alice-dms-folder-api
+│   ├── etl/                 # ETL pipeline (source registry → extraction → classification → RAG/wiki), alice-ha-sync, alice-dms-folder-api, alice-mailbox-api
 │   ├── communication/       # alice-speech-gateway, alice-tts, hassil-parser, alice-auth, alice-wiki-view, alice-session-api
 │   ├── agent/               # alice-agent, alice-agent-eval
 │   ├── tools/               # agent tools: alice-calendar, alice-lists, alice-search-tools, alice-google-connect

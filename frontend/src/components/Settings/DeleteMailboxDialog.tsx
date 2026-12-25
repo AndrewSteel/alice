@@ -7,6 +7,7 @@ import {
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import type { Mailbox } from "@/services/mailApi";
+import { mailErrorMessage } from "./mailErrors";
 
 interface Props {
   mailbox: Mailbox;
@@ -27,7 +28,7 @@ export function DeleteMailboxDialog({ mailbox, open, onOpenChange, onConfirm }: 
       await onConfirm(mailbox.id);
       onOpenChange(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("settings.mail.deleteError"));
+      setError(mailErrorMessage(t, err));
     } finally {
       setDeleting(false);
     }
@@ -42,7 +43,6 @@ export function DeleteMailboxDialog({ mailbox, open, onOpenChange, onConfirm }: 
             {t("settings.mail.deleteDialog.desc", {
               name: mailbox.display_name,
               host: mailbox.imap_host,
-              count: mailbox.mails_indexed,
             })}
           </AlertDialogDescription>
         </AlertDialogHeader>

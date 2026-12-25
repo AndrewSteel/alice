@@ -13,7 +13,6 @@ STACKS ?= \
   data/database \
   data/weaviate \
   automations/n8n \
-  automations/alice-mail-reader \
   communication/alice-auth \
   communication/hassil-parser \
   communication/alice-speech-gateway \
@@ -35,6 +34,7 @@ STACKS ?= \
   etl/alice-etl-rebuild \
   etl/alice-etl-status \
   etl/alice-dms-folder-api \
+  etl/alice-mailbox-api \
   etl/alice-mail-import \
   etl/alice-image-processing \
   etl/alice-thumbnails \
@@ -49,6 +49,10 @@ STACKS ?= \
 #  ai/whisper \
 #    Das Original-Whisper wurde herausgenommen und durch whisper in alice-speech-gateway ersetzt, da es dort besser integriert ist 
 #	 (MQTT-Trigger, Audio-Input/Output, etc.). Das Original-Whisper-Image wird nicht mehr gepflegt und hat Probleme mit neueren CUDA-Versionen.
+
+#  automations/alice-mail-reader \
+#    Herausgenommen mit PROJ-140: nur der n8n-Workflow alice-mail-api hat ihn noch benutzt (Verschluesseln, Verbindungstest).
+#    Abgeloest durch etl/alice-mailbox-api. Code und Workflow-JSON entfernt PROJ-142.
 
 #  automations/dms-extractor-pdf \
 #  automations/dms-extractor-ocr \

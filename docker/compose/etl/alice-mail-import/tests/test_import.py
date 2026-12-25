@@ -237,7 +237,7 @@ async def test_status_fields(env):  # AK-49, AK-41
     env.imap.reject_login = True
     await env.sync(mb)
     row = await env.mailbox(mb["id"])
-    assert row["status"] == "error" and row["last_error"].startswith("Anmeldung abgelehnt")
+    assert row["status"] == "error" and row["last_error"] == "login_rejected"
     assert row["mails_indexed"] == 2
 
 
