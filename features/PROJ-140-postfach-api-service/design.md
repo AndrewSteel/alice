@@ -1,7 +1,7 @@
 # PROJ-140: Design – Postfach-API als Service
 
 ## Überblick
-Ein neuer Python-Dienst `alice-mailbox-api` (FastAPI, Port 8027) in `docker/compose/tools/alice-mailbox-api/` ersetzt den n8n-Workflow `alice-mail-api` und den Container `alice-mail-reader` (der nur noch zum Verschlüsseln und Testen gebraucht wurde).
+Ein neuer Python-Dienst `alice-mailbox-api` (FastAPI, Port 8027) in `docker/compose/etl/alice-mailbox-api/` (konfiguriert den Mail-Import; von der Factory zuerst in `tools/` gelegt, am 2026-12-25 vor dem Merge verschoben) ersetzt den n8n-Workflow `alice-mail-api` und den Container `alice-mail-reader` (der nur noch zum Verschlüsseln und Testen gebraucht wurde).
 
 **Entscheidung: eigener Container.** `alice-mail-import` ist ein ETL-Dienst ohne Auth und ohne nginx-Route (bewusst intern); die Postfach-API ist ein WebApp-Dienst mit JWT. Beides zu mischen vergrößert die Angriffsfläche des Imports. Ein Container wie `alice-session-api` (Komponente `tools/`, Eintrag im Makefile, startet mit `make up`, kein n8n).
 

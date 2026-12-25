@@ -1,11 +1,11 @@
 # PROJ-138: Design – Session-API + Session-Cleanup als Service
 
 ## Überblick
-Ein neuer Python-Dienst `alice-session-api` (FastAPI, Port 8026) in `docker/compose/tools/alice-session-api/` ersetzt beide n8n-Workflows. Er enthält die vier Endpunkte und den nächtlichen Cleanup.
+Ein neuer Python-Dienst `alice-session-api` (FastAPI, Port 8026) in `docker/compose/communication/alice-session-api/` (bis 2026-12-25 unter `tools/`) ersetzt beide n8n-Workflows. Er enthält die vier Endpunkte und den nächtlichen Cleanup.
 
 **Entscheidung: ein Container für API und Cleanup.** Der Cleanup ist ein einziges `DELETE` ohne LLM und braucht keine eigene Laufzeit. Ein zweiter Container würde nur Betrieb (Compose, Healthcheck, Makefile) verdoppeln. Beide teilen sich die Datenbankverbindung (kleiner Pool, höchstens 3 Verbindungen, damit der Chat von `alice-agent` nicht verdrängt wird). Es wird kein bestehender Dienst erweitert: `alice-agent` soll den Chat-Stream nicht mit WebApp-CRUD und Cron teilen.
 
-Komponente `tools/` (WebApp-nahe Dienste wie `alice-lists`); Eintrag in `docker/compose/scripts/Makefile`, dadurch startet der Dienst mit `make up`. Kein n8n, kein Redis.
+Komponente `communication/` (Zugang per WebApp; von der Factory zuerst in `tools/` gelegt, am 2026-12-25 verschoben); Eintrag in `docker/compose/scripts/Makefile`, dadurch startet der Dienst mit `make up`. Kein n8n, kein Redis.
 
 ## Endpunkte (nginx rewritet `/api/sessions…` → `/sessions…`)
 | Methode | Pfad | Verhalten |

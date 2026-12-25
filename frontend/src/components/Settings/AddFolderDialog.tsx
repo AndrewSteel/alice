@@ -12,16 +12,9 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Folder } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { SUGGESTED_TYPES } from "./dms-constants";
+import { dmsErrorMessage } from "./dms-errors";
 import { FolderPathPicker } from "./FolderPathPicker";
 import type { CreateFolderInput } from "@/services/dms";
 
@@ -31,8 +24,6 @@ interface AddFolderDialogProps {
   onSubmit: (data: CreateFolderInput) => Promise<void>;
 }
 
-const AUTO_VALUE = "__auto__";
-
 export function AddFolderDialog({
   open,
   onOpenChange,
@@ -40,7 +31,6 @@ export function AddFolderDialog({
 }: AddFolderDialogProps) {
   const { t } = useTranslation();
   const [path, setPath] = useState("");
-  const [suggestedType, setSuggestedType] = useState<string>(AUTO_VALUE);
   const [description, setDescription] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -48,7 +38,6 @@ export function AddFolderDialog({
 
   function resetForm() {
     setPath("");
-    setSuggestedType(AUTO_VALUE);
     setDescription("");
     setError(null);
   }
@@ -76,12 +65,11 @@ export function AddFolderDialog({
     try {
       await onSubmit({
         path: trimmedPath,
-        suggested_type: suggestedType === AUTO_VALUE ? null : suggestedType,
         description: description.trim() || null,
       });
       resetForm();
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("settings.dms.createError"));
+      setError(dmsErrorMessage(t, err));
     } finally {
       setSubmitting(false);
     }
@@ -118,37 +106,6 @@ export function AddFolderDialog({
               </span>
               <Folder className="h-4 w-4 shrink-0 text-muted-foreground" />
             </button>
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="add-type" className="text-foreground">
-              {t("settings.dms.dialog.typeLabel")}
-            </Label>
-            <Select value={suggestedType} onValueChange={setSuggestedType}>
-              <SelectTrigger
-                id="add-type"
-                className="bg-background border-border text-foreground"
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent className="bg-card border-border">
-                <SelectItem
-                  value={AUTO_VALUE}
-                  className="text-foreground focus:bg-accent focus:text-foreground"
-                >
-                  {t("settings.dms.dialog.autoLlm")}
-                </SelectItem>
-                {SUGGESTED_TYPES.map((t) => (
-                  <SelectItem
-                    key={t}
-                    value={t}
-                    className="text-foreground focus:bg-accent focus:text-foreground"
-                  >
-                    {t}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
           </div>
 
           <div className="space-y-2">

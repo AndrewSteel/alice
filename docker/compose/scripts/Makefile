@@ -18,13 +18,12 @@ STACKS ?= \
   communication/alice-speech-gateway \
   communication/alice-tts \
   communication/alice-wiki-view \
+  communication/alice-session-api \
   mcps/ha-mcp \
   agent/alice-agent \
   tools/alice-google-connect \
   tools/alice-calendar \
   tools/alice-lists \
-  tools/alice-session-api \
-  tools/alice-mailbox-api \
   tools/alice-search-tools \
   etl/alice-ha-sync \
   etl/alice-source-registry \
@@ -34,6 +33,8 @@ STACKS ?= \
   etl/alice-document-database \
   etl/alice-etl-rebuild \
   etl/alice-etl-status \
+  etl/alice-dms-folder-api \
+  etl/alice-mailbox-api \
   etl/alice-mail-import \
   etl/alice-image-processing \
   etl/alice-thumbnails \
@@ -51,7 +52,7 @@ STACKS ?= \
 
 #  automations/alice-mail-reader \
 #    Herausgenommen mit PROJ-140: nur der n8n-Workflow alice-mail-api hat ihn noch benutzt (Verschluesseln, Verbindungstest).
-#    Abgeloest durch tools/alice-mailbox-api. Code und Workflow-JSON entfernt PROJ-142.
+#    Abgeloest durch etl/alice-mailbox-api. Code und Workflow-JSON entfernt PROJ-142.
 
 #  automations/dms-extractor-pdf \
 #  automations/dms-extractor-ocr \

@@ -12,16 +12,9 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Folder } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { SUGGESTED_TYPES } from "./dms-constants";
+import { dmsErrorMessage } from "./dms-errors";
 import { FolderPathPicker } from "./FolderPathPicker";
 import type { DmsFolder, UpdateFolderInput } from "@/services/dms";
 
@@ -32,8 +25,6 @@ interface EditFolderDialogProps {
   onSubmit: (id: number, data: UpdateFolderInput) => Promise<void>;
 }
 
-const AUTO_VALUE = "__auto__";
-
 export function EditFolderDialog({
   folder,
   open,
@@ -42,9 +33,6 @@ export function EditFolderDialog({
 }: EditFolderDialogProps) {
   const { t } = useTranslation();
   const [path, setPath] = useState(folder.path);
-  const [suggestedType, setSuggestedType] = useState<string>(
-    folder.suggested_type ?? AUTO_VALUE
-  );
   const [description, setDescription] = useState(folder.description ?? "");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -67,9 +55,6 @@ export function EditFolderDialog({
     const updates: UpdateFolderInput = {};
     if (trimmedPath !== folder.path) updates.path = trimmedPath;
 
-    const newType = suggestedType === AUTO_VALUE ? null : suggestedType;
-    if (newType !== folder.suggested_type) updates.suggested_type = newType;
-
     const newDesc = description.trim() || null;
     if (newDesc !== folder.description) updates.description = newDesc;
 
@@ -83,7 +68,7 @@ export function EditFolderDialog({
     try {
       await onSubmit(folder.id, updates);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("settings.dms.updateError"));
+      setError(dmsErrorMessage(t, err));
     } finally {
       setSubmitting(false);
     }
@@ -120,30 +105,6 @@ export function EditFolderDialog({
               </span>
               <Folder className="h-4 w-4 shrink-0 text-muted-foreground" />
             </button>
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="edit-type" className="text-foreground">
-              {t("settings.dms.dialog.typeLabel")}
-            </Label>
-            <Select value={suggestedType} onValueChange={setSuggestedType}>
-              <SelectTrigger
-                id="edit-type"
-                className="bg-background border-border text-foreground"
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent className="bg-card border-border">
-                <SelectItem value={AUTO_VALUE} className="text-foreground focus:bg-accent focus:text-foreground">
-                  {t("settings.dms.dialog.autoLlm")}
-                </SelectItem>
-                {SUGGESTED_TYPES.map((t) => (
-                  <SelectItem key={t} value={t} className="text-foreground focus:bg-accent focus:text-foreground">
-                    {t}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
           </div>
 
           <div className="space-y-2">
