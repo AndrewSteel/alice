@@ -56,6 +56,9 @@ async def pool(monkeypatch):
     monkeypatch.setattr(db, "POSTGRES_DSN", DSN)
     await db.init_pool()
     p = db.pool()
+    # Other services' tests (alice-mail-import) leave mailboxes in the shared throwaway database; the
+    # duplicate check is global, so start from an empty table.
+    await p.execute("DELETE FROM alice.imap_mailboxes")
     await p.execute("DELETE FROM alice.users WHERE id = ANY($1::uuid[])", list(ROLES))
     for uid, role in ROLES.items():
         await p.execute("INSERT INTO alice.users (id, username, display_name, role, is_active) "
