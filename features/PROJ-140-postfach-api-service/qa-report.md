@@ -20,12 +20,12 @@
 | AK-28–34 | ✅ (Code) | `npx tsc --noEmit`, `npm run build`; Dialoge, Spalten, `settings.mail.errors.*` in de/en; nicht im Browser mit echtem Backend geprüft (Abnahme) |
 | AK-35 | ✅ (Konfiguration) | nginx-Location; nginx selbst nicht gestartet |
 | AK-36 | ✅ | keine Fundstelle `webhook/alice` in `frontend/src` |
-| AK-37 | ✅ | Makefile (`tools/alice-mailbox-api`, `alice-mail-reader` entfernt); Container-Rauchtest ohne n8n/`alice-mail-reader` |
+| AK-37 | ✅ | Makefile (`etl/alice-mailbox-api`, `alice-mail-reader` entfernt); Container-Rauchtest ohne n8n/`alice-mail-reader` |
 | AK-38 | ✅ | Deploy-Schritte im PR |
 | EC-1–7 | ✅ | `test_key_missing_503`, `test_update_unreadable_stored_password`, `test_concurrent_creates_yield_one`, `test_deleted_during_test_is_404`, `test_hanging_test_does_not_block_other_requests`; EC-1 durch den 503-Handler (wie bei PROJ-138) |
 
-## Offen (Live-Test nach Deploy)
-AK-39 bis AK-41 (produktive Postfächer, falsches Passwort, Netzwerkansicht).
+## Live-Test nach Deploy
+AK-39 bis AK-41: am 2026-12-25 geprüft, Ergebnisse in `design.md`, Abschnitt „Deployment“.
 
 ## Sicherheit
 JWT-Signatur und Ablaufzeit, Rollenprüfung vor jeder Aktion, nur gebundene Parameter, Passwort nie in Antwort oder Log, Fehlerantworten ohne Mailserver- oder Datenbanktexte.

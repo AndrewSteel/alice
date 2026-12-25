@@ -35,3 +35,10 @@ Zusätzliche Fehlercodes, die die Spec nicht nennt: `invalid_request` (kein gül
 ## Umsetzungsnotizen
 - Tests: Unit (Auth, Rollen, Validierung, Fehlerformat), Verbindungstest gegen eine nachgestellte IMAP-Gegenstelle (`tests/fakeimap.py`), Integration gegen Wegwerf-Postgres, Container-Rauchtest. `alice-mail-import`: `tests/test_error_codes.py`, bestehende Tests auf Codes angepasst.
 - Workflow-JSON `alice-mail-api` und Code von `alice-mail-reader` bleiben im Repo (PROJ-142).
+
+## Deployment
+Deployt am 2026-12-25 (PR #110). `alice-mailbox-api` und `alice-mail-import` neu gebaut, `alice-mail-reader` gestoppt, nginx und Frontend aktualisiert. Der n8n-Workflow `alice-mail-api` ist deaktiviert (JSON bleibt bis PROJ-142). Der Pfad `tools/alice-mailbox-api` in den Deploy-Schritten des PR ist veraltet, richtig ist `etl/alice-mailbox-api`.
+
+- AK-39 (Postfächer mit Status in den Einstellungen, Import läuft mit den vorhandenen Passwörtern weiter): bestanden (Test durch den Nutzer); das gespeicherte Passwort ist mit `MAIL_ENC_KEY` lesbar, erster Abruf nach dem Neubau um 16:48 UTC ohne Fehler.
+- AK-40 (falsches Passwort abgewiesen, Anzeigename ohne Verbindungstest geändert): bestanden (Test durch den Nutzer); im Dienst-Log PUT 200 und dreimal PUT 422, bei 422 wird nichts gespeichert. Abruf nach den Fehlversuchen: Prüfung steht noch aus.
+- AK-41 (Aufrufe nur über `/api/mail/mailboxes`, Haushalt ohne Host und Benutzername): bestanden; Aufrufe im nginx-Log geprüft, Felder durch Aufruf der Listenfunktion im Container mit der Rolle `haushalt` (nicht über eine Anmeldung im Browser). `guest` erhält 403.
