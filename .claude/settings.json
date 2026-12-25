@@ -25,7 +25,9 @@
       "Bash(pip3 show *)",
       "ClaudeInChromeDomain(localhost:3087)",
       "ClaudeInChromeDomain(localhost:3088)",
-      "ClaudeInChromeDomain(localhost:3089)"
+      "ClaudeInChromeDomain(localhost:3089)",
+      "Bash(/home/stan/Development/alice/scripts/test-services.sh alice-session-api *)",
+      "Bash(/home/stan/Development/alice/scripts/sync-compose.sh)"
     ],
     "deny": [
       "Bash(git push --force:*)",
