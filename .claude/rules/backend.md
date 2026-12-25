@@ -10,7 +10,7 @@ paths:
 ## Docker Container
 
 - Each container lives in 'docker/compose/{component}/{dockername}/' (compose.yml, Dockerfile, .env.example, code, tests)
-- Pick the component by the service's role (table in CLAUDE.md, section Docker): 'etl' (pipeline stages), 'communication' (voice/WebApp access), 'agent', 'tools' (agent tool services), 'mcps' (MCP servers), 'ai' / 'infra' / 'data' (platform). New services never go to 'automations' (n8n and legacy only)
+- Pick the component by the service's role (table in CLAUDE.md, section Docker): 'etl' (pipeline stages), 'communication' (voice/WebApp access), 'agent', 'tools' (agent tool services only), 'mcps' (MCP servers), 'ai' / 'infra' / 'data' (platform). New services never go to 'automations' (n8n and legacy only). A WebApp API goes to the component of the domain it serves (pipeline settings such as watched folders or mailboxes → 'etl', chat sessions → 'communication'), not to 'tools'
 - All files belonging to the container are located in the same directory as the Dockerfile
 - Expand 'STACKS' in 'docker/compose/scripts/Makefile' to add new containers
 - Use 'docker/compose/scripts/Makefile' for common commands (build, up, down, logs)

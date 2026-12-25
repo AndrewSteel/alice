@@ -125,12 +125,14 @@ Each service has its own folder `docker/compose/<component>/<service>/` (compose
 | `ai/`            | LLM/speech inference: llama-3090, ollama, openwebui, jupyter, alice-llm-gateway |
 | `infra/`         | nginx, prometheus, gotify, kanboard, watchtower, mqtt                    |
 | `data/`          | database (PostgreSQL, Redis), weaviate                                   |
-| `etl/`           | ETL pipeline: source registry, detection, extraction, classification, RAG/wiki ingest, thumbnails, mail import, ha-sync, etl-rebuild/-status |
-| `communication/` | voice and WebApp access: alice-speech-gateway, alice-tts, hassil-parser, alice-auth, alice-wiki-view |
+| `etl/`           | ETL pipeline: source registry, detection, extraction, classification, RAG/wiki ingest, thumbnails, mail import, ha-sync, etl-rebuild/-status, plus the WebApp APIs that configure the pipeline (alice-dms-folder-api, alice-mailbox-api) |
+| `communication/` | voice and WebApp access: alice-speech-gateway, alice-tts, hassil-parser, alice-auth, alice-wiki-view, alice-session-api |
 | `agent/`         | alice-agent, alice-agent-eval                                            |
-| `tools/`         | agent tool services: alice-calendar, alice-lists, alice-search-tools, alice-google-connect |
+| `tools/`         | agent tool services only (called by the agent): alice-calendar, alice-lists, alice-search-tools, alice-google-connect |
 | `mcps/`          | MCP servers: ha-mcp                                                      |
 | `automations/`   | n8n and legacy services that fit nowhere else (removed with PROJ-142)    |
+
+A WebApp API belongs to the component of the domain it serves (pipeline settings → `etl/`, chat sessions → `communication/`), never to `tools/` just because the WebApp calls it.
 
 Use `./scripts/sync-compose.sh` to sync compose files to the server. First time: copy `docker/compose/nas-volumes.example.yml` to `nas-volumes.yml` and list your NAS shares (gitignored, included via `extends` by the ETL containers and n8n).
 

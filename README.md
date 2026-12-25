@@ -271,10 +271,10 @@ alice/
 │   ├── ai/                  # llama-3090 (llama.cpp), Ollama (Jupyter), Whisper, OpenWebUI, alice-llm-gateway
 │   ├── infra/               # nginx, Prometheus, Grafana, MQTT
 │   ├── data/                # PostgreSQL, Redis, Weaviate
-│   ├── etl/                 # ETL pipeline (source registry → extraction → classification → RAG/wiki), alice-ha-sync
-│   ├── communication/       # alice-speech-gateway, alice-tts, hassil-parser, alice-auth, alice-wiki-view
+│   ├── etl/                 # ETL pipeline (source registry → extraction → classification → RAG/wiki), alice-ha-sync, alice-dms-folder-api
+│   ├── communication/       # alice-speech-gateway, alice-tts, hassil-parser, alice-auth, alice-wiki-view, alice-session-api
 │   ├── agent/               # alice-agent, alice-agent-eval
-│   ├── tools/               # alice-calendar, alice-lists, alice-session-api, alice-dms-folder-api, alice-search-tools, alice-google-connect
+│   ├── tools/               # agent tools: alice-calendar, alice-lists, alice-search-tools, alice-google-connect
 │   ├── mcps/                # ha-mcp
 │   ├── automations/         # n8n, alice-mail-reader, legacy DMS extractors/thumbnailer
 │   └── nas-volumes.yml      # shared NAS mounts (from nas-volumes.example.yml)

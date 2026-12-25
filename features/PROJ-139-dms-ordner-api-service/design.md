@@ -1,9 +1,9 @@
 # PROJ-139: Design – DMS-Ordner-API als Service
 
 ## Überblick
-Ein neuer Python-Dienst `alice-dms-folder-api` (FastAPI, Port 8027) in `docker/compose/tools/alice-dms-folder-api/` ersetzt die n8n-Workflows `alice-dms-folder-api` und `alice-dms-folder-conflict-check`. Aufbau wie `alice-session-api` (PROJ-138).
+Ein neuer Python-Dienst `alice-dms-folder-api` (FastAPI, Port 8027) in `docker/compose/etl/alice-dms-folder-api/` ersetzt die n8n-Workflows `alice-dms-folder-api` und `alice-dms-folder-conflict-check`. Aufbau wie `alice-session-api` (PROJ-138).
 
-**Entscheidung: eigener Container.** Der Dienst braucht NAS-Freigaben (lesend, `nas-volumes.yml`) und die Datenbank, aber weder LLM noch Redis. Ihn in `alice-agent` oder `alice-session-api` zu legen würde diese um NAS-Mounts erweitern und den Chat-Stream bzw. die Session-API an eine hängende NAS-Freigabe koppeln (EC-4). Der Dienst hat deshalb einen eigenen kleinen DB-Pool (höchstens 3 Verbindungen) und läuft in `tools/` (WebApp-nahe Dienste); Eintrag im `Makefile`, dadurch startet er mit `make up`. Die NAS-Freigaben kommen wie bei `alice-file-detection` per `extends` aus `nas-volumes.yml` (NAS-Konto, kein Root, gleiche zentral gepflegte Liste).
+**Entscheidung: eigener Container.** Der Dienst braucht NAS-Freigaben (lesend, `nas-volumes.yml`) und die Datenbank, aber weder LLM noch Redis. Ihn in `alice-agent` oder `alice-session-api` zu legen würde diese um NAS-Mounts erweitern und den Chat-Stream bzw. die Session-API an eine hängende NAS-Freigabe koppeln (EC-4). Der Dienst hat deshalb einen eigenen kleinen DB-Pool (höchstens 3 Verbindungen) und liegt in `etl/` (konfiguriert die Pipeline; von der Factory zuerst in `tools/` gelegt, am 2026-12-25 vor dem Deploy verschoben); Eintrag im `Makefile`, dadurch startet er mit `make up`. Die NAS-Freigaben kommen wie bei `alice-file-detection` per `extends` aus `nas-volumes.yml` (NAS-Konto, kein Root, gleiche zentral gepflegte Liste).
 
 ## Endpunkte (nginx rewritet `/api/dms/folders…` → `/dms/folders…`)
 | Methode | Pfad | Verhalten |

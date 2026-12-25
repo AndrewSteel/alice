@@ -19,13 +19,12 @@ STACKS ?= \
   communication/alice-speech-gateway \
   communication/alice-tts \
   communication/alice-wiki-view \
+  communication/alice-session-api \
   mcps/ha-mcp \
   agent/alice-agent \
   tools/alice-google-connect \
   tools/alice-calendar \
   tools/alice-lists \
-  tools/alice-session-api \
-  tools/alice-dms-folder-api \
   tools/alice-search-tools \
   etl/alice-ha-sync \
   etl/alice-source-registry \
@@ -35,6 +34,7 @@ STACKS ?= \
   etl/alice-document-database \
   etl/alice-etl-rebuild \
   etl/alice-etl-status \
+  etl/alice-dms-folder-api \
   etl/alice-mail-import \
   etl/alice-image-processing \
   etl/alice-thumbnails \
