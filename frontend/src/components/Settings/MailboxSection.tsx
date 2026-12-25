@@ -14,7 +14,9 @@ import { useMailboxes } from "@/hooks/useMailboxes";
 import { AddMailboxDialog } from "./AddMailboxDialog";
 import { EditMailboxDialog } from "./EditMailboxDialog";
 import { DeleteMailboxDialog } from "./DeleteMailboxDialog";
-import type { Mailbox, CreateMailboxInput, UpdateMailboxInput, CreateMailboxResult } from "@/services/mailApi";
+import type { Mailbox, CreateMailboxInput, UpdateMailboxInput } from "@/services/mailApi";
+import { formatDateTimeShort } from "@/i18n/format";
+import { lastErrorMessage, mailErrorMessage } from "./mailErrors";
 
 function StatusBadge({ status }: { status: Mailbox["status"] }) {
   const { t } = useTranslation();
@@ -44,36 +46,18 @@ export function MailboxSection({ canManageMailboxes }: MailboxSectionProps) {
   const [addOpen, setAddOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<Mailbox | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Mailbox | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
 
-  async function handleAdd(data: CreateMailboxInput): Promise<CreateMailboxResult> {
-    setActionError(null);
-    try {
-      return await addMailbox(data);
-    } catch (err) {
-      setActionError(err instanceof Error ? err.message : t("settings.mail.createError"));
-      throw err;
-    }
+  // The dialogs show the translated cause of a failed action themselves and stay open (PROJ-140).
+  async function handleAdd(data: CreateMailboxInput) {
+    await addMailbox(data);
   }
 
   async function handleEdit(data: UpdateMailboxInput) {
-    setActionError(null);
-    try {
-      await editMailbox(data);
-    } catch (err) {
-      setActionError(err instanceof Error ? err.message : t("settings.mail.updateError"));
-      throw err;
-    }
+    await editMailbox(data);
   }
 
   async function handleDelete(id: string) {
-    setActionError(null);
-    try {
-      await removeMailbox(id);
-    } catch (err) {
-      setActionError(err instanceof Error ? err.message : t("settings.mail.deleteError"));
-      throw err;
-    }
+    await removeMailbox(id);
   }
 
   if (isLoading) {
@@ -88,28 +72,17 @@ export function MailboxSection({ canManageMailboxes }: MailboxSectionProps) {
     );
   }
 
-  if (error) {
+  if (error !== null) {
     return (
       <Alert variant="destructive" className="bg-red-900/30 border-red-800">
         <AlertCircle className="h-4 w-4" />
-        <AlertDescription>{error}</AlertDescription>
+        <AlertDescription>{mailErrorMessage(t, error)}</AlertDescription>
       </Alert>
     );
   }
 
   return (
     <div className="space-y-4">
-      {actionError && (
-        <Alert variant="destructive" className="bg-red-900/30 border-red-800">
-          <AlertCircle className="h-4 w-4" />
-          <AlertDescription className="flex items-center justify-between">
-            <span>{actionError}</span>
-            <Button variant="ghost" size="sm" onClick={() => setActionError(null)}
-              className="text-red-300 hover:text-red-100 h-auto py-0 px-2">{t("common.close")}</Button>
-          </AlertDescription>
-        </Alert>
-      )}
-
       <div className="flex items-center justify-between">
         <h2 className="text-lg font-semibold text-foreground">
           {canManageMailboxes ? t("settings.mail.adminTitle") : t("settings.mail.userTitle")}
@@ -120,7 +93,7 @@ export function MailboxSection({ canManageMailboxes }: MailboxSectionProps) {
             <RefreshCw className="h-4 w-4" />
           </Button>
           {canManageMailboxes && (
-            <Button onClick={() => { setActionError(null); setAddOpen(true); }}
+            <Button onClick={() => setAddOpen(true)}
               size="sm" className="gap-1.5 bg-blue-600 hover:bg-blue-700 text-white">
               <Plus className="h-4 w-4" />
               {t("settings.mail.addMailbox")}
@@ -143,10 +116,11 @@ export function MailboxSection({ canManageMailboxes }: MailboxSectionProps) {
             <TableHeader className="bg-card">
               <TableRow className="border-border hover:bg-transparent">
                 <TableHead className="text-muted-foreground">{t("settings.mail.table.displayName")}</TableHead>
-                <TableHead className="text-muted-foreground">{t("settings.mail.table.host")}</TableHead>
+                {canManageMailboxes && <TableHead className="text-muted-foreground">{t("settings.mail.table.host")}</TableHead>}
                 {canManageMailboxes && <TableHead className="text-muted-foreground">{t("settings.mail.table.owner")}</TableHead>}
                 <TableHead className="text-muted-foreground">{t("settings.mail.table.status")}</TableHead>
                 <TableHead className="text-muted-foreground text-right">{t("settings.mail.table.mails")}</TableHead>
+                <TableHead className="text-muted-foreground">{t("settings.mail.table.lastSync")}</TableHead>
                 {canManageMailboxes && (
                   <TableHead className="text-muted-foreground text-right">{t("settings.mail.table.actions")}</TableHead>
                 )}
@@ -157,9 +131,9 @@ export function MailboxSection({ canManageMailboxes }: MailboxSectionProps) {
                 return (
                   <TableRow key={mb.id} className="border-border hover:bg-accent/50">
                     <TableCell className="text-foreground font-medium">{mb.display_name}</TableCell>
-                    <TableCell className="text-muted-foreground text-sm font-mono">
-                      {canManageMailboxes ? `${mb.imap_host}:${mb.imap_port}` : "••••••••"}
-                    </TableCell>
+                    {canManageMailboxes && (
+                      <TableCell className="text-muted-foreground text-sm font-mono">{`${mb.imap_host}:${mb.imap_port}`}</TableCell>
+                    )}
                     {canManageMailboxes && (
                       <TableCell className="text-muted-foreground text-sm">{mb.owner_name ?? "—"}</TableCell>
                     )}
@@ -167,13 +141,16 @@ export function MailboxSection({ canManageMailboxes }: MailboxSectionProps) {
                       <div className="space-y-1">
                         <StatusBadge status={mb.status} />
                         {mb.status === "error" && mb.last_error && (
-                          <p className="text-xs text-red-400 max-w-[180px] truncate" title={mb.last_error}>
-                            {mb.last_error}
+                          <p className="text-xs text-red-400 max-w-[180px] truncate" title={lastErrorMessage(t, mb.last_error)}>
+                            {lastErrorMessage(t, mb.last_error)}
                           </p>
                         )}
                       </div>
                     </TableCell>
                     <TableCell className="text-muted-foreground text-sm text-right">{mb.mails_indexed}</TableCell>
+                    <TableCell className="text-muted-foreground text-sm">
+                      {mb.last_synced_at ? formatDateTimeShort(mb.last_synced_at) : "—"}
+                    </TableCell>
                     {canManageMailboxes && (
                       <TableCell className="text-right">
                         <div className="flex items-center justify-end gap-1">

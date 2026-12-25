@@ -1,8 +1,9 @@
 """Read-only IMAP access with the standard library (runs in worker threads).
 
 Only EXAMINE (read-only select), LIST, UID SEARCH and UID FETCH with BODY.PEEK are used: no command
-of this module can set a flag, move or delete a mail (AK-4). Error messages are plain German causes
-without passwords (AK-41, AK-55)."""
+of this module can set a flag, move or delete a mail (AK-4). An ImapError carries one of the connection
+error codes of PROJ-140 (the same codes alice-mailbox-api returns); `str(exc)` is the code, the technical
+detail for the log is in `exc.detail`. Neither contains passwords (AK-55)."""
 from __future__ import annotations
 
 import imaplib
@@ -17,8 +18,24 @@ _UID = re.compile(rb"UID (\d+)")
 _MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
 
+# Error codes (PROJ-140 AK-27); alice-mailbox-api uses the same list and the WebApp translates them.
+LOGIN_REJECTED = "login_rejected"
+SERVER_NOT_FOUND = "server_not_found"
+SERVER_UNREACHABLE = "server_unreachable"
+CONNECTION_TIMEOUT = "connection_timeout"
+TLS_FAILED = "tls_failed"
+CONNECTION_LOST = "connection_lost"
+PASSWORD_UNREADABLE = "password_unreadable"
+IMAP_ERROR = "imap_error"
+
+
 class ImapError(Exception):
-    """Mailbox not usable right now (login, connection, timeout): status `error`, next tick retries."""
+    """Mailbox not usable right now (login, connection, timeout): status `error`, next tick retries.
+    `str(exc)` is the error code stored in `last_error`; `detail` is only for the log."""
+
+    def __init__(self, code: str = IMAP_ERROR, detail: str = ""):
+        super().__init__(code)
+        self.code, self.detail = code, detail
 
 
 class ConnectionLost(ImapError):
@@ -50,20 +67,27 @@ def parse_internaldate(meta: bytes) -> datetime | None:
         return None
 
 
-def _cause(exc: BaseException, host: str) -> str:
+def _cause(exc: BaseException) -> tuple[str, str]:
+    """(error code, log detail without passwords) for a connection exception."""
+    detail = exc.__class__.__name__
     if isinstance(exc, socket.gaierror):
-        return f"Server {host} nicht gefunden"
+        return SERVER_NOT_FOUND, detail
     if isinstance(exc, (socket.timeout, TimeoutError)):
-        return "Zeitüberschreitung beim Mailserver"
+        return CONNECTION_TIMEOUT, detail
     if isinstance(exc, ConnectionRefusedError):
-        return "Mailserver nicht erreichbar (Verbindung abgelehnt)"
+        return SERVER_UNREACHABLE, detail
     if isinstance(exc, ssl.SSLError):
-        return "TLS-Verbindung zum Mailserver fehlgeschlagen"
+        return TLS_FAILED, detail
     if isinstance(exc, imaplib.IMAP4.abort):
-        return "Verbindung zum Mailserver abgebrochen"
+        return CONNECTION_LOST, detail
     if isinstance(exc, OSError):
-        return f"Mailserver nicht erreichbar ({exc.__class__.__name__})"
-    return f"IMAP-Fehler ({exc.__class__.__name__})"
+        return SERVER_UNREACHABLE, detail
+    return IMAP_ERROR, detail
+
+
+def _error(exc: BaseException, cls: type = None) -> "ImapError":
+    code, detail = _cause(exc)
+    return (cls or ImapError)(code, detail)
 
 
 class ImapSession:
@@ -82,18 +106,18 @@ class ImapSession:
             else:
                 self.c = imaplib.IMAP4(self.host, self.port, timeout=self.timeout)
         except Exception as exc:
-            raise ImapError(_cause(exc, self.host)) from None
+            raise _error(exc) from None
         try:
             self.c.login(self._username, self._password)
         except imaplib.IMAP4.abort as exc:
             self.close()
-            raise ImapError(_cause(exc, self.host)) from None
+            raise _error(exc) from None
         except imaplib.IMAP4.error:
             self.close()
-            raise ImapError("Anmeldung abgelehnt (Benutzername oder Passwort falsch)") from None
+            raise ImapError(LOGIN_REJECTED) from None
         except Exception as exc:
             self.close()
-            raise ImapError(_cause(exc, self.host)) from None
+            raise _error(exc) from None
         finally:
             self._password = ""  # not kept longer than needed
 
@@ -111,17 +135,17 @@ class ImapSession:
 
     def _call(self, fn, *args):
         if self.c is None:
-            raise ConnectionLost("Keine Verbindung zum Mailserver")
+            raise ConnectionLost(CONNECTION_LOST, "no connection")
         try:
             typ, data = fn(*args)
         except imaplib.IMAP4.abort as exc:
-            raise ConnectionLost(_cause(exc, self.host)) from None
+            raise ConnectionLost(CONNECTION_LOST, _cause(exc)[1]) from None
         except imaplib.IMAP4.error as exc:
-            raise ImapError(f"Mailserver lehnt den Befehl ab ({str(exc)[:200]})") from None
+            raise ImapError(IMAP_ERROR, "command rejected") from None
         except (OSError, EOFError) as exc:
-            raise ConnectionLost(_cause(exc, self.host)) from None
+            raise ConnectionLost(CONNECTION_LOST, _cause(exc)[1]) from None
         if typ != "OK":
-            raise ImapError(f"Mailserver antwortet {typ}")
+            raise ImapError(IMAP_ERROR, f"server answered {typ}")
         return data
 
     # ---------------------------------------------------------------- folders

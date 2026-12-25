@@ -7,13 +7,12 @@ import {
   type Mailbox,
   type CreateMailboxInput,
   type UpdateMailboxInput,
-  type CreateMailboxResult,
 } from "@/services/mailApi";
 
 export function useMailboxes() {
   const [mailboxes, setMailboxes] = useState<Mailbox[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
 
   const load = useCallback(async (silent = false) => {
     if (!silent) setIsLoading(true);
@@ -22,7 +21,7 @@ export function useMailboxes() {
       const data = await getMailboxes();
       setMailboxes(data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Fehler beim Laden.");
+      setError(err);
     } finally {
       if (!silent) setIsLoading(false);
     }
@@ -30,10 +29,9 @@ export function useMailboxes() {
 
   useEffect(() => { load(); }, [load]);
 
-  async function addMailbox(data: CreateMailboxInput): Promise<CreateMailboxResult> {
-    const result = await createMailbox(data);
+  async function addMailbox(data: CreateMailboxInput): Promise<void> {
+    await createMailbox(data);
     await load(true);
-    return result;
   }
 
   async function editMailbox(data: UpdateMailboxInput): Promise<void> {

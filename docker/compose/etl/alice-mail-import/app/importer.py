@@ -19,7 +19,7 @@ from . import mime
 from .archive import Archive, ArchiveUnavailable, month_dir
 from .config import Settings
 from .crypto import DecryptError, decrypt_password
-from .imap import ConnectionLost, ImapError, ImapSession
+from .imap import IMAP_ERROR, PASSWORD_UNREADABLE, ConnectionLost, ImapError, ImapSession
 from .registry import RegistryClient, RegistryConflict, RegistryError, RegistryNotFound, RegistryUnavailable
 
 logger = logging.getLogger("alice-mail-import")
@@ -197,7 +197,7 @@ class Importer:
         try:
             password = decrypt_password(mb["password_enc"], self.s.mail_enc_key)
         except DecryptError as exc:
-            raise ImapError(str(exc)) from None
+            raise ImapError(PASSWORD_UNREADABLE) from None
         session = self.session_factory(mb, password)
         session.open()
         return session
@@ -247,7 +247,7 @@ class Importer:
         try:
             session = await asyncio.to_thread(self._open, mb)
         except ImapError as exc:
-            logger.warning("Mailbox %s: %s", key, exc)
+            logger.warning("Mailbox %s: %s (%s)", key, exc, exc.detail)
             await self._status(mb, "error", error=str(exc), next_in=mb["sync_interval"] * 60, key=key)
             return {"error": str(exc)}
         try:
@@ -261,7 +261,7 @@ class Importer:
             await self._status(mb, "active", next_in=self.s.tick_seconds)
             return {"paused": str(exc)}
         except ImapError as exc:
-            logger.warning("Mailbox %s: %s", key, exc)
+            logger.warning("Mailbox %s: %s (%s)", key, exc, exc.detail)
             await self._status(mb, "error", error=str(exc), next_in=mb["sync_interval"] * 60, key=key)
             return {"error": str(exc)}
         finally:
@@ -699,7 +699,7 @@ class Importer:
             if con is not None:
                 break
             if time.monotonic() > deadline:
-                raise ImapError("Postfach ist gerade in Arbeit")
+                raise ImapError(IMAP_ERROR, "mailbox is busy")
             await asyncio.sleep(2)
         try:
             session = await asyncio.to_thread(self._open, mb)

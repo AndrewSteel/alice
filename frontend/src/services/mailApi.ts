@@ -1,32 +1,28 @@
 import { fetchWithAuth } from "./fetchWithAuth";
 
-const BASE = "/api/webhook/alice";
+// PROJ-140: alice-mailbox-api. Errors are error codes ({"error": "<code>"}); the UI translates them
+// (settings.mail.errors.<code>), this file holds no display texts.
+const URL = "/api/mail/mailboxes";
 
 // ---------- Types ----------
 
+/** Fields every role gets. A household member gets nothing else (no host, user name, owner). */
 export interface Mailbox {
   id: string;
-  owner_id: string;
-  owner_name: string;
   display_name: string;
-  imap_host: string;
-  imap_port: number;
-  imap_username: string;
-  ssl_enabled: boolean;
-  sync_interval: number;
-  start_date: string | null;
   status: "active" | "syncing" | "error" | "unclassified";
+  last_error: string | null;
   mails_indexed: number;
   last_synced_at: string | null;
-  last_error: string | null;
-  created_at: string;
-}
-
-export interface AliceUser {
-  id: string;
-  username: string;
-  display_name: string;
-  role: string;
+  // Admin only:
+  imap_host?: string;
+  imap_port?: number;
+  imap_username?: string;
+  ssl_enabled?: boolean;
+  sync_interval?: number;
+  start_date?: string | null;
+  owner_name?: string | null;
+  created_at?: string;
 }
 
 export interface CreateMailboxInput {
@@ -52,88 +48,46 @@ export interface UpdateMailboxInput {
   start_date?: string | null;
 }
 
-export interface CreateMailboxResult {
-  mailbox: Mailbox;
-  connection_test: { ok: boolean; message: string };
+/** Error with the code of the API; "network_error" if the API is unreachable, "unknown_error" if there is none. */
+export class MailApiError extends Error {
+  code: string;
+  constructor(code: string) {
+    super(code);
+    this.code = code;
+  }
 }
 
 // ---------- Helpers ----------
 
-function unwrapBody<T>(body: unknown, key: string): T[] {
-  if (Array.isArray(body) && body.length > 0 && Array.isArray((body[0] as Record<string, unknown>)[key])) {
-    return (body[0] as Record<string, unknown>)[key] as T[];
+async function call(init?: RequestInit, query = ""): Promise<Response> {
+  let res: Response;
+  try {
+    res = await fetchWithAuth(URL + query, init);
+  } catch {
+    throw new MailApiError("network_error");
   }
-  if (Array.isArray(body)) return body as T[];
-  if (body && typeof body === "object" && Array.isArray((body as Record<string, unknown>)[key])) {
-    return (body as Record<string, unknown>)[key] as T[];
+  if (!res.ok) {
+    const body = (await res.json().catch(() => ({}))) as { error?: unknown };
+    throw new MailApiError(typeof body.error === "string" ? body.error : "unknown_error");
   }
-  return [];
-}
-
-function unwrapSingle<T>(body: unknown, key: string): T {
-  if (Array.isArray(body) && body.length > 0) {
-    const first = body[0] as Record<string, unknown>;
-    return (key in first ? first[key] : first) as T;
-  }
-  if (body && typeof body === "object" && key in (body as Record<string, unknown>)) {
-    return (body as Record<string, unknown>)[key] as T;
-  }
-  return body as T;
+  return res;
 }
 
 // ---------- API ----------
 
 export async function getMailboxes(): Promise<Mailbox[]> {
-  const res = await fetchWithAuth(`${BASE}/mailboxes`);
-  if (!res.ok) throw new Error(`Fehler beim Laden der Postfächer (${res.status}).`);
-  const body = await res.json();
-  return unwrapBody<Mailbox>(body, "mailboxes");
+  const body = (await (await call()).json()) as { mailboxes: Mailbox[] };
+  return body.mailboxes;
 }
 
-export async function createMailbox(data: CreateMailboxInput): Promise<CreateMailboxResult> {
-  const res = await fetchWithAuth(`${BASE}/mailboxes`, {
-    method: "POST",
-    body: JSON.stringify(data),
-  });
-  if (res.status === 400) {
-    const b = await res.json().catch(() => ({})) as Record<string, string>;
-    throw new Error(b.error || "Ungültige Eingabe.");
-  }
-  if (!res.ok) throw new Error(`Serverfehler (${res.status}).`);
-  const body = await res.json();
-  const item = Array.isArray(body) && body.length > 0 ? body[0] : body;
-  return item as CreateMailboxResult;
+export async function createMailbox(data: CreateMailboxInput): Promise<Mailbox> {
+  return (await call({ method: "POST", body: JSON.stringify(data) })).json();
 }
 
 export async function updateMailbox(data: UpdateMailboxInput): Promise<Mailbox> {
-  const res = await fetchWithAuth(`${BASE}/mailboxes`, {
-    method: "PUT",
-    body: JSON.stringify(data),
-  });
-  if (res.status === 400 || res.status === 403 || res.status === 404) {
-    const b = await res.json().catch(() => ({})) as Record<string, string>;
-    throw new Error(b.error || `Fehler (${res.status}).`);
-  }
-  if (!res.ok) throw new Error(`Serverfehler (${res.status}).`);
-  const body = await res.json();
-  return (Array.isArray(body) ? body[0] : body) as Mailbox;
+  return (await call({ method: "PUT", body: JSON.stringify(data) })).json();
 }
 
 export async function deleteMailbox(id: string): Promise<void> {
-  const res = await fetchWithAuth(`${BASE}/mailboxes`, {
-    method: "DELETE",
-    body: JSON.stringify({ id }),
-  });
-  if (res.status === 403 || res.status === 404) {
-    const b = await res.json().catch(() => ({})) as Record<string, string>;
-    throw new Error(b.error || `Fehler (${res.status}).`);
-  }
-  if (!res.ok) throw new Error(`Serverfehler (${res.status}).`);
-}
-
-export async function getAllUsers(): Promise<AliceUser[]> {
-  const res = await fetchWithAuth(`${BASE}/users`);
-  if (!res.ok) throw new Error(`Fehler beim Laden der Nutzer (${res.status}).`);
-  const body = await res.json();
-  return unwrapBody<AliceUser>(body, "users");
+  await call({ method: "DELETE" }, `?id=${encodeURIComponent(id)}`);
 }

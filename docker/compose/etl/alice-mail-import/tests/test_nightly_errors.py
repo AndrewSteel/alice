@@ -151,7 +151,7 @@ async def test_login_rejected(env):  # AK-41
     mb = await env.add_mailbox()
     await env.sync(mb)
     row = await env.mailbox(mb["id"])
-    assert row["status"] == "error" and "Anmeldung abgelehnt" in row["last_error"]
+    assert row["status"] == "error" and row["last_error"] == "login_rejected"
     assert await env.sources() == []
     async with env.pool.acquire() as con:
         assert await con.fetchval("SELECT count(*) FROM alice.source_stages") == 0
@@ -167,7 +167,7 @@ async def test_server_unreachable(env):  # AK-41
     env.servers.remove(env.imap)
     await env.sync(mb)
     row = await env.mailbox(mb["id"])
-    assert row["status"] == "error" and "nicht erreichbar" in row["last_error"] and str(port) not in row["last_error"]
+    assert row["status"] == "error" and row["last_error"] == "server_unreachable"
 
 
 async def test_connection_drop(env):  # AK-43

@@ -1,0 +1,43 @@
+# ---------------------------------------------------------------------------
+# alice-mailbox-api — mailbox management of the WebApp (PROJ-140). Replaces the
+# n8n workflow alice-mail-api and the container alice-mail-reader.
+#
+# Verifies Alice JWTs (RS256 public key). nginx exposes /api/mail/mailboxes only.
+# MAIL_ENC_KEY must equal the key of alice-mail-import (same password format).
+# ---------------------------------------------------------------------------
+services:
+  alice-mailbox-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: alice-mailbox-api
+    labels:
+      - "com.centurylinklabs.watchtower.enable=false"
+    env_file:
+      - .env
+    volumes:
+      - /srv/warm/alice/keys/jwt_public.pem:/run/secrets/jwt_public.pem:ro
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          'python -c "import urllib.request; urllib.request.urlopen(''http://localhost:8027/health'', timeout=2)" || exit 1',
+        ]
+      interval: 20s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+    networks:
+      # postgres, mail servers (internet), nginx
+      automation:
+        aliases: [alice-mailbox-api]
+      backend:
+        aliases: [alice-mailbox-api]
+
+networks:
+  backend:
+    external: true
+    name: backend
+  automation:
+    external: true
+    name: automation

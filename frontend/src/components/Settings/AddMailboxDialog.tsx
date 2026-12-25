@@ -9,14 +9,15 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { CheckCircle, AlertCircle } from "lucide-react";
+import { AlertCircle } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import type { CreateMailboxInput, CreateMailboxResult } from "@/services/mailApi";
+import type { CreateMailboxInput } from "@/services/mailApi";
+import { mailErrorMessage } from "./mailErrors";
 
 interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onSubmit: (data: CreateMailboxInput) => Promise<CreateMailboxResult>;
+  onSubmit: (data: CreateMailboxInput) => Promise<void>;
 }
 
 const DEFAULTS = {
@@ -35,13 +36,10 @@ export function AddMailboxDialog({ open, onOpenChange, onSubmit }: Props) {
   const [form, setForm] = useState(DEFAULTS);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [connResult, setConnResult] = useState<{ ok: boolean; message: string } | null>(null);
-  const [prefill, setPrefill] = useState<typeof DEFAULTS | null>(null);
 
   function reset() {
-    setForm(prefill ?? DEFAULTS);
+    setForm(DEFAULTS);
     setError(null);
-    setConnResult(null);
   }
 
   function handleOpenChange(next: boolean) {
@@ -56,7 +54,6 @@ export function AddMailboxDialog({ open, onOpenChange, onSubmit }: Props) {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
-    setConnResult(null);
 
     const port = parseInt(form.imap_port);
     const interval = parseInt(form.sync_interval);
@@ -70,7 +67,9 @@ export function AddMailboxDialog({ open, onOpenChange, onSubmit }: Props) {
 
     setSubmitting(true);
     try {
-      const result = await onSubmit({
+      // The API tests the connection first and saves only on success. On failure the dialog stays open
+      // with all inputs, so a corrected resubmit creates exactly one mailbox.
+      await onSubmit({
         display_name: form.display_name.trim(),
         imap_host: form.imap_host.trim(),
         imap_port: port,
@@ -80,15 +79,9 @@ export function AddMailboxDialog({ open, onOpenChange, onSubmit }: Props) {
         sync_interval: interval,
         start_date: form.start_date || null,
       });
-      setConnResult(result.connection_test);
-      if (result.connection_test.ok) {
-        setPrefill(null);
-        setTimeout(() => { handleOpenChange(false); }, 1200);
-      } else {
-        setPrefill({ ...form, password: "" });
-      }
+      handleOpenChange(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("settings.mail.createError"));
+      setError(mailErrorMessage(t, err));
     } finally {
       setSubmitting(false);
     }
@@ -163,26 +156,13 @@ export function AddMailboxDialog({ open, onOpenChange, onSubmit }: Props) {
             </Alert>
           )}
 
-          {connResult && (
-            <Alert className={connResult.ok
-              ? "bg-green-900/30 border-green-700 py-2"
-              : "bg-red-900/30 border-red-800 py-2"}>
-              {connResult.ok
-                ? <CheckCircle className="h-4 w-4 text-green-400" />
-                : <AlertCircle className="h-4 w-4" />}
-              <AlertDescription className={connResult.ok ? "text-green-300" : ""}>
-                {connResult.ok ? t("settings.mail.addDialog.connSuccess") : connResult.message}
-              </AlertDescription>
-            </Alert>
-          )}
-
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={() => handleOpenChange(false)} disabled={submitting}
               className="text-muted-foreground hover:text-foreground">
               {t("common.cancel")}
             </Button>
             <Button type="submit" disabled={submitting} className="bg-blue-600 hover:bg-blue-700 text-white">
-              {submitting ? t("common.saving") : t("settings.mail.addDialog.add")}
+              {submitting ? t("settings.mail.testing") : t("settings.mail.addDialog.add")}
             </Button>
           </DialogFooter>
         </form>
