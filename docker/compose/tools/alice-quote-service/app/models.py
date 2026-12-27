@@ -35,6 +35,15 @@ class Series:
 
 
 @dataclass
+class Venue:
+    """One trading venue of an instrument. ref is opaque and only meaningful to the provider."""
+    ref: str
+    name: str
+    currency: str | None
+    is_default: bool = False
+
+
+@dataclass
 class CloseRecord:
     """Stored result of a closing-price lookup. status: price | no_price | unknown_isin."""
     isin: str

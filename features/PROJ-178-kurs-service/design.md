@@ -65,6 +65,13 @@ Nur gegen Attrappen: ein Fake-Anbieter (Objekt) für Ablauf und Austauschbarkeit
 - Der Arbeitsspeicher-Cache entfällt: der 15-Minuten-Zwischenspeicher ist die Postgres-Zeile `quote_current` (ein Speicher, überlebt Neustart). Ist die Datenbank weg, fragt der Dienst den Anbieter direkt (EC-2).
 - ISINs werden in Großbuchstaben normalisiert.
 
+## Erweiterung: Ausweichen auf andere Handelsplätze (AK-28 bis AK-35)
+Keine Schemaänderung, keine Änderung der Schnittstelle oder des Speichers.
+- **Baustein:** `series(isin, venue=None)` bekommt optional einen neutralen `Venue` (undurchsichtige `ref`, Name, Währung, `is_default`). Neu und optional: `venues(isin)` liefert alle Handelsplätze in der Reihenfolge des Anbieters. Ein Anbieter mit nur einer Kursreihe definiert `venues` nicht (AK-34). ING: `/components/exchanges/<ISIN>` und `/charts/shm/…?exchangeId&currencyId`; übertragen werden nur vom Anbieter vergebene Kennungen (AK-19).
+- **Ablauf (`service.py`):** Erst die Reihe des Standard-Handelsplatzes (ein Abruf je ISIN). Nur für Stichtage ohne Kurs nach AK-10 (und nur bei bekannter Währung) wird `venues` geholt und werden die übrigen Handelsplätze **derselben Währung** je einmal abgerufen (AK-29, AK-31, AK-13). Je Stichtag gewinnt der jüngste Kurstag ≤ Stichtag (≤ 10 Tage), bei Gleichstand der vordere Handelsplatz (AK-30, AK-32). Treffer wird wie jeder Schlusskurs dauerhaft gespeichert, im Log steht `fallback venue isin=… date=… venue=…` (AK-28).
+- **Fehler:** Scheitert die Handelsplatzliste oder ein Handelsplatz und es findet sich für den Stichtag kein Kurs, ist das Ergebnis `provider_unavailable` und wird nicht gespeichert (AK-33, EC-8); leere Liste → `no_price`. Die Begrenzung auf 10 gleichzeitige Aufrufe gilt jetzt je Anbieter-Aufruf (`_call`), nicht mehr je Ablauf, damit verschachtelte Abrufe nicht blockieren.
+- **EC-7/EC-9:** Die gemeinsamen Abrufe laufen nach der Frist zu Ende (nicht abgebrochen); altes `no_price` läuft nach 24 h (AK-14) von selbst ab.
+
 ## Deployment
 Deployt am 2026-12-27 (PR #112, danach nach `tools/` verschoben). Migration `2026-12-27_PROJ-178_quotes.sql` eingespielt, `alice-quote-service` gebaut und gestartet, kein veröffentlichter Port. Die `.env` liegt lokal im Dienst-Ordner und kommt mit `sync-compose.sh` auf den Server.
 
