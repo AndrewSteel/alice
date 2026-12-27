@@ -79,8 +79,9 @@ Ein vollständiger Neuaufbau aller Daten aus den Originalen ist ausdrücklich ak
 | P2 | DMS-Ordner-API als Service (PROJ-139) | 4.5 | Deployed |
 | P2 | Postfach-API als Service (PROJ-140) | 4.5 | Deployed |
 | P2 | Modell-Warmup im LLM-Gateway (PROJ-141) | 4.5 | Verworfen |
-| P2 | Finanzdaten im ETL — Wertpapierabrechnungen zu Depot-, Instrument- und Transaktionsdaten (PROJ-173) | 4.5 | Planned |
-| P2 | Finanz-API als Service mit Anmeldung (PROJ-174) | 4.5 | Roadmap |
+| P2 | Finanzdaten im ETL — Wertpapierabrechnungen zu Depot-, Instrument- und Transaktionsdaten (PROJ-173) | 4.5 | Deployed |
+| P2 | Kurs-Service — aktuelle Kurse und Schlusskurse, Anbieter austauschbar (PROJ-178) | 4.5 | Planned |
+| P2 | Finanz-API als Service mit Anmeldung (PROJ-174) | 4.5 | Planned |
 | P2 | Finanz-Seite in der WebApp (PROJ-175) | 4.5 | Roadmap |
 | P2 | Prüfbedarf in der ETL-Status-Ansicht — inhaltliche Merker wie `balance_mismatch`, `amount_mismatch` (PROJ-176) | 4.5 | Roadmap |
 | P2 | n8n-Abschaltung + Altbestand aufräumen (PROJ-142) | 4.5 | Roadmap |
@@ -88,6 +89,7 @@ Ein vollständiger Neuaufbau aller Daten aus den Originalen ist ausdrücklich ak
 | P2 | Proaktive Mail-Benachrichtigungen bei „Wichtig“ (PROJ-143) | 4.6 | Roadmap |
 | P2 | Wiki-Nachlauf mit Bestand — Zuordnung gegen das gefüllte Wiki prüfen (PROJ-146) | 4.6 | Roadmap |
 | P3 | Fehlertexte der WebApp über i18n (PROJ-177) | 4.6 | Roadmap |
+| P2 | Zugänge im Depot nachtragen (PROJ-179) | 4.6 | Roadmap |
 | P2 | PDF-Passwörter — Passwortliste in den Einstellungen, geschützte PDFs werden entschlüsselt (PROJ-155) | 4.6 | Deployed |
 
 Unterphasen: **4.1** ETL-Kern · **4.2** Mail und Bilder · **4.3** RAG und Wiki · **4.4** Agent-Framework · **4.5** n8n-Ablösung · **4.6** Mail-Überblick und Wiki-Nachbesserung · **4.7** Agent-Erweiterungen (Cloud-Recherche, Ausführungsprotokoll, InfluxDB). Bau-Reihenfolge und Abhängigkeiten: `features/INDEX.md`.
