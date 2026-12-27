@@ -125,3 +125,18 @@ Dateien relativ zu `docker/compose/automations/alice-document-classify/`.
 | AK-64 | ⏳ | Live-Test nach Deploy durch den Menschen |
 
 **Hinweis:** `manual`-Schutz bei der Neuklassifizierung liegt im bestehenden Schreibweg des Registers (AK-36/38, unverändert getestet). Die Migration wird vom Menschen angewendet, nicht vom Dienst (siehe `design.md`).
+
+## Erweiterung ISIN im Text (2026-12-27, Issue #117)
+
+Getestet mit den Service-Tests von `alice-document-classify` (inkl. echtem Register und Wegwerf-Postgres): 157 bestanden.
+
+| AK | Ergebnis | Test |
+|----|----------|------|
+| AK-65 | ✅ | `test_invented_settlement_is_discarded` |
+| AK-66 | ✅ | `test_isin_spellings_count` (5 Schreibweisen inkl. Zeilenumbruch und Kleinschreibung) |
+| AK-67 | ✅ | `test_isin_behind_head_chars_counts` |
+| AK-68 | ✅ | `test_discard_overwrites_earlier_values`, `test_invented_settlement_replaces_earlier_result` (Register). Die Datenbank-Stufe ersetzt alle Zeilen und legt für `Document` keine Finanztransaktion an (Code geprüft, kein eigener DB-Test) |
+| AK-69 | ✅ | `test_manual_isin_skips_check`, `test_manual_type_stays_but_rest_is_discarded` |
+| AK-70 | ✅ | `test_other_cases_unchanged` |
+
+Bugs: keine. Sicherheit: keine neue Schnittstelle, kein neuer Eingabepfad.
