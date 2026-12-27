@@ -23,7 +23,7 @@ async def run(classifier, gateway, text_type, fields):
     gateway.push("classify", {"type": "SecuritySettlement", "confidence": 0.95})
     gateway.push("extract", {"title": "Kauf Muster Welt ETF", "summary": "Die Bank rechnet den Kauf ab.",
                              "fields": fields})
-    return await classifier.run(frontmatter(), "Wertpapierabrechnung …")
+    return await classifier.run(frontmatter(), f"Wertpapierabrechnung {ISIN} …")
 
 
 @pytest.mark.parametrize("action", ["buy", "sell", "reinvest", "dividend", "cancellation"])
@@ -158,3 +158,78 @@ def test_final_amount_check():  # AK-53, AK-54, AK-55
     assert n.settlement_check({**adv, "settlement_amount": 2.0, "taxes": [{"amount": 2.0}]}) == {}
     for kind in ("cancellation", "reinvest"):
         assert n.settlement_check({**buy, "transaction_type": kind, "settlement_amount": 1.0}) == {}
+
+
+# ---------------------------------------------------------------- PROJ-118: ISIN must stand in the text
+US_ISIN = "US0378331005"
+SETTLED = {**BASE, "isin": US_ISIN}
+STALE = {"title": "alt", "summary": "alt"}
+
+
+def push_settlement(gateway, conf=0.95):
+    gateway.push("classify", {"type": "SecuritySettlement", "confidence": conf})
+    gateway.push("extract", {"title": "Kauf Apple", "summary": "Die Bank rechnet den Kauf ab.", "fields": SETTLED})
+
+
+async def test_invented_settlement_is_discarded(classifier, gateway):  # AK-65
+    push_settlement(gateway)
+    out = await classifier.run(frontmatter(), "Ein Brief ohne Wertpapier.")
+    assert out["type"] == "Document"
+    assert out["classification"] == {"confidence": 0.95, "uncertain": True}
+    assert out["title"] == "scan.pdf" and out["summary"] == ""
+    assert out["summary_language_uncertain"] is False
+    assert all(v is None for v in out["fields"].values())
+    assert len(gateway.calls()) == 2  # classify + extract, nothing after the field extraction
+
+
+@pytest.mark.parametrize("text", [f"ISIN {US_ISIN}", "ISIN US 037833 1005", "isin us0378331005",
+                                  "ISIN US037833\n1005", "ISIN: US-0378-331005"])
+async def test_isin_spellings_count(classifier, gateway, text):  # AK-66
+    push_settlement(gateway)
+    out = await classifier.run(frontmatter(), text)
+    assert out["type"] == "SecuritySettlement" and out["classification"]["uncertain"] is False
+    assert out["fields"]["isin"] == US_ISIN and out["fields"]["bank"] == "Musterbank"
+
+
+async def test_isin_behind_head_chars_counts(classifier, gateway, settings):  # AK-67
+    push_settlement(gateway)
+    text = "x " * settings.head_chars + f"\nISIN {US_ISIN}"
+    out = await classifier.run(frontmatter(), text)
+    assert out["type"] == "SecuritySettlement"
+
+
+async def test_discard_overwrites_earlier_values(classifier, gateway):  # AK-68
+    push_settlement(gateway)
+    fm = frontmatter(title="2026-10-14 07.32.11 Kauf Apple", summary="alt", manual=["fields.bank"])
+    out = await classifier.run(fm, "kein Beleg")
+    assert out["title"] == "scan.pdf" and out["summary"] == "" and "bank" not in out["fields"]
+    assert all(v is None for v in out["fields"].values())
+    assert "fields.bank" in fm["manual"]  # protected values are kept by the register's write path
+
+
+@pytest.mark.parametrize("manual", [["fields.isin"], ["fields"]])
+async def test_manual_isin_skips_check(classifier, gateway, manual):  # AK-69
+    push_settlement(gateway)
+    out = await classifier.run(frontmatter(manual=manual), "kein Beleg")
+    assert out["type"] == "SecuritySettlement" and out["fields"]["isin"] == US_ISIN
+
+
+async def test_manual_type_stays_but_rest_is_discarded(classifier, gateway):  # AK-69
+    gateway.push("extract", {"title": "Kauf Apple", "summary": "Die Bank rechnet ab.", "fields": SETTLED})
+    out = await classifier.run(frontmatter(type="SecuritySettlement", manual=["type"]), "kein Beleg")
+    assert "type" not in out and "classification" not in out
+    assert out["title"] == "scan.pdf" and out["summary"] == ""
+    assert set(out["fields"]) == set(n.normalize_fields("SecuritySettlement", {}))
+    assert all(v is None for v in out["fields"].values())
+
+
+async def test_other_cases_unchanged(classifier, gateway):  # AK-70
+    gateway.push("classify", {"type": "Invoice", "confidence": 0.9})
+    gateway.push("extract", {"title": "Rechnung", "summary": "Eine Rechnung.",
+                             "fields": {"invoice_number": "R-99", "amount_gross": 99.0}})
+    out = await classifier.run(frontmatter(), "Ohne Nummer und Betrag")
+    assert out["type"] == "Invoice" and out["fields"]["invoice_number"] == "R-99"
+    gateway.push("classify", {"type": "SecuritySettlement", "confidence": 0.9})
+    gateway.push("extract", {"title": "Kauf", "summary": "Kauf.", "fields": {**BASE, "isin": None}})
+    out = await classifier.run(frontmatter(), "Ohne ISIN")
+    assert out["type"] == "SecuritySettlement" and out["fields"]["isin"] is None

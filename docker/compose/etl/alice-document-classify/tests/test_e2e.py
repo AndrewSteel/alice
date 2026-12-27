@@ -408,3 +408,34 @@ async def test_one_time_reclassification(env, gateway):  # AK-63
     await env.pool.execute(RECLASSIFY_SQL)  # second run: nothing is reset again
     assert (await stage(env, old))["state"] == "done" and (await stage(env, new))["state"] == "done"
     await env.pool.execute("DROP TABLE alice.schema_markers")
+
+
+async def test_invented_settlement_replaces_earlier_result(env, gateway):  # PROJ-118 AK-65, AK-68
+    isin = "US0378331005"
+    answer = {"title": "Kauf Apple", "summary": "Die Bank rechnet den Kauf ab.",
+              "fields": {"bank": "Musterbank", "depot_number": "DEP-1", "isin": isin, "transaction_type": "buy",
+                         "quantity": 1, "price": 10, "settlement_amount": 10, "currency": "EUR",
+                         "transaction_date": "2026-09-01"}}
+    sid = await env.register()
+    await env.extract(sid, content=f"Wertpapierabrechnung ISIN {isin}")
+    gateway.push("classify", {"type": "SecuritySettlement", "confidence": 0.95})
+    gateway.push("extract", answer)
+    await run(env)
+    fm = (await doc(env, sid))["frontmatter"]
+    assert fm["type"] == "SecuritySettlement" and fm["fields"]["isin"] == isin
+    # the ISIN is corrected away by hand in the text -> reclassify, the model still reports it
+    path = (await env.reg.get_source(sid))["path"]
+    text = (env.repo / path).read_text()
+    head, _, tail = text.rpartition(f"ISIN {isin}")  # only the content part, not the frontmatter field
+    (env.repo / path).write_text(head + "ISIN US0378331OO5" + tail)
+    await env.reg.scan()
+    assert (await stage(env, sid))["state"] == "pending"
+    gateway.push("classify", {"type": "SecuritySettlement", "confidence": 0.95})
+    gateway.push("extract", answer)
+    await run(env)
+    d = await doc(env, sid)
+    fm = d["frontmatter"]
+    assert (await stage(env, sid))["state"] == "done"
+    assert fm["type"] == "Document" and fm["classification"] == {"confidence": 0.95, "uncertain": True}
+    assert fm["summary"] == "" and fm["title"] == "1-scan.pdf"
+    assert all(v is None for v in fm["fields"].values()) and "isin" not in fm["fields"]

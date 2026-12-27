@@ -119,6 +119,16 @@ def original_name(fm: dict) -> str:
     return str(fm.get("title") or "")
 
 
+def _squash(text: str) -> str:
+    """Letters and digits only, upper case: case, spaces, line breaks and separators do not count (AK-66)."""
+    return "".join(ch for ch in text if ch.isalnum()).upper()
+
+
+def isin_in_text(isin: str, content: str) -> bool:
+    """The ISIN stands in the whole content part (AK-67), not only in the head."""
+    return _squash(isin) in _squash(content)
+
+
 # ---------------------------------------------------------------- classifier
 class Classifier:
     def __init__(self, settings: Settings, llm: LlmClient):
@@ -199,6 +209,17 @@ class Classifier:
         step("Felder")
         data, lang_uncertain = await self.extract(doc_type, head, lang, mail)
         fields = normalize.normalize_fields(doc_type, data["fields"])
+        if (doc_type == "SecuritySettlement" and fields.get("isin")
+                and not ({"fields", "fields.isin"} & set(manual)) and not isin_in_text(fields["isin"], content)):
+            # invented settlement (AK-65): discard the whole result; a hand type stays (AK-69)
+            if "type" not in manual:
+                out["type"] = "Document"
+                out["classification"]["uncertain"] = True
+            out["title"] = original_name(fm) or "Dokument"
+            out["summary"] = ""
+            out["summary_language_uncertain"] = False
+            out["fields"] = normalize.normalize_fields(doc_type if "type" in manual else "Document", {})
+            return out
         if doc_type == "BankStatement":
             fields["transactions"] = await self.transactions(content, lang, progress)
             fields.update(normalize.balance_check(fields))

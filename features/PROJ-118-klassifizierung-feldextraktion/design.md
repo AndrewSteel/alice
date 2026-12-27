@@ -181,3 +181,16 @@ Betroffen ist nur `alice-document-classify` plus eine SQL-Migration; das Registe
 - Durchsatz in der ersten halben Stunde: etwa 70 Dokumente pro Stunde (parallel läuft der Bild-Backlog). Damit dauert die Neuklassifizierung schätzungsweise 40 Stunden.
 - Erste 20 neu klassifizierte Dokumente: `document_period` statt eines erfundenen Datums (z. B. „2021“, „2018“), `booking_type` bei Kontoauszügen gesetzt (Dauerauftrag, Überweisung, Lastschrift, Gutschrift), Stückzahl und Kurs in voller Genauigkeit (126.47256 / 0.595296).
 - **Offen:** AK-64 (Live-Test nach Abschluss der Neuklassifizierung).
+
+## Erweiterung: ISIN muss im Text stehen (Architektur und Umsetzung, 2026-12-27, Issue #117)
+
+Betroffen ist nur `alice-document-classify` (`classifier.py`); Register, Datenbank-Stufe und Gateway bleiben unverändert, keine Migration, keine Neuklassifizierung des Bestands.
+
+- **Ablauf:** Nach der Feldextraktion einer `SecuritySettlement` mit gültiger ISIN (nach `normalize_fields`, also Prüfziffer ok) prüft `isin_in_text` ohne LLM, ob die ISIN im **gesamten** Inhaltsteil steht (nicht nur im Dokumentanfang, AK-67). Verglichen werden nur Buchstaben und Ziffern in Großschreibung; Groß-/Kleinschreibung, Leerzeichen, Zeilenumbrüche und Trennzeichen zählen nicht (AK-66).
+- **Verwerfen (AK-65):** Fehlt die ISIN im Text, gibt `Classifier.run` sofort zurück: `type` = `Document`, `classification.uncertain: true` (`confidence` bleibt), `title` = Originalname ohne Präfix, `summary` leer, `summary_language_uncertain: false`, alle Felder des Typs `Document` auf `null`. Es folgt kein weiterer LLM-Aufruf (die Buchungs-Aufrufe gibt es nur für Kontoauszüge); die Stufe geht normal auf `done`.
+- **Frühere Werte (AK-68):** Der Worker schreibt `title`, `summary` und `fields` bei jedem Lauf neu; ältere Werte werden dadurch überschrieben, `manual` schützt wie bisher der Schreibweg des Registers. Die Datenbank-Stufe ersetzt alle Zeilen des Dokuments und legt für `Document` keine Finanztransaktion an, die alte verschwindet also mit dem nächsten Lauf (Ersatz-Logik `Store.replace`, geprüft im Code; kein neuer Code nötig).
+- **Hand-Korrekturen (AK-69):** Steht `fields.isin` (oder der ganze Block `fields`) in `manual`, entfällt die Prüfung. Steht nur `type` in `manual`, bleibt der Hand-Typ (kein `type`/`classification` im Ergebnis); Titel, Summary und Felder werden verworfen (Felder auf `null` des Hand-Typs).
+- **Nicht betroffen (AK-70):** andere Typen, Abrechnungen mit `isin` = `null` (ungültig oder fehlend, EC-21).
+- **Tests:** `test_settlement.py` (AK-65–70, parametrisiert für Schreibweisen, Hand-Fälle), `test_e2e.py::test_invented_settlement_replaces_earlier_result` (echtes Register: früheres Ergebnis wird überschrieben, AK-68). Die bestehenden Abrechnungstests nennen die ISIN jetzt im Text.
+- Abweichungen von der Spec: keine. Annahme: „Originalname ohne Präfix“ ist der Dateiname der ersten Fundstelle (`locations`), wie beim leeren Dokument.
+- **Deploy:** nur `alice-document-classify` neu bauen. Bestehende Abrechnungen bleiben unverändert, bis sie neu klassifiziert werden (EC-20: ISIN im Text von Hand korrigieren löst `classify` aus).
