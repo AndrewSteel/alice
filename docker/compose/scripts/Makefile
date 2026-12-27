@@ -33,6 +33,7 @@ STACKS ?= \
   etl/alice-document-database \
   etl/alice-etl-rebuild \
   etl/alice-etl-status \
+  etl/alice-quote-service \
   etl/alice-dms-folder-api \
   etl/alice-mailbox-api \
   etl/alice-mail-import \

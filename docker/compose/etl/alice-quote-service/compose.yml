@@ -1,0 +1,37 @@
+# ---------------------------------------------------------------------------
+# alice-quote-service — neutral price service for Alice services (PROJ-178).
+#
+# Current prices and closing prices per ISIN; the provider (first: ING) sits in
+# one replaceable module. Only reachable inside the Docker network (backend):
+# no published port, no nginx route, no login. Prices persist in PostgreSQL.
+# ---------------------------------------------------------------------------
+services:
+  alice-quote-service:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: alice-quote-service
+    labels:
+      - "com.centurylinklabs.watchtower.enable=false"
+    env_file:
+      - .env
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          'python -c "import urllib.request; urllib.request.urlopen(''http://localhost:8028/health'', timeout=3)" || exit 1',
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    restart: unless-stopped
+    networks:
+      # postgres, callers (alice finance API)
+      backend:
+        aliases: [alice-quote-service]
+
+networks:
+  backend:
+    external: true
+    name: backend
