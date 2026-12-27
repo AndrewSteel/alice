@@ -67,3 +67,18 @@ Unit-Tests der Rechnung (jedes Beispiel der Spec AK-1 bis AK-26 mit erfundenen Z
 - Beträge sind laut Spec EUR; die Währungsspalten werden nur durchgereicht, nicht umgerechnet.
 - Zeichenketten statt JSON-Zahlen für Dezimalwerte (wie der Kurs-Service).
 - Der Prozentwert des Buchgewinns bezieht sich auf den Einstand der bewerteten Positionen.
+
+## Deployment
+
+**Datum:** 2026-12-27 (PR #116): Compose-Sync, `.env`, Image gebaut, nginx neu geladen. Container healthy, Logs sauber.
+
+**Live-Tests** (Rechnung des Dienstes im Container auf den echten Daten, HTTP über die produktive Adresse):
+
+| AK | Ergebnis |
+|---|---|
+| AK-36 | offen: Vergleich mit den Bestandsseiten der Bank |
+| AK-37 | bestanden: die Position mit Verkauf ohne Zugang trägt `incomplete`, keine Position hat einen negativen Bestand |
+| AK-38 | teilweise: alle Jahresendwerte vorhanden bis auf eine Position zum 31.12.2025 (gespeichertes `no_price` im Kurs-Service aus der Zeit vor dem Handelsplatz-Ausweichen, erneuert sich ab 2026-12-28 11:19 UTC); Stichprobe gegen den Depotauszug offen |
+| AK-39 | bestanden: alle sechs Abfragen ohne Anmeldung und eine mit ungültigem Token → 401 |
+
+**Befund zu den Daten (nicht zur API):** In den Finanzdaten steht ein Depot aus Muster-Abrechnungen (Platzhalter-Inhaber, unsinnige Auftragsnummern). Es zählt in der Gesamtsumme mit.
