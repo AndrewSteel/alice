@@ -6,7 +6,7 @@ from decimal import Decimal
 
 import pytest
 
-from app.models import ProviderUnavailable, Quote, Series, UnknownIsin
+from app.models import ProviderUnavailable, Quote, Series, UnknownIsin, Venue
 from app.service import QuoteService
 from app.store import MemoryStore
 
@@ -51,8 +51,8 @@ class FakeProvider:
         return Quote(isin, price, cur, datetime(2026, 12, 24, 17, 30, tzinfo=timezone.utc),
                      Decimal("1.5"), Decimal("0.5"), f"Name {isin}", self.name)
 
-    async def series(self, isin):
-        self.calls.append(("series", isin))
+    async def series(self, isin, venue=None):
+        self.calls.append(("series", isin) if venue is None else ("series", isin, venue.ref))
         m = self.mode.get(isin)
         if m == "down":
             raise ProviderUnavailable("http 503")
@@ -61,7 +61,7 @@ class FakeProvider:
         return self.series_data[isin]
 
     def count(self, kind, isin=None):
-        return sum(1 for k, i in self.calls if k == kind and (isin is None or i == isin))
+        return sum(1 for c in self.calls if c[0] == kind and (isin is None or c[1] == isin))
 
 
 @pytest.fixture
@@ -88,3 +88,32 @@ def service(provider, store, clock):
 
 def series(*points, currency="EUR"):
     return Series(currency, [(date.fromisoformat(d), Decimal(p)) for d, p in points])
+
+
+class VenueProvider(FakeProvider):
+    """Provider with several venues. venue_data: ref -> Series; the default venue uses series_data."""
+
+    def __init__(self):
+        super().__init__()
+        self.venue_list = {}   # isin -> list[Venue] (provider order, incl. default)
+        self.venue_data = {}   # (isin, ref) -> Series
+        self.venue_down = set()  # refs that raise ProviderUnavailable
+        self.venues_down = False
+
+    async def venues(self, isin):
+        self.calls.append(("venues", isin))
+        if self.venues_down:
+            raise ProviderUnavailable("http 503")
+        return self.venue_list.get(isin, [])
+
+    async def series(self, isin, venue=None):
+        if venue is None:
+            return await super().series(isin)
+        self.calls.append(("series", isin, venue.ref))
+        if venue.ref in self.venue_down:
+            raise ProviderUnavailable("http 503")
+        return self.venue_data.get((isin, venue.ref), Series("EUR", []))
+
+
+def venue(ref, currency="EUR", default=False):
+    return Venue(ref, f"V{ref}", currency, default)

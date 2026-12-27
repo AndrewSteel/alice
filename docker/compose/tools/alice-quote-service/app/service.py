@@ -68,11 +68,13 @@ class QuoteService:
         self._failed[key] = (time.monotonic(), reason)
         logger.warning("provider error isin=%s cause=%s", isin, cause)
 
-    def _single_flight(self, key, coro_fn) -> asyncio.Task:
+    def _single_flight(self, key, coro_fn, limited=True) -> asyncio.Task:
         task = self._inflight.get(key)
         if task is None:
             async def run():
                 try:
+                    if not limited:
+                        return await coro_fn()
                     async with self._sem:
                         return await coro_fn()
                 finally:
@@ -142,30 +144,86 @@ class QuoteService:
         return CurrentResult(isin, None, reason=reason)
 
     # ---- closing prices --------------------------------------------------
-    async def _fetch_series(self, isin, missing: list[date]) -> list[CloseRecord] | str:
-        """One series call. Returns the records to store, or a failure reason."""
+    async def _call(self, fn, *args):
+        """One provider call under the global concurrency limit."""
+        async with self._sem:
+            return await fn(*args)
+
+    @staticmethod
+    def _pick(points, d):
+        """Latest price day on or before d, at most MAX_LOOKBACK_DAYS old; None if there is none."""
+        usable = [(pd, p) for pd, p in points if pd <= d and p > 0]
+        if usable and (d - usable[-1][0]).days <= MAX_LOOKBACK_DAYS:
+            return usable[-1]
+        return None
+
+    async def _alternatives(self, isin, currency):
+        """Series of the other venues with the same currency, in the provider's order.
+        Returns (list of (venue, series), failed). Providers without venues yield ([], False)."""
+        if not hasattr(self.provider, "venues"):
+            return [], False
+        try:
+            venues = await self._call(self.provider.venues, isin)
+        except Exception as exc:  # noqa: BLE001
+            self._fail(("series", isin), isin, "provider_unavailable", f"venues: {exc or type(exc).__name__}")
+            return [], True
+        others = [v for v in venues if not v.is_default and v.currency == currency]
+
+        async def one(v):
+            return await self._call(self.provider.series, isin, v)
+        results = await asyncio.gather(*(one(v) for v in others), return_exceptions=True)
+        found, failed = [], False
+        for v, res in zip(others, results):
+            if isinstance(res, BaseException):
+                failed = True
+                self._fail(("series", isin), isin, "provider_unavailable", f"venue {v.name}: {res or type(res).__name__}")
+            elif res.currency == currency:
+                found.append((v, res))
+        return found, failed
+
+    async def _fetch_series(self, isin, missing: list[date]) -> dict[date, CloseRecord | str]:
+        """Per missing day a record to store, or a failure reason (not stored)."""
         key = ("series", isin)
         try:
-            series = await self.provider.series(isin)
+            series = await self._call(self.provider.series, isin)
         except UnknownIsin:
             self._fail(key, isin, "unknown_isin", "unknown isin (404)")
-            return "unknown_isin"
+            return {d: "unknown_isin" for d in missing}
         except ProviderUnavailable as exc:
             self._fail(key, isin, "provider_unavailable", exc)
-            return "provider_unavailable"
+            return {d: "provider_unavailable" for d in missing}
         except Exception as exc:  # noqa: BLE001
             self._fail(key, isin, "provider_unavailable", f"{type(exc).__name__}")
-            return "provider_unavailable"
+            return {d: "provider_unavailable" for d in missing}
         self._failed.pop(key, None)
         now, source = self._now(), self.provider.name
-        records = []
+        out: dict[date, CloseRecord | str] = {}
+        todo = []
         for d in missing:
-            rec = CloseRecord(isin, d, "no_price", source=source, checked_at=now)
-            usable = [(pd, p) for pd, p in series.points if pd <= d and p > 0]
-            if series.currency and usable and (d - usable[-1][0]).days <= MAX_LOOKBACK_DAYS:
-                rec.status, rec.price, rec.currency, rec.price_date = "price", usable[-1][1], series.currency, usable[-1][0]
-            records.append(rec)
-        return records
+            hit = self._pick(series.points, d) if series.currency else None
+            if hit:
+                out[d] = CloseRecord(isin, d, "price", hit[1], series.currency, hit[0], source, now)
+            else:
+                todo.append(d)
+        if todo and series.currency:  # other venues only where the default one has no price
+            alts, failed = await self._alternatives(isin, series.currency)
+            for d in todo:
+                best = None  # (price_day, price, venue); the first venue wins ties
+                for v, s in alts:
+                    hit = self._pick(s.points, d)
+                    if hit and (best is None or hit[0] > best[0]):
+                        best = (hit[0], hit[1], v)
+                if best:
+                    out[d] = CloseRecord(isin, d, "price", best[1], series.currency, best[0], source, now)
+                    logger.info("fallback venue isin=%s date=%s venue=%s", isin, d, best[2].name)
+                elif failed:
+                    out[d] = "provider_unavailable"
+                else:
+                    out[d] = CloseRecord(isin, d, "no_price", source=source, checked_at=now)
+        else:
+            for d in todo:
+                out[d] = CloseRecord(isin, d, "no_price", source=source, checked_at=now)
+        return out
 
     async def close(self, isins: list[str], dates: list[date]) -> list[CloseResult]:
         results: dict[tuple[str, date], CloseResult] = {}
@@ -188,28 +246,26 @@ class QuoteService:
                 continue
             # key includes the dates so a shared call always covers what each caller needs
             tasks[isin] = self._single_flight(("series", isin, tuple(miss)),
-                                              lambda i=isin, m=tuple(miss): self._series_and_store(i, list(m)))
+                                              lambda i=isin, m=tuple(miss): self._series_and_store(i, list(m)),
+                                              limited=False)
         done = await self._gather(tasks)
         for isin, miss in missing.items():
             if isin not in tasks:
                 continue
-            res = done[isin].result() if isin in done and done[isin].exception() is None else "provider_unavailable"
+            res = done[isin].result() if isin in done and done[isin].exception() is None else None
             for d in miss:
-                if isinstance(res, str):
-                    results[(isin, d)] = CloseResult(isin, d, reason=res)
-                else:
-                    results[(isin, d)] = self._close_result(next(r for r in res if r.quote_date == d))
+                item = res[d] if res is not None else "provider_unavailable"
+                results[(isin, d)] = (CloseResult(isin, d, reason=item) if isinstance(item, str)
+                                      else self._close_result(item))
         return [results[(i, d)] for i in isins for d in dates]
 
     async def _series_and_store(self, isin, miss: list[date]):
         res = await self._fetch_series(isin, miss)
-        if isinstance(res, str):
-            if res == "unknown_isin":
-                now, src = self._now(), self.provider.name
-                res = [CloseRecord(isin, d, "unknown_isin", source=src, checked_at=now) for d in miss]
-            else:
-                return res
-        await self.store.put_closes(res)
+        now, src = self._now(), self.provider.name
+        for d, item in list(res.items()):
+            if item == "unknown_isin":
+                res[d] = CloseRecord(isin, d, "unknown_isin", source=src, checked_at=now)
+        await self.store.put_closes([r for r in res.values() if not isinstance(r, str)])
         return res
 
     @staticmethod

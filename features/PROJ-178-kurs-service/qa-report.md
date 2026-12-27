@@ -29,3 +29,18 @@ Echte ING-Antworten (Format laut Spec vom 2026-12-27 nachgestellt). Insbesondere
 ## Bekannte Grenzen
 - Die Wartezeit nach Fehlern liegt im Arbeitsspeicher und endet mit einem Neustart.
 - Gleichzeitige Schlusskurs-Anfragen für dieselbe ISIN mit unterschiedlichen Stichtagen teilen sich den Abruf nicht (nur gleiche Stichtagsmenge).
+
+## Erweiterung 2026-12-27 (AK-28 bis AK-35)
+- `scripts/test-services.sh alice-quote-service`: 65 Tests grün (12 neue: `tests/test_venues.py`, 2 neue in `test_ing.py`). `scripts/test-containers.sh alice-quote-service`: grün.
+
+| AK | Ergebnis | Nachweis |
+|---|---|---|
+| 11, 13 (geändert) | ✅ | `test_close.py`, `test_venues.py` (Reihe je Handelsplatz höchstens einmal) |
+| 19 (geändert) | ✅ | `test_ing.py`: nur ISIN, `exchangeId`, `currencyId` |
+| 28–32 | ✅ | `test_venues.py` (Ausweichen, Vorrang, Gleichstand, Währung, je Stichtag, Log, dauerhaft gespeichert) |
+| 33 | ✅ | `test_venues.py` (Fehler bei Treffer anderswo / ohne Treffer → `provider_unavailable`, nicht gespeichert) |
+| 34 | ✅ | Fake-Anbieter mit und ohne `venues` |
+| 35 | ⏳ | Live-Test nach Deploy (Mensch) |
+| EC-7–9 | ✅ | `test_venues.py` |
+
+Nicht live geprüft: Antwortformat von `/components/exchanges/` (nach Spec nachgestellt; `quotationId` letzte zwei Teile = Handelsplatz- und Währungskennung angenommen).

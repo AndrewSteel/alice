@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
-from ..models import ProviderUnavailable, Quote, Series, UnknownIsin
+from ..models import ProviderUnavailable, Quote, Series, UnknownIsin, Venue
 
 
 DEFAULT_BASE_URL = "https://component-api.wertpapiere.ing.de/api/v1"
@@ -75,8 +75,26 @@ class IngProvider:
         except (AttributeError, TypeError, ValueError) as exc:
             raise ProviderUnavailable("unreadable response") from exc
 
-    async def series(self, isin: str) -> Series:
-        chart = await self._get(f"/charts/shm/{isin}", {"timeRange": "Maximum"})
+    async def venues(self, isin: str) -> list[Venue]:
+        data = await self._get(f"/components/exchanges/{isin}", {})
+        try:
+            items = sorted(data.get("items") or [], key=lambda i: i.get("sortOrder") or 0)
+            out = []
+            for it in items:
+                parts = str(it["quotationId"]).split(".")
+                cur = it.get("currencyIsoCode")
+                out.append(Venue(ref=f"{parts[-2]}.{parts[-1]}", name=str(it.get("exchangeName") or it.get("exchangeCode") or ""),
+                                 currency=cur if isinstance(cur, str) and _CURRENCY.match(cur) else None,
+                                 is_default=bool(it.get("isDefault"))))
+            return out
+        except (AttributeError, KeyError, IndexError, TypeError) as exc:
+            raise ProviderUnavailable("unreadable response") from exc
+
+    async def series(self, isin: str, venue: Venue | None = None) -> Series:
+        params = {"timeRange": "Maximum"}
+        if venue is not None:
+            params["exchangeId"], params["currencyId"] = venue.ref.split(".")
+        chart = await self._get(f"/charts/shm/{isin}", params)
         try:
             inst = chart["instruments"][0]
             points = []
@@ -90,6 +108,8 @@ class IngProvider:
         except (KeyError, IndexError, TypeError, ValueError) as exc:
             raise ProviderUnavailable("unreadable response") from exc
         points.sort(key=lambda x: x[0])
+        if venue is not None:
+            return Series(currency=venue.currency, points=points)
         return Series(currency=await self._currency(isin, currency_id), points=points)
 
     async def _currency(self, isin: str, currency_id: str) -> str | None:

@@ -82,3 +82,29 @@ async def test_series_changed_format_is_unavailable():
         await provider(chart_handler(identifier="broken")).series(ISIN)
     with pytest.raises(UnknownIsin):
         await provider(lambda r: httpx.Response(404)).series(ISIN)
+
+
+async def test_venues_and_venue_series_send_only_provider_ids():
+    seen = []
+
+    def handler(req):
+        seen.append(req)
+        if req.url.path.endswith(f"/components/exchanges/{ISIN}"):
+            return httpx.Response(200, json={"items": [
+                {"exchangeCode": "B", "exchangeName": "Stuttgart", "quotationId": "x.12.814", "currencyIsoCode": "EUR", "sortOrder": 2, "isDefault": False},
+                {"exchangeCode": "A", "exchangeName": "Xetra", "quotationId": "x.7.814", "currencyIsoCode": "EUR", "sortOrder": 1, "isDefault": True}]})
+        return chart_handler()(req)
+    p = provider(handler)
+    vs = await p.venues(ISIN)
+    assert [(v.name, v.ref, v.currency, v.is_default) for v in vs] == [("Xetra", "7.814", "EUR", True), ("Stuttgart", "12.814", "EUR", False)]
+    s = await p.series(ISIN, vs[1])
+    assert s.currency == "EUR" and len(s.points) == 2
+    assert dict(seen[-1].url.params) == {"timeRange": "Maximum", "exchangeId": "12", "currencyId": "814"}  # AK-19
+    assert len(seen) == 2  # no extra currency lookup
+
+
+async def test_venues_errors():
+    with pytest.raises(ProviderUnavailable):
+        await provider(lambda r: httpx.Response(500)).venues(ISIN)
+    with pytest.raises(ProviderUnavailable):
+        await provider(lambda r: httpx.Response(200, json={"items": [{"quotationId": None}]})).venues(ISIN)
