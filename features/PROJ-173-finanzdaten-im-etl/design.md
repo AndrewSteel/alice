@@ -52,3 +52,20 @@ Keine. Die Namen der Tabellen und Felder sind hier festgelegt.
 - **Rechenprobe:** `gross_currency` ≠ EUR → `amount_mismatch` (ohne Differenz). Dazu die Endbetrag-Probe (Kauf: Brutto + Gebühren + Steuern; Verkauf/Dividende: Brutto − Gebühren − Steuern; Vorabpauschale: Steuern; entfällt bei Storno/Wiederanlage); bei Beträgen unter 1 EUR absolute Toleranz 0,01. Bei mehreren Abweichungen steht die größte Differenz im Merker.
 - **Datenmodell:** Neue Tabelle `fin_taxes` (je Transaktion, getrennt von `fin_fees`); `fin_transactions` und `doc_security_settlements` bekommen die neuen Spalten; die Aktions-Prüfung erlaubt `advance_lump_sum`. Die Änderung steht in `sql/init-schema.sql` als eigener idempotenter Abschnitt 28.7 und identisch als einzeln einspielbare Migration `sql/migrations/2026-12-24_PROJ-173_taxes.sql` (kein Neulauf der ganzen Datei nötig). Bestehende Gebühren-Zeilen mit Steuern werden beim gezielten Neuaufbau ersetzt.
 - **Storno:** `finance.resolve` ordnet über `cancelled_order_number` des Stornos der `order_number` des Originals zu; Storno-Dubletten weiterhin über die eigene Auftragsnummer. Ohne stornierte Nummer: `cancellation_unmatched`.
+
+## Deployment
+Deployt am 2026-12-24 (PR #102), Überarbeitung am 2026-12-25 (PR #106), jeweils mit gezieltem Neuaufbau.
+
+- AK-42 (Vergleich mit der alten Finanz-Datenbank): erledigt (Prüfung durch den Nutzer).
+- AK-43 (neue Abrechnung erscheint in den Finanzdaten): erledigt (Prüfung durch den Nutzer).
+- AK-44 (dieselbe Abrechnung aus Mail und NAS): bestanden; identische Dateien werden zu einer Quelle zusammengeführt.
+- AK-45 (Fremdwährung): nach der Überarbeitung bestanden, Bruttobeträge in EUR.
+- AK-46 (Stornos): beide Stornos sind ihrem Original zugeordnet; Bestandsvergleich siehe AK-42.
+- AK-58 (Vorabpauschalen, Vorzeichen): bestanden; keine Vorabpauschale als `dividend`, keine negativen Gebühren oder Steuern.
+- Zweites Haushaltsmitglied (2026-12-27): Die Abrechnungen sind mit eigenen Depots eingetragen, ohne `amount_mismatch`, Dubletten oder offene Stornos. Fünf von sechs Positionen stimmen mit den Bestandsseiten der Bank überein, die sechste fehlt (siehe unten).
+
+**Bekannte Lücken**
+- Eine Wertpapiergutschrift ohne Bruttobetrag erzeugt keine Transaktion (Pflichtfeld), der Zugang fehlt im Bestand.
+- Zu einem Verkauf fehlt der Zugang (vermutlich Depotübertrag ohne Abrechnung), der Bestand dieser Position ist negativ. Depotüberträge sind keine vorgesehene Aktion; für die Bestandsberechnung in PROJ-174 beachten.
+- Zwei Ertragsthesaurierungen von 2017 sind als `dividend` erfasst.
+- Acht Transaktionen tragen `amount_mismatch` (sieben Vorabpauschalen, ein stornierter Verkauf). Sie werden angesehen, wenn das Frontend umgebaut ist und die Positionen anzeigt (PROJ-175, entschieden 2026-12-27).
