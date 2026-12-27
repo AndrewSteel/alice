@@ -237,6 +237,38 @@ def main():
     check("pdf: text page + scanned page via OCR", r.method == "mixed" and r.ocr_pages == [2]
           and "kündige ich den Vertrag" in md and "Textseite eins" in md, md)
     check("language of the OCR text", detect_language(md, 100) == "de", md)
+
+    # ---- rotated scans (AK-45, AK-46) and Chinese pages (AK-49, AK-50) with real Tesseract
+    def scan_pdf(name, pages):
+        out = pymupdf.open()
+        for img in pages:
+            out.new_page().insert_image(pymupdf.Rect(0, 0, 595, 842), stream=img)
+        fp = os.path.join(WORK, name)
+        out.save(fp)
+        return fp
+
+    def render(text, rotate=0, fontname="helv"):
+        d = pymupdf.open()
+        pg = d.new_page()
+        pg.insert_textbox(pymupdf.Rect(50, 80, 550, 500), text, fontsize=16, fontname=fontname)
+        pix = pg.get_pixmap(dpi=200)
+        data = pix.tobytes("png")
+        if rotate:
+            from app.ocr import TesseractOcr
+
+            data = TesseractOcr.rotate_png(data, rotate)
+        return data
+
+    upright = scan_pdf("aufrecht.pdf", [render(text)])
+    keys = ["kündige ich den Vertrag", "Eingang dieses Schreibens"]
+    for deg in (90, 180, 270):
+        md = ex.extract(scan_pdf(f"gedreht{deg}.pdf", [render(text, deg)])).markdown()
+        check(f"rotated {deg}: same text as upright", all(k in md for k in keys), md[:200])
+    r = ex.extract(scan_pdf("pro-seite.pdf", [render(text), render(text, 90), render(text, 180)]))
+    check("rotation decided per page", all(all(k in sec.body for k in keys) for sec in r.sections), r.markdown()[:300])
+    zh = "这是一份关于住房租赁合同的中文文件，请仔细阅读下列条款并在期限内书面答复出租人。" * 2
+    md = ex.extract(scan_pdf("zh.pdf", [render("Stadtwerke Musterstadt\n" + zh, fontname="china-s")])).markdown()
+    check("chinese page with latin letterhead", "Stadtwerke" in md and sum(c > "\u4e00" for c in md) > 20, md[:200])
     print(f"selftest ok in {time.time() - t0:.0f} s")
 
 

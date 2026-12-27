@@ -137,7 +137,8 @@ class Worker:
         items = res.get("items") or []
         for item in items:
             sid = item["source_id"]
-            entry = {"started": time.time(), "progress": "übernommen", "title": item.get("title")}
+            entry = {"started": time.time(), "progress": "übernommen", "title": item.get("title"),
+                     "rebuild": bool(item.get("rebuild"))}  # flagged work (re-read, rebuild): batch commits
             entry["task"] = asyncio.create_task(self.process(item, entry))
             self.active[sid] = entry
         if not items:
@@ -254,7 +255,8 @@ class Worker:
                   "language": language}
         entry["progress"] = "schreiben"
         try:
-            await self.registry.write(sid, fields=fields, content=content, batch=self.s.batch)
+            await self.registry.write(sid, fields=fields, content=content,
+                                      batch=self.s.batch or bool(entry.get("rebuild")))
         except (RegistryUnavailable, RegistryConflict) as exc:
             # repo away or markdown locked by an invalid hand edit: not the document's fault
             logger.warning("Writing the markdown of %s not possible now: %s", sid, exc)

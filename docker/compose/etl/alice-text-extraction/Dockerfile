@@ -1,10 +1,11 @@
 FROM python:3.12-slim
 
 # LibreOffice (text, spreadsheet, presentation) for all MS Office / OpenDocument formats,
-# Tesseract with German and English for scanned PDF pages. No Java: not needed for conversion.
+# Tesseract with German, English and simplified Chinese plus the OSD data (orientation and script of
+# a scanned page) for scanned PDF pages. No Java: not needed for conversion.
 RUN apt-get update && apt-get install -y --no-install-recommends \
         libreoffice-writer-nogui libreoffice-calc-nogui libreoffice-impress-nogui \
-        tesseract-ocr tesseract-ocr-deu tesseract-ocr-eng tini \
+        tesseract-ocr tesseract-ocr-deu tesseract-ocr-eng tesseract-ocr-chi-sim tesseract-ocr-osd tini \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app

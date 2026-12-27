@@ -22,7 +22,9 @@ class Extractor:
         from .ocr import TesseractOcr
 
         self.s = settings
-        self.ocr = ocr or TesseractOcr(settings.ocr_languages, settings.ocr_page_timeout_seconds)
+        self.ocr = ocr or TesseractOcr(
+            settings.ocr_languages, settings.ocr_page_timeout_seconds, settings.ocr_languages_zh,
+            settings.osd_min_orientation_confidence, settings.osd_min_script_confidence)
         self.converter_factory = converter_factory or office.LibreOffice
 
     def check_size(self, path: str) -> None:

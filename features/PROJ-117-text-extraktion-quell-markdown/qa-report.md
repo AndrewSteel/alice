@@ -103,3 +103,21 @@ Geprüft auf drei Ebenen:
 - Neue Tests: `test_private_use_is_not_binary_and_removed`, `test_extractor_keeps_words_of_music_page` (AK-43, EC-15, EC-16; Binärtests aus #34 unverändert grün), Registry `test_looks_binary_ignores_private_use`.
 - `scripts/test-services.sh alice-text-extraction alice-source-registry` (ohne DB): bestanden.
 - Nicht live geprüft: AK-44 (Mensch nach dem Deploy: Quelle `9acspjld9p6v` neu extrahieren).
+
+## Nachtrag Erweiterung 2026-12-27 (Issue #118, AK-45 bis AK-56)
+
+| AK | Ergebnis | Nachweis |
+|---|---|---|
+| AK-45 | bestanden | `container_selftest.py`: echtes Tesseract im Image, Scan um 90/180/270° gedreht → gleiche Schlüsselwörter wie aufrecht |
+| AK-46 | bestanden | Selbsttest: PDF mit Seiten 0°/90°/180° lesbar; Unit-Test `test_rotated_pages_are_turned_upright_each_page` |
+| AK-47 | bestanden | `test_unsure_or_failed_detection_reads_unrotated` (kein Ergebnis, Zeitüberschreitung, geringe Sicherheit) |
+| AK-48 | bestanden (Logik) | eingebettete Bilder nutzen dieselbe OCR-Funktion; die Drehung selbst ist mit AK-45 real geprüft |
+| AK-49 | bestanden | Selbsttest: chinesische Seite mit deutschem Briefkopf; Unit-Test Bereinigung und `language: zh` |
+| AK-50 | bestanden | `test_languages_per_page` (Mock prüft Sprachen je Seite) |
+| AK-51 | bestanden | `test_chinese_text_layer_taken_without_ocr`, Kyrillisch in `test_chinese_and_cyrillic_text_layer_usable` |
+| AK-52 | bestanden | `test_symbol_text_layer_goes_to_ocr`, `test_pdf_without_words_in_text_layer_goes_to_ocr` |
+| AK-53 | bestanden | `test_reread_*` (nur ocr/mixed, `manual` und gesperrte ausgenommen, kein zweiter Lauf, Fortsetzung), `test_flagged_work_is_written_in_batch_commits` |
+| AK-54 | bestanden (bestehende Registry-Mechanik) | e2e `test_changed_text_resets_and_same_text_no_commit` (AK-31) |
+| AK-55, AK-56 | offen | Live-Tests durch den Menschen nach dem Deploy |
+
+Hinweis: Das Neulesen gegen den echten Register-Code (Datenbank) ist nur mit Fake-Pool getestet; der Live-Test nach dem Deploy bestätigt es.

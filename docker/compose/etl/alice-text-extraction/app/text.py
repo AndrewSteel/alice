@@ -9,6 +9,9 @@ from .errors import PermanentError
 
 _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 _PRIVATE_USE = re.compile("[\ue000-\uf8ff\U000f0000-\U000ffffd\U00100000-\U0010fffd]")
+# blank between two CJK characters (ideographs, kana, CJK punctuation, full-width forms)
+_CJK = "\u2e80-\u9fff\uf900-\ufaff\uff00-\uffef"
+_CJK_GAP = re.compile(rf"(?<=[{_CJK}])[ \t]+(?=[{_CJK}])")
 _PUNCT = set(".,;:!?()[]{}\"'/\\@#$%&*+-=<>^~`|€£¥°§_«»„“”‘’–—…•·")
 
 
@@ -50,9 +53,8 @@ def tidy(text: str) -> str:
 def _useful(c: str) -> bool:
     if c.isdigit() or c in _PUNCT:
         return True
-    if unicodedata.category(c).startswith("L"):
-        return "LATIN" in unicodedata.name(c, "")
-    return False
+    # letters of every script (Chinese, Cyrillic, ...) are readable, symbols and private-use are not
+    return unicodedata.category(c).startswith("L")
 
 
 def text_quality(text: str) -> float:
@@ -107,6 +109,7 @@ def clean_ocr_text(text: str) -> str:
         if not non_space or len(stripped) <= 3 or sum(map(_useful, non_space)) / len(non_space) >= 0.30:
             lines.append(line.rstrip())
     text = "\n".join(lines)
+    text = _CJK_GAP.sub("", text)  # Tesseract puts blanks between Chinese characters
     # "Rech-\nnung" → "Rechnung" (only before a lower-case letter: keeps "Ein- und Ausgaben" lists intact)
     text = re.sub(r"(\w)-\n[ \t]*([a-zäöüß])", r"\1\2", text)
     text = re.sub(r"\n{3,}", "\n\n", text)
@@ -173,4 +176,5 @@ def detect_language(text: str, min_chars: int, min_probability: float = 0.90) ->
         best = detect_langs(sample)[0]
     except LangDetectException:
         return None
-    return best.lang if best.prob >= min_probability else None
+    lang = "zh" if best.lang.startswith("zh") else best.lang  # zh-cn / zh-tw → zh
+    return lang if best.prob >= min_probability else None

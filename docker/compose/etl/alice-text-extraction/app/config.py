@@ -23,12 +23,18 @@ class Settings:
     text_min_chars: int = 10
     text_min_quality: float = 0.6
     ocr_languages: str = "deu+eng"
+    ocr_languages_zh: str = "chi_sim+deu+eng"
+    osd_min_orientation_confidence: float = 2.0
+    osd_min_script_confidence: float = 0.5
     ocr_dpi: int = 300
     nas_root: str = "/mnt/nas"
     missing_retry_seconds: int = 3600
     nas_retry_seconds: float = 60
     registry_grace_seconds: float = 60
     batch: bool = False
+    postgres_dsn: str = ""
+    reread_page: int = 200
+    reread_pause_seconds: float = 30
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -51,11 +57,17 @@ class Settings:
             text_min_chars=num("EXTRACT_TEXT_MIN_CHARS", d.text_min_chars, int),
             text_min_quality=num("EXTRACT_TEXT_MIN_QUALITY", d.text_min_quality),
             ocr_languages=env.get("EXTRACT_OCR_LANGUAGES") or d.ocr_languages,
+            ocr_languages_zh=env.get("EXTRACT_OCR_LANGUAGES_ZH") or d.ocr_languages_zh,
+            osd_min_orientation_confidence=num("EXTRACT_OSD_MIN_ORIENTATION_CONFIDENCE", d.osd_min_orientation_confidence),
+            osd_min_script_confidence=num("EXTRACT_OSD_MIN_SCRIPT_CONFIDENCE", d.osd_min_script_confidence),
             ocr_dpi=num("EXTRACT_OCR_DPI", d.ocr_dpi, int),
             nas_root=(env.get("EXTRACT_NAS_ROOT") or d.nas_root).rstrip("/") or "/",
             missing_retry_seconds=num("EXTRACT_MISSING_RETRY_SECONDS", d.missing_retry_seconds, int),
             nas_retry_seconds=num("EXTRACT_NAS_RETRY_SECONDS", d.nas_retry_seconds),
             registry_grace_seconds=num("EXTRACT_REGISTRY_GRACE_SECONDS", d.registry_grace_seconds),
             batch=_bool(env.get("EXTRACT_BATCH")),
+            postgres_dsn=env.get("POSTGRES_DSN", ""),
+            reread_page=max(1, num("EXTRACT_REREAD_PAGE", d.reread_page, int)),
+            reread_pause_seconds=num("EXTRACT_REREAD_PAUSE_SECONDS", d.reread_pause_seconds),
         )
         return s
