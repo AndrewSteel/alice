@@ -194,3 +194,10 @@ Betroffen ist nur `alice-document-classify` (`classifier.py`); Register, Datenba
 - **Tests:** `test_settlement.py` (AK-65–70, parametrisiert für Schreibweisen, Hand-Fälle), `test_e2e.py::test_invented_settlement_replaces_earlier_result` (echtes Register: früheres Ergebnis wird überschrieben, AK-68). Die bestehenden Abrechnungstests nennen die ISIN jetzt im Text.
 - Abweichungen von der Spec: keine. Annahme: „Originalname ohne Präfix“ ist der Dateiname der ersten Fundstelle (`locations`), wie beim leeren Dokument.
 - **Deploy:** nur `alice-document-classify` neu bauen. Bestehende Abrechnungen bleiben unverändert, bis sie neu klassifiziert werden (EC-20: ISIN im Text von Hand korrigieren löst `classify` aus).
+
+## Deployment Erweiterung #117 (2026-12-27)
+
+- PR #119 gemerged; Compose-Sync und Neubau von `alice-document-classify` durch den Menschen. Keine Migration, keine Neuklassifizierung des Bestands.
+- Geprüft: Container healthy ohne Neustarts, Log ohne Warnungen und Fehler, der Code im Container ist identisch mit dem Repo-Stand.
+- AK-65 bis AK-70 sind durch automatisierte Tests abgedeckt, ein eigener Live-Test ist nicht vorgesehen. Die beiden erfundenen Abrechnungen, die die Erweiterung ausgelöst haben, stammen von inzwischen gelöschten Dateien.
+- Gleichzeitig ging PROJ-117 (Erweiterung) live; dessen Neulesen lässt geänderte Dokumente neu klassifizieren, dabei gilt die neue Regel bereits.
