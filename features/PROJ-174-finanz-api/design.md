@@ -76,9 +76,9 @@ Unit-Tests der Rechnung (jedes Beispiel der Spec AK-1 bis AK-26 mit erfundenen Z
 
 | AK | Ergebnis |
 |---|---|
-| AK-36 | offen: Vergleich mit den Bestandsseiten der Bank |
+| AK-36 | bestanden (Nutzer, 2026-12-27): Einstandswerte zum 2025-10-05 mit den Bestandsseiten der Bank verglichen |
 | AK-37 | bestanden: die Position mit Verkauf ohne Zugang trägt `incomplete`, keine Position hat einen negativen Bestand |
-| AK-38 | teilweise: alle Jahresendwerte vorhanden bis auf eine Position zum 31.12.2025 (gespeichertes `no_price` im Kurs-Service aus der Zeit vor dem Handelsplatz-Ausweichen, erneuert sich ab 2026-12-28 11:19 UTC); Stichprobe gegen den Depotauszug offen |
+| AK-38 | bestanden (Nutzer, 2026-12-27): Stichprobe gegen den Depotauszug stimmt; alle Jahresendwerte vorhanden bis auf eine Position zum 31.12.2025 (gespeichertes `no_price` im Kurs-Service aus der Zeit vor dem Handelsplatz-Ausweichen, erneuert sich ab 2026-12-28 11:19 UTC) |
 | AK-39 | bestanden: alle sechs Abfragen ohne Anmeldung und eine mit ungültigem Token → 401 |
 
 **Befund zu den Daten (nicht zur API):** Zwei Dateien mit unlesbarem Text (wirre Zeichen) wurden als Wertpapierabrechnung klassifiziert; das LLM hat Depot, Inhaber und Transaktionen dazu erfunden. Sie zählten in der Gesamtsumme mit. Die Dateien sind am 2026-12-27 gelöscht, die Datensätze verschwinden mit dem nächsten Nachtlauf (noch zu prüfen).
