@@ -7,7 +7,7 @@ REPO = SERVICE.parents[3]
 
 
 def test_in_makefile_stacks():  # AK-34
-    assert "communication/alice-finance-api" in (REPO / "docker/compose/scripts/Makefile").read_text()
+    assert "tools/alice-finance-api" in (REPO / "docker/compose/scripts/Makefile").read_text()
 
 
 def test_nginx_route_and_cors():  # AK-33

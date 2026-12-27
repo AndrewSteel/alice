@@ -1,7 +1,7 @@
 # PROJ-174: Design – Finanz-API als Service
 
 ## Überblick
-Neuer Python/FastAPI-Dienst `alice-finance-api` (Ordner `docker/compose/communication/alice-finance-api/`, Port 8029). Er liegt in `communication/`, weil er der WebApp den Zugang zu den Finanzdaten gibt (wie `alice-session-api`); er verarbeitet keine Quellen (`etl/`) und ist kein Werkzeug des Agenten (`tools/`). Er liest nur: die Tabellen `fin_depots`, `fin_instruments`, `fin_transactions`, `fin_fees`, `fin_taxes` (PROJ-173) und fragt Kurse beim `alice-quote-service` (PROJ-178, `POST /quotes/current`, `POST /quotes/close`, Netz `backend`). Keine Schemaänderung, nichts wird gespeichert; jede Abfrage rechnet neu.
+Neuer Python/FastAPI-Dienst `alice-finance-api` (Ordner `docker/compose/tools/alice-finance-api/`, Port 8029). Er liegt in `tools/` (wie `alice-calendar`, `alice-lists`), weil ihn später auch der Agent als Werkzeug nutzt; er verarbeitet keine Quellen (`etl/`). Er liest nur: die Tabellen `fin_depots`, `fin_instruments`, `fin_transactions`, `fin_fees`, `fin_taxes` (PROJ-173) und fragt Kurse beim `alice-quote-service` (PROJ-178, `POST /quotes/current`, `POST /quotes/close`, Netz `backend`). Keine Schemaänderung, nichts wird gespeichert; jede Abfrage rechnet neu.
 
 ## Aufbau (`app/`)
 | Datei | Aufgabe |
@@ -55,7 +55,7 @@ Alle Aufrufe `GET`, Header `Authorization: Bearer <JWT>`. nginx: `/api/finance/�
 RS256 mit `JWT_PUBLIC_KEY_PATH`, Signatur und Ablauf (`exp`) werden geprüft; Rolle aus dem Token-Feld `role`. `admin` und `haushalt` dürfen, alles andere (auch `guest`, fehlende Rolle) → 403. Der Dienst startet nicht ohne lesbaren Schlüssel (wie `alice-session-api`). Logs: nur Methode, Pfad ohne Kennungswerte-Inhalt, Statuscode und Dauer; nie Beträge, Inhaber, Depotnummern, Tokens (AK-31). Die Datenbankverbindung läuft mit `default_transaction_read_only`, jede Abfrage in einer `READ ONLY`-Transaktion (AK-32).
 
 ## Betrieb
-- `compose.yml`: Netze `backend` und `automation` (nginx erreicht den Dienst wie `alice-session-api` über `automation`), Schlüssel `/srv/warm/alice/keys/jwt_public.pem` read-only, Healthcheck `/health`, Eintrag `communication/alice-finance-api` im `STACKS` des Makefiles (→ `make up`).
+- `compose.yml`: Netze `backend` und `automation` (nginx erreicht den Dienst wie `alice-session-api` über `automation`), Schlüssel `/srv/warm/alice/keys/jwt_public.pem` read-only, Healthcheck `/health`, Eintrag `tools/alice-finance-api` im `STACKS` des Makefiles (→ `make up`).
 - nginx: `location ^~ /api/finance/` mit CORS (`GET, OPTIONS`) wie die übrigen API-Locations, `rewrite ^/api(.*)$ $1`, `proxy_pass http://alice-finance-api:8029`, `proxy_read_timeout 15s`. Die Webhooks der alten App (`/api/webhook/`) bleiben unverändert.
 - Umgebung: `POSTGRES_DSN`, `JWT_PUBLIC_KEY_PATH`, `QUOTE_SERVICE_URL` (Standard `http://alice-quote-service:8028`).
 
@@ -63,7 +63,7 @@ RS256 mit `JWT_PUBLIC_KEY_PATH`, Signatur und Ablauf (`exp`) werden geprüft; Ro
 Unit-Tests der Rechnung (jedes Beispiel der Spec AK-1 bis AK-26 mit erfundenen Zahlen), API-Tests mit Attrappe für DB-Zugriff und Kurs-Service, Integrationstest gegen Wegwerf-Postgres (`TEST_POSTGRES_DSN`), Test auf Compose/nginx/Makefile, Container-Rauchtest. Testdaten sind erfunden.
 
 ## Annahmen
-- Depot-Kennung = `fin_depots.id`; Dienst-Ordner in `communication/`.
+- Depot-Kennung = `fin_depots.id`; Dienst-Ordner in `tools/`.
 - Beträge sind laut Spec EUR; die Währungsspalten werden nur durchgereicht, nicht umgerechnet.
 - Zeichenketten statt JSON-Zahlen für Dezimalwerte (wie der Kurs-Service).
 - Der Prozentwert des Buchgewinns bezieht sich auf den Einstand der bewerteten Positionen.
