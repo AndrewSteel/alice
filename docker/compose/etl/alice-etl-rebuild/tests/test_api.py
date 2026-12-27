@@ -66,6 +66,9 @@ async def test_progress_50000_sources(env):  # AK-20
             "INSERT INTO alice.source_stages (source_id, stage, state) SELECT s.id, p.name, "
             "CASE WHEN p.name IN ('rag', 'wiki', 'thumbnail') THEN 'pending' ELSE 'done' END "
             "FROM alice.sources s CROSS JOIN alice.pipeline_stages p")
+        # autovacuum may have analyzed the table during the insert (0 visible rows): the planner would then
+        # pick a plan that hits the statement timeout
+        await con.execute("ANALYZE alice.source_stages")
     calls = []
 
     def count(request):
