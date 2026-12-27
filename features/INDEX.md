@@ -1,6 +1,6 @@
 # Features
 
-Nächste freie ID: PROJ-180
+Nächste freie ID: PROJ-181
 
 Ablage wie im Starter Kit der Software Factory: pro Feature ein Ordner `features/PROJ-X-<name>/` mit `spec.md` (WAS, vom Menschen), `design.md` (WIE, Factory) und `qa-report.md` (Testbericht, Factory).
 
@@ -88,6 +88,7 @@ Status: `Roadmap` → `Planned` (Spec fertig) → `Architected` → `In Progress
 | PROJ-177 | 4.6 | Fehlertexte der WebApp über i18n — fest verdrahtete deutsche Fehlermeldungen in `frontend/src/services/` und `frontend/src/hooks/` (z. B. „Netzwerkfehler -- Sessions konnten nicht geladen werden.“) laufen über die i18n-Schicht und folgen der Spracheinstellung (Befund aus PROJ-138, 2026-12-24); ohne `dms.ts` und `useDmsFolders.ts`, die erledigt PROJ-139, und ohne `mailApi.ts` und `useMailboxes.ts`, die erledigt PROJ-140 | Roadmap | |
 | PROJ-178 | 4.5 | Kurs-Service — eigene Anwendung mit neutraler, nur interner API für aktuelle Kurse und Schlusskurse zu einem Stichtag; Anbieter (zuerst ING-Component-API) austauschbar gekapselt; Zwischenspeicher und letzter bekannter Kurs; abgespalten aus PROJ-174, wird vor PROJ-174 gebaut; aufgenommen 2026-12-27. **Erweitert (2026-12-27):** die Grundfassung läuft; neu ist das Ausweichen auf andere Handelsplätze, wenn ein Schlusskurs fehlt (AK-28 bis AK-35), vor dem Deploy von PROJ-174 | Planned | features/PROJ-178-kurs-service/ |
 | PROJ-179 | 4.6 | Zugänge im Depot nachtragen — fehlende Zugänge (Depotübertrag, Wertpapiergutschrift ohne Betrag) mit Stückzahl, Datum und Einstand von Hand erfassen, damit Bestand und Gewinn stimmen; braucht Schreibzugriff und Eingabemaske; muss einen Neuaufbau der Finanzdaten überstehen; braucht PROJ-174 und PROJ-175; aufgenommen 2026-12-27 | Roadmap | |
+| PROJ-180 | 4.7 | Depot und Kurse im Chat — Alice beantwortet im Chat Fragen nach dem aktuellen Kurs eines Wertpapiers (Kurs-Service, PROJ-178) sowie nach Bestand, Wert und Gewinn eines oder mehrerer Wertpapiere und Depots (Finanz-API, PROJ-174); der Agent bindet beide Dienste als Tools an und rechnet nicht selbst; Rechte wie in der WebApp (`guest` und nicht erkannte Sprecher bekommen keine Depotdaten); in der Spec klären: Wertpapier per Name statt ISIN finden, Sprachausgabe von Beträgen; braucht PROJ-174 und PROJ-178; aufgenommen 2026-12-27 | Roadmap | |
 
 ## Bau-Reihenfolge Phase 4
 
@@ -96,7 +97,7 @@ Status: `Roadmap` → `Planned` (Spec fertig) → `Architected` → `In Progress
 - **Abschluss Phase 4.4 (Fehler aus dem Alltag, Reihenfolge nach Schaden, festgelegt 2026-12-20):** PROJ-165 (braucht PROJ-151, PROJ-156) → PROJ-157 → PROJ-164 (Schnellweg-Prüfung, enthält PROJ-158 und PROJ-153 Teil 1), PROJ-160 (braucht PROJ-128), PROJ-163 (braucht PROJ-135) parallel → PROJ-159 → PROJ-103 (Sprecher-Erkennung, hochgestuft 2026-12-20) → PROJ-153 (nur noch Berechtigungsprüfung, braucht PROJ-103)
 - **P2:** PROJ-137 (braucht PROJ-136) · PROJ-144 · Phase 4.5 siehe unten
 - **Phase 4.5 (n8n-Ablösung, festgelegt 2026-12-24):** PROJ-138, PROJ-139, PROJ-140 parallel zur Kette PROJ-173 → PROJ-178 (Kurs-Service) → PROJ-174 → PROJ-175 (Finanz-App, früh beginnen), PROJ-176 (nach PROJ-173) → PROJ-142 (braucht alle übrigen Features der Phasen 4.1–4.5). Specs nacheinander schreiben, gestaffelt an die Factory geben, PRs einzeln mergen und deployen. PROJ-138 und PROJ-140 teilen sich die nginx-Location `/api/webhook/alice/` (in beiden Specs beachten). PROJ-141 ist verworfen (2026-12-25, kein Bedarf)
-- **Phase 4.7 (Agent-Erweiterungen, aus 4.4 ausgegliedert 2026-12-20):** PROJ-136 → PROJ-137 · PROJ-149 · PROJ-161 (braucht PROJ-150); alle brauchen PROJ-134
+- **Phase 4.7 (Agent-Erweiterungen, aus 4.4 ausgegliedert 2026-12-20):** PROJ-136 → PROJ-137 · PROJ-149 · PROJ-161 (braucht PROJ-150) · PROJ-180 (braucht PROJ-174, PROJ-178); alle brauchen PROJ-134
 - **Phase 4.6 (Mail-Überblick und Wiki-Nachbesserung):** PROJ-145, PROJ-143 (beide brauchen PROJ-123) · PROJ-179 (braucht PROJ-175) · PROJ-155 (braucht PROJ-117, PROJ-126) · `/refine PROJ-129` (Seitenlink nur, wenn Linktext zu Titel/Alias der Zielseite passt; Kandidatensuche findet Themen auch bei abweichendem Titel) und `/refine PROJ-130` (Zusammenführung von Themen-Dubletten) → PROJ-146. Start der Wiki-Nachbesserung erst, wenn der Bestand vollständig durchgelaufen ist (Bilder aus PROJ-125, Wiki-Bestand aus PROJ-129)
 
 Phase-3-Einträge oben (PROJ-81 bis PROJ-114) sind für Phase 4 zurückgestellt; PROJ-114 ist in PROJ-125 aufgegangen (`docs/PRD.md`, Non-Goals).
