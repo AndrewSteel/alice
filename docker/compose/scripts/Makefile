@@ -26,6 +26,7 @@ STACKS ?= \
   tools/alice-lists \
   tools/alice-search-tools \
   tools/alice-quote-service \
+  tools/alice-finance-api \
   etl/alice-ha-sync \
   etl/alice-source-registry \
   etl/alice-file-detection \

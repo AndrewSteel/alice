@@ -1,0 +1,44 @@
+# ---------------------------------------------------------------------------
+# alice-finance-api — read-only finance API for the WebApp (PROJ-174).
+#
+# Depots, positions, transactions and yearly values from the finance data of
+# PROJ-173; prices only via alice-quote-service (PROJ-178). Verifies Alice JWTs
+# (RS256 public key); nginx exposes /api/finance/ only.
+# ---------------------------------------------------------------------------
+services:
+  alice-finance-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: alice-finance-api
+    labels:
+      - "com.centurylinklabs.watchtower.enable=false"
+    env_file:
+      - .env
+    volumes:
+      - /srv/warm/alice/keys/jwt_public.pem:/run/secrets/jwt_public.pem:ro
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          'python -c "import urllib.request; urllib.request.urlopen(''http://localhost:8029/health'', timeout=2)" || exit 1',
+        ]
+      interval: 20s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+    networks:
+      # nginx
+      automation:
+        aliases: [alice-finance-api]
+      # postgres, alice-quote-service
+      backend:
+        aliases: [alice-finance-api]
+
+networks:
+  backend:
+    external: true
+    name: backend
+  automation:
+    external: true
+    name: automation
