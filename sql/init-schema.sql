@@ -2373,3 +2373,16 @@ BEGIN
         EXECUTE format('CREATE POLICY %I_delete ON alice.%I FOR DELETE USING (TRUE)', t, t);
     END LOOP;
 END $$;
+
+-- 30. TEXT EXTRACTION: one-time re-read of OCR documents (PROJ-117, rotated scans and Chinese documents)
+-- Marker so that the re-read runs once only (cursor: resume after a restart). Also available as
+-- sql/migrations/2026-12-27_PROJ-117_text_extraction_state.sql.
+CREATE TABLE IF NOT EXISTS alice.text_extraction_state (
+    name        TEXT         PRIMARY KEY,
+    cursor      TEXT,
+    done_at     TIMESTAMPTZ,
+    started_at  TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+);
+ALTER TABLE alice.text_extraction_state ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS text_extraction_state_all ON alice.text_extraction_state;
+CREATE POLICY text_extraction_state_all ON alice.text_extraction_state FOR ALL USING (TRUE) WITH CHECK (TRUE);

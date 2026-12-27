@@ -42,10 +42,24 @@ async def lifespan(app: FastAPI):
     app.state.worker = worker
     logger.info("Text extraction started (concurrency %d, register %s)", settings.concurrency, settings.registry_url)
     loop = asyncio.create_task(worker.run())
+    pool = reread = None
+    if settings.postgres_dsn:  # marker of the one-time re-read; without a database it does not run
+        import asyncpg
+
+        from .reread import Reread
+
+        pool = await asyncpg.create_pool(dsn=settings.postgres_dsn, min_size=1, max_size=2)
+        reread = asyncio.create_task(Reread(settings, registry, pool).run())
+    else:
+        logger.warning("POSTGRES_DSN not set: the one-time re-read of OCR documents does not run")
     try:
         yield
     finally:
         loop.cancel()
+        if reread:
+            reread.cancel()
+        if pool:
+            await pool.close()
         # unfinished work is not written; the register takes it back after its timeout (AK-34)
         await worker.stop()
         await registry.close()

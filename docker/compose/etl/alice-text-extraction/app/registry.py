@@ -55,6 +55,13 @@ class RegistryClient:
         return await self._call("PUT", f"/sources/{source_id}/document",
                                 json={"stage": STAGE, "fields": fields, "content": content, "batch": batch})
 
+    async def read_document(self, source_id: str) -> dict:
+        return await self._call("GET", f"/sources/{source_id}/document")
+
+    async def release_rebuild(self, run: int, items: list[dict]) -> dict:
+        """Stages of these sources → pending as flagged (background) work, handed out after new work."""
+        return await self._call("POST", "/rebuild/release", json={"run": run, "items": items})
+
     def _stage(self, source_id: str, action: str) -> str:
         return f"/sources/{source_id}/stages/{STAGE}/{action}"
 
