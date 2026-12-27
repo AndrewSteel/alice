@@ -78,4 +78,11 @@ Deployt am 2026-12-27 (PR #112, danach nach `tools/` verschoben). Migration `202
 - AK-26 (aktuelle Kurse): bestanden; alle 21 Wertpapiere der Finanzdaten haben einen aktuellen Kurs in EUR, drei Stichproben stimmen mit der ING-Webseite überein (Prüfung durch den Nutzer). Erster Abruf 0,7 s, Wiederholung aus dem Speicher.
 - AK-27 (Schlusskurse 2017 bis 2025): Währung wird richtig erkannt. 22 von 189 Schlusskursen fehlen; 21 davon ohne Bestand zum jeweiligen Jahresende, einer mit Bestand (siehe unten).
 
-**Bekannte Lücke:** Der ING-Baustein liest nur die Kursreihe des Standard-Handelsplatzes. Für IE00B5SG8Z57 fehlen dort die Kurse vom 2025-10-30 bis 2026-03-18, der Schlusskurs zum 2025-12-31 ist deshalb `no_price`. Andere Handelsplätze (hier Stuttgart, über die Parameter `exchangeId` und `currencyId` von `/charts/shm/`) haben Kurse. Vorgesehen: `/refine PROJ-178`, Ausweichen auf die übrigen EUR-Handelsplätze; ohne das bleiben in PROJ-174 die Gesamtergebnisse 2025 und 2026 leer.
+**Lücke der Grundfassung (behoben):** Der ING-Baustein las nur die Kursreihe des Standard-Handelsplatzes. Für IE00B5SG8Z57 fehlen dort die Kurse vom 2025-10-30 bis 2026-03-18, der Schlusskurs zum 2025-12-31 war deshalb `no_price`.
+
+### Erweiterung (AK-28 bis AK-35)
+Deployt am 2026-12-27 (PR #115), nur `alice-quote-service` neu gebaut, keine Migration.
+
+- AK-35: bestanden, geprüft mit dem neuen Code im Container gegen die echte ING, aber mit einem Speicher nur im Arbeitsspeicher. Für jedes Wertpapier mit Bestand an einem Jahresende seit 2017 (laut Finanzdaten) gibt es einen Schlusskurs. Alle 167 schon vorhandenen Kurse wurden identisch neu ermittelt, der Speicher blieb unverändert. Das angenommene Format von `/components/exchanges/` ist damit bestätigt.
+- Von den 22 fehlenden Schlusskursen sind 9 jetzt vorhanden, darunter der mit Bestand (IE00B5SG8Z57 zum 2025-12-31: 13,588 EUR, Kurstag 2025-12-30). 13 fehlen weiter, alle ohne Bestand zum Stichtag.
+- Der laufende Dienst liefert das vor dem Deploy gespeicherte `no_price` noch bis 2026-12-28 11:19 UTC und ermittelt es danach bei der nächsten Anfrage neu (EC-9).

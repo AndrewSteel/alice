@@ -80,7 +80,7 @@ Ein vollständiger Neuaufbau aller Daten aus den Originalen ist ausdrücklich ak
 | P2 | Postfach-API als Service (PROJ-140) | 4.5 | Deployed |
 | P2 | Modell-Warmup im LLM-Gateway (PROJ-141) | 4.5 | Verworfen |
 | P2 | Finanzdaten im ETL — Wertpapierabrechnungen zu Depot-, Instrument- und Transaktionsdaten (PROJ-173) | 4.5 | Deployed |
-| P2 | Kurs-Service — aktuelle Kurse und Schlusskurse, Anbieter austauschbar (PROJ-178) | 4.5 | Planned |
+| P2 | Kurs-Service — aktuelle Kurse und Schlusskurse, Anbieter austauschbar (PROJ-178) | 4.5 | Deployed |
 | P2 | Finanz-API als Service mit Anmeldung (PROJ-174) | 4.5 | Planned |
 | P2 | Finanz-Seite in der WebApp (PROJ-175) | 4.5 | Roadmap |
 | P2 | Prüfbedarf in der ETL-Status-Ansicht — inhaltliche Merker wie `balance_mismatch`, `amount_mismatch` (PROJ-176) | 4.5 | Roadmap |
