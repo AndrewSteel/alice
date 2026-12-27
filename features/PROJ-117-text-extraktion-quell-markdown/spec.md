@@ -22,6 +22,8 @@ Das Feature hat keine Oberfläche. Getestet wird mit temporären Dateien als „
 ## User Stories
 - Als Haushaltsmitglied möchte ich den vollständigen Text jedes Dokuments in dessen Quell-Markdown lesen und korrigieren können, damit Alice daraus richtige Antworten ableitet.
 - Als Haushaltsmitglied möchte ich, dass auch gescannte Dokumente durchsuchbar werden, damit ich sie nicht von Hand abtippen muss.
+- Als Haushaltsmitglied möchte ich Scans auch quer oder auf dem Kopf einlegen können, damit ihr Text trotzdem richtig gelesen wird.
+- Als Mitglied eines deutsch-chinesischen Haushalts möchte ich, dass chinesische Dokumente genauso gelesen werden wie deutsche, damit Alice sie findet und richtig benennt.
 - Als Haushaltsmitglied möchte ich Quellenangaben mit Seitenzahl erhalten können, damit ich die Stelle im Original schnell finde.
 - Als Admin möchte ich bei Dokumenten, die nicht extrahiert werden können (Passwortschutz, kaputte Datei), sofort eine klare Ursache im Register sehen, damit ich nicht erst nach Stunden von Retries erfahre, dass nichts geht.
 - Als Admin möchte ich, dass die Extraktion den Server und das LLM nicht überlastet, damit Chat und Sprache flüssig bleiben.
@@ -51,8 +53,16 @@ Das Feature hat keine Oberfläche. Getestet wird mit temporären Dateien als „
 
 ### OCR je Seite
 - Eine PDF-Seite gilt als „ohne brauchbare Textebene“, wenn ihre Textebene leer ist oder nur aus Steuerzeichen/Müll besteht (Schwelle konfigurierbar). Nur diese Seiten gehen an die OCR; Seiten mit Text werden nie per OCR gelesen.
+- Buchstaben aller Schriften (z. B. chinesisch, kyrillisch) zählen als lesbar, nicht nur lateinische. Eine Textebene in chinesischer Schrift wird übernommen und geht nicht an die OCR.
 - OCR-Text wird bereinigt (Müllzeichen, kaputte Zeilenumbrüche) wie im bisherigen OCR-Extraktor.
 - Im Frontmatter wird die Herkunft vermerkt: `extraction` mit Verfahren je Dokument (`text`, `ocr`, `mixed`) und der Liste der OCR-Seiten, damit man OCR-Qualität einschätzen kann. Das Feld liegt im Frontmatter (kein Verarbeitungszustand), weil es eine Eigenschaft des Inhalts ist.
+
+### Ausrichtung und Schrift (jede OCR-Seite)
+- Vor der OCR wird für **jede Seite einzeln** erkannt, ob sie um 90, 180 oder 270 Grad gedreht ist und in welcher Schrift sie überwiegend geschrieben ist. Das gilt auch für eingebettete Bilder, die per OCR gelesen werden.
+- **Ausrichtung:** Bei sicherem Ergebnis (Schwelle konfigurierbar) wird die Seite für die OCR aufrecht gedreht. Ist das Ergebnis unsicher oder nicht möglich (z. B. Bauplan, Noten, fast leere Seite), wird sie wie bisher ungedreht gelesen; das ist kein Fehler.
+- **Schrift:** Seiten in chinesischer Schrift werden mit Chinesisch (vereinfacht), Deutsch und Englisch gelesen, damit auch lateinische Briefköpfe und Namen erhalten bleiben. Alle übrigen Seiten werden wie bisher nur mit Deutsch und Englisch gelesen.
+- Die Bereinigung des OCR-Texts entfernt chinesische Schriftzeichen nicht.
+- Das Original auf dem NAS wird nie gedreht oder verändert.
 
 ### OCR eingebetteter Bilder (nur Textdokumente)
 - Gilt nur für die Textgruppe (`docx`, `docm`, `doc`, `dotx`, `odt`, `ott`, `rtf`), typisch für Dokumente, die im Wesentlichen nur ein eingefügtes Bild enthalten (z. B. eingescannte Seite als Mail-Anhang).
@@ -70,6 +80,7 @@ Das Feature hat keine Oberfläche. Getestet wird mit temporären Dateien als „
 ### Sprache
 - Beim Extrahieren wird `language` aus dem Text erkannt (ISO-Code, z. B. `de`, `en`) ohne LLM. Bei zu wenig oder unsicherem Text bleibt das Feld leer.
 - Steht `language` in `manual`, wird es nicht überschrieben.
+- Chinesischer Text bekommt `language: zh`.
 
 ### Leeres Ergebnis
 - Kommt technisch ohne Fehler kein verwertbarer Text heraus (leere Datei, nur leere Seiten, OCR ohne Text), steht die Stufe auf `done`. Das Frontmatter vermerkt `extraction.empty: true`, der Inhaltsteil enthält einen Hinweis „Kein Text extrahiert“ mit Link aufs Original. Die Folgestufen laufen weiter (Klassifizierung mit dem Auffangtyp).
@@ -91,6 +102,12 @@ Das Feature hat keine Oberfläche. Getestet wird mit temporären Dateien als „
 - Beim Neuaufbau (PROJ-120) läuft die Stufe als Massenlauf mit Sammel-Commits (Mechanismus aus PROJ-115).
 - Ändert sich der Inhalt, gehen `classify` (soweit konfiguriert) sowie `database`, `rag`, `wiki` wie in PROJ-115 auf `pending`.
 
+### Einmaliges Neulesen des Bestands
+- Nach dem Deploy dieser Erweiterung werden alle Dokumente, von denen mindestens eine Seite oder ein Bild an die OCR ging (`extraction.method` `ocr` oder `mixed`), einmalig und automatisch neu extrahiert. Ein weiterer Start löst das nicht erneut aus.
+- Das läuft im Hintergrund, neue Dokumente haben Vorrang. Es ist nach einem Neustart fortsetzbar und schreibt Sammel-Commits.
+- Nur `extract` wird dafür zurückgesetzt. `classify` und die weiteren Stufen laufen nur neu, wenn sich der Inhaltsteil ändert (wie AK-31).
+- Felder in `manual` bleiben geschützt. Quellen mit `content` in `manual`, gelöschte Quellen und Quellen auf `failed_permanent` werden nicht zurückgesetzt.
+
 ## Außerhalb des Umfangs
 - Erkennen von Dateien, Hash/Dedup, Verschieben/Umbenennen/Löschen (PROJ-116)
 - Klassifizierung, Dokumenttyp, Felder, deutsche Zusammenfassung, inhaltlicher Titel (PROJ-118)
@@ -102,6 +119,9 @@ Das Feature hat keine Oberfläche. Getestet wird mit temporären Dateien als „
 - Abschaltung oder Änderung der alten `dms-extractor-*`-Container (PROJ-142); sie laufen unverändert weiter
 - Übernahme alter Extraktionsergebnisse aus Redis/Weaviate
 - Oberfläche für Fehler und „erneut versuchen“ (PROJ-122)
+- OCR in weiteren Schriften (z. B. traditionelles Chinesisch, Kyrillisch) und Erkennung von Handschrift
+- Geraderücken leicht schiefer Scans; Ausrichtung in Vorschaubildern und in der Anzeige des Originals
+- Ausrichtung eigenständiger Bilder (PROJ-125)
 
 ## Akzeptanzkriterien
 
@@ -163,6 +183,20 @@ Das Feature hat keine Oberfläche. Getestet wird mit temporären Dateien als „
 - [ ] AK-43: Angenommen ein PDF, dessen Textebene überwiegend aus Zeichen des Unicode-Privatbereichs (Notenschrift) besteht und dazwischen normale Wörter enthält (Titel, Stimmbezeichnungen), wenn es extrahiert wird, dann gilt es nicht als Binärinhalt, die Wörter stehen im Inhaltsteil, die Privatbereich-Zeichen nicht, und `extraction.empty` ist `false`.
 - [ ] AK-44 (Live-Test nach Deploy): Angenommen die Noten-PDF, die nach dem Deploy der Fehlerbehebung zu #34 fälschlich auf `extraction.empty: true` steht, wenn sie über den Neuaufbau ab `extract` neu extrahiert wird, dann enthält ihr Inhaltsteil wieder Titel und Stimmbezeichnungen ohne Notenzeichen-Rauschen, und die 28 Office-Quellen aus #34 enthalten weiterhin keine Binärdaten.
 
+### Ausrichtung, Schrift und Neulesen (2026-12-27)
+- [ ] AK-45: Angenommen je ein PDF mit derselben gescannten Textseite, um 90, 180 bzw. 270 Grad gedreht, wenn es extrahiert wird, dann enthält der Inhaltsteil denselben lesbaren Text wie bei der aufrechten Seite (geprüft mit echter OCR an den Schlüsselwörtern der Testseite).
+- [ ] AK-46: Angenommen ein PDF, dessen gescannte Seite 1 aufrecht, Seite 2 quer und Seite 3 auf dem Kopf steht, wenn es extrahiert wird, dann ist der Text aller drei Seiten lesbar; die Ausrichtung wurde für jede OCR-Seite einzeln bestimmt.
+- [ ] AK-47: Angenommen die Ausrichtung einer Seite ist unsicher oder ihre Erkennung schlägt fehl, wenn die Seite gelesen wird, dann geht sie ungedreht mit Deutsch und Englisch an die OCR, und die Stufe endet ohne Fehler.
+- [ ] AK-48: Angenommen eine `.docx` ohne Text mit einem um 90 Grad gedrehten eingebetteten Bild mit Text, wenn sie extrahiert wird, dann steht der Text des Bildes lesbar im Inhaltsteil.
+- [ ] AK-49: Angenommen eine gescannte Seite in vereinfachtem Chinesisch mit deutschem Briefkopf, wenn sie extrahiert wird, dann stehen chinesischer Text und Briefkopf im Inhaltsteil, die Bereinigung hat keine chinesischen Zeichen entfernt, und bei ausreichender Textlänge ist `language` = `zh`.
+- [ ] AK-50: Angenommen ein gescanntes PDF mit einer deutschen und einer chinesischen Seite, wenn es extrahiert wird, dann wird die deutsche Seite nur mit Deutsch und Englisch gelesen und nur die chinesische zusätzlich mit Chinesisch (Test-Mock prüft die Sprachen je Seite).
+- [ ] AK-51: Angenommen ein PDF mit Textebene in chinesischer bzw. kyrillischer Schrift, wenn es extrahiert wird, dann steht der Text der Textebene vollständig im Inhaltsteil, `extraction.method` ist `text`, und die OCR wurde nicht aufgerufen.
+- [ ] AK-52: Angenommen ein PDF, dessen Textebene überwiegend aus Symbolen, Ersatzzeichen oder Zeichen des Privatbereichs besteht und keine normalen Wörter enthält, wenn es extrahiert wird, dann geht die Seite weiterhin an die OCR (EC-1).
+- [ ] AK-53: Angenommen Dokumente mit `extraction.method` `ocr`, `mixed` und `text`, wenn der Dienst nach dem Deploy zum ersten Mal läuft, dann werden genau die mit `ocr` und `mixed` einmalig neu extrahiert, nach neuen Dokumenten und mit Sammel-Commits; ein zweiter Start setzt nichts erneut zurück; Quellen mit `content` in `manual`, gelöschte und solche auf `failed_permanent` bleiben unberührt.
+- [ ] AK-54: Angenommen beim einmaligen Neulesen kommt derselbe Inhalt heraus, wenn die Stufe schreibt, dann entsteht kein Commit, und `classify`, `database`, `rag` und `wiki` bleiben auf `done`; ändert sich der Inhalt, gehen sie auf `pending`.
+- [ ] AK-55 (Live-Test nach Deploy): Angenommen das einmalige Neulesen und die Folgestufen sind abgeschlossen, wenn der Mensch die sechs bekannten gedrehten Textdokumente und die fünf bekannten chinesischen Dokumente prüft, dann ist ihr Text lesbar und ihre Titel passen zum Inhalt; bei einer Stichprobe von zehn aufrechten deutschen Scans ist der Text nicht schlechter als vorher.
+- [ ] AK-56 (Live-Test nach Deploy): Angenommen ein echter chinesischer Papier-Scan, einmal aufrecht und einmal quer eingelegt, wenn er extrahiert und klassifiziert ist, dann ist der Text in beiden Fällen überwiegend richtig, und Titel und Zusammenfassung sind deutsch und passen zum Inhalt.
+
 ## Edge Cases
 - EC-1: PDF mit Textebene, die offensichtlich Müll ist (falsches Encoding) → Seite gilt als „ohne brauchbare Textebene“ und geht an die OCR.
 - EC-2: PDF mit Text und eingebettetem Scan auf derselben Seite → die Textebene gewinnt, die Seite wird nicht per OCR gelesen (kein Doppeln).
@@ -180,6 +214,10 @@ Das Feature hat keine Oberfläche. Getestet wird mit temporären Dateien als „
 - EC-14: Textdokument mit mehreren eingebetteten Bildern ohne Text, nur einige davon mit lesbarem Text → nur deren Text, `ocr_pages` nennt nur diese Bilder.
 - EC-15: Aufzählungen mit Symbolschrift (z. B. Wingdings) → Aufzählungszeichen entfernt, der Text der Punkte bleibt.
 - EC-16: Wort wie „JFIF“ oder „Exif“ im normalen Fließtext → kein Binärinhalt, der Text bleibt (nur in Verbindung mit überwiegend nicht druckbaren Zeichen zählt eine Signatur).
+- EC-17: Seite mit Text in zwei Richtungen (z. B. Plan mit gedrehter Beschriftung) → eine Ausrichtung für die ganze Seite, die sichere bzw. ungedreht; keine Aufteilung.
+- EC-18: Seite in traditionellem Chinesisch → wird als chinesische Schrift mit dem Paket für vereinfachtes Chinesisch gelesen; das Ergebnis kann Fehler enthalten, kein Fehler der Stufe.
+- EC-19: Überwiegend deutsche Seite mit einzelnen chinesischen Zeichen (z. B. Name) → wird als deutsche Seite gelesen; die chinesischen Zeichen können fehlen.
+- EC-20: Seite, deren PDF-Drehung schon gesetzt ist → sie wird so beurteilt, wie sie angezeigt wird, und nicht doppelt gedreht.
 
 ## Technische Anforderungen
 - Testbar ohne NAS und ohne GPU: temporäre Dateien als Originale, Wegwerf-Postgres/Redis, PROJ-115 mit temporärem Git-Repo; OCR und LibreOffice dürfen in Tests durch kleine Fakes/Testdateien ersetzt werden, solange die Logik (OCR je Seite, Fehlerarten, Zeitüberschreitung) geprüft wird.
@@ -189,6 +227,7 @@ Das Feature hat keine Oberfläche. Getestet wird mit temporären Dateien als „
 - Kein LLM, keine GPU-Last durch diese Stufe außer der OCR, soweit sie GPU nutzt; kein Aufruf von `alice-llm-gateway`.
 - Schnittstelle nur intern im Docker-Netz, keine nginx-Route.
 - Keine neue Queue-/Event-Infrastruktur.
+- Ausrichtungs- und Schrifterkennung ohne LLM und ohne GPU; ihre Dauer zählt zur Zeitgrenze je Seite. Schwelle und OCR-Sprachen konfigurierbar.
 - Keine echten Pfade, Hostnamen oder personenbezogenen Daten im Code oder in Testdaten.
 
 ## Offene Fragen
@@ -210,3 +249,7 @@ Das Feature hat keine Oberfläche. Getestet wird mit temporären Dateien als „
 - Binärschutz für alle Formate: eingebettete Bilder landeten als Binärdaten im Inhaltsteil (28 Quellen, Issue #34) und vergifteten Spracherkennung, Klassifizierung, RAG und Wiki; ein überwiegend nicht druckbares Ergebnis wird deshalb wie „kein Text“ behandelt (2026-12-02)
 - Zeichen aus dem Unicode-Privatbereich zählen nicht als Binärhinweis und werden entfernt: Notenschrift-PDFs wurden sonst komplett geleert (Issue #41); ohne Schrift tragen die Zeichen keine Bedeutung und stören Spracherkennung, Klassifizierung und RAG (2026-12-02)
 - Fälschlich geleerte Quellen werden über den Neuaufbau ab `extract` für einzelne Quellen repariert, kein Automatismus beim Start: es sind sehr wenige, und ein Automatismus über alle leeren Quellen würde echte Leerdokumente bei jedem Start erneut durch die OCR schicken (2026-12-02)
+- Ausrichtung je OCR-Seite erkennen und nur bei sicherem Ergebnis drehen (Pfad „Lücken im Betrieb“): Gedrehte Scans wurden zu Zeichensalat, zu dem das LLM Titel und sogar ein Wertpapierdepot erfand (PROJ-118, AK-65). In einer Messung an Mail-Anhängen wurden sechs von sechs gedrehten Textseiten sicher erkannt und keine der geprüften aufrechten Textseiten gedreht; unsichere Ergebnisse gab es bei Plänen, Noten und Handschrift, deshalb bleiben solche Seiten ungedreht (2026-12-27)
+- Buchstaben aller Schriften zählen als lesbare Textebene: Fünf chinesische PDFs (61 Seiten) hatten einwandfreien Text, der verworfen und durch unbrauchbaren OCR-Text ersetzt wurde (2026-12-27)
+- Chinesische OCR, obwohl bisher kein chinesischer Papier-Scan im Bestand gefunden wurde: deutsch-chinesischer Haushalt, erst ein Bruchteil der Dokumente ist eingelesen. Nur auf Seiten in chinesischer Schrift, damit deutsche Seiten nicht schlechter gelesen werden (2026-12-27)
+- Einmaliges Neulesen aller Dokumente mit OCR-Seiten statt nur der bekannten Fälle: Gedrehte Seiten im Inneren von Dokumenten und Scans, die nur auf dem NAS liegen, wurden nicht geprüft; die Folgestufen laufen nur bei geändertem Inhalt, das hält die LLM-Last klein (2026-12-27)
