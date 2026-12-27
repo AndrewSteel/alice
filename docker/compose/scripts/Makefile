@@ -25,6 +25,7 @@ STACKS ?= \
   tools/alice-calendar \
   tools/alice-lists \
   tools/alice-search-tools \
+  tools/alice-quote-service \
   etl/alice-ha-sync \
   etl/alice-source-registry \
   etl/alice-file-detection \
@@ -33,7 +34,6 @@ STACKS ?= \
   etl/alice-document-database \
   etl/alice-etl-rebuild \
   etl/alice-etl-status \
-  etl/alice-quote-service \
   etl/alice-dms-folder-api \
   etl/alice-mailbox-api \
   etl/alice-mail-import \

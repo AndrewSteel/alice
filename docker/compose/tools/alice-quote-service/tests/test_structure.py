@@ -22,4 +22,4 @@ def test_compose_internal_only():  # AK-23
 
 
 def test_in_makefile_stacks():  # AK-25
-    assert "etl/alice-quote-service" in (REPO / "docker/compose/scripts/Makefile").read_text()
+    assert "tools/alice-quote-service" in (REPO / "docker/compose/scripts/Makefile").read_text()

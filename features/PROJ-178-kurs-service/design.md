@@ -1,7 +1,7 @@
 # PROJ-178: Design – Kurs-Service
 
 ## Überblick
-Ein neuer Python/FastAPI-Dienst `alice-quote-service` (Ordner `docker/compose/etl/alice-quote-service/`, Port 8028). Er liegt in `etl/`, weil er die Finanzdaten-Auswertung (PROJ-173/174) mit Kursen versorgt und kein Agent-Tool ist. Er hängt nur am Docker-Netz `backend` (kein `frontend`, kein veröffentlichter Port, keine nginx-Route). Dauerhafte Daten liegen in der vorhandenen PostgreSQL (Schema `alice`), keine neue Datenbank-Software. Aufrufer brauchen kein Token (Entscheid der Spec: nur intern).
+Ein neuer Python/FastAPI-Dienst `alice-quote-service` (Ordner `docker/compose/tools/alice-quote-service/`, Port 8028). Er liegt in `tools/`, weil er ein Werkzeug für andere Dienste ist (zuerst die Finanz-API PROJ-174, später ggf. der Agent) und keine Quellen verarbeitet. Die Factory hatte ihn unter `etl/` angelegt; vor dem ersten Deploy verschoben (2026-12-27). Er hängt nur am Docker-Netz `backend` (kein `frontend`, kein veröffentlichter Port, keine nginx-Route). Dauerhafte Daten liegen in der vorhandenen PostgreSQL (Schema `alice`), keine neue Datenbank-Software. Aufrufer brauchen kein Token (Entscheid der Spec: nur intern).
 
 ## Aufbau (`app/`)
 | Datei | Aufgabe |
@@ -53,7 +53,7 @@ Fehler 400 `{"error": …}`: `invalid_request` (kein JSON/falsche Form), `invali
 - Row Level Security wie die übrigen Tabellen (Policies `USING (TRUE)`; der Dienst ist der einzige Nutzer, keine Nutzerdaten).
 
 ## Betrieb
-- `compose.yml`: Netz `backend`, Healthcheck auf `/health`, kein `ports`, Eintrag `etl/alice-quote-service` im `STACKS` des Makefiles (→ `make up`, AK-25).
+- `compose.yml`: Netz `backend`, Healthcheck auf `/health`, kein `ports`, Eintrag `tools/alice-quote-service` im `STACKS` des Makefiles (→ `make up`, AK-25).
 - Umgebung: `POSTGRES_DSN`, `QUOTE_PROVIDER` (Standard `ing`), `QUOTE_PROVIDER_BASE_URL` (Standard: ING-Adresse im Baustein), optional `QUOTE_CACHE_SECONDS`, `QUOTE_BACKOFF_SECONDS`.
 - Log: je Anbieterfehler eine Zeile `provider error isin=… cause=…` (WARNING).
 
