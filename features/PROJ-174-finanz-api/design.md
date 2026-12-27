@@ -81,4 +81,4 @@ Unit-Tests der Rechnung (jedes Beispiel der Spec AK-1 bis AK-26 mit erfundenen Z
 | AK-38 | teilweise: alle Jahresendwerte vorhanden bis auf eine Position zum 31.12.2025 (gespeichertes `no_price` im Kurs-Service aus der Zeit vor dem Handelsplatz-Ausweichen, erneuert sich ab 2026-12-28 11:19 UTC); Stichprobe gegen den Depotauszug offen |
 | AK-39 | bestanden: alle sechs Abfragen ohne Anmeldung und eine mit ungültigem Token → 401 |
 
-**Befund zu den Daten (nicht zur API):** In den Finanzdaten steht ein Depot aus Muster-Abrechnungen (Platzhalter-Inhaber, unsinnige Auftragsnummern). Es zählt in der Gesamtsumme mit.
+**Befund zu den Daten (nicht zur API):** Zwei Dateien mit unlesbarem Text (wirre Zeichen) wurden als Wertpapierabrechnung klassifiziert; das LLM hat Depot, Inhaber und Transaktionen dazu erfunden. Sie zählten in der Gesamtsumme mit. Die Dateien sind am 2026-12-27 gelöscht, die Datensätze verschwinden mit dem nächsten Nachtlauf (noch zu prüfen).
