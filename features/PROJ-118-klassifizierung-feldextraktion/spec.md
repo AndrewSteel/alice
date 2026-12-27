@@ -105,6 +105,13 @@ Je Typ zusätzlich:
 - **Prüfziffern:** `iban` und `isin` werden auf gültige Prüfziffer geprüft; ein ungültiger Wert wird nicht gespeichert (`null`).
 - **Rechnungspositionen:** Bei `Invoice` mit Positionen prüft eine Regel ohne LLM, ob die Summe der Positionsbeträge `amount_net` oder `amount_gross` ergibt (Toleranz 0,01). Stimmt beides nicht, wird trotzdem gespeichert und `line_items_mismatch: true` mit der Differenz zum näheren der beiden Beträge (`line_items_difference`) gesetzt — kein Fehler, kein erneuter Versuch. Ohne Positionen oder ohne beide Beträge entfällt die Prüfung (kein Flag).
 
+### Beleg im Text (Wertpapierabrechnung)
+- Liefert das LLM zu einer `SecuritySettlement` eine gültige ISIN, prüft eine Regel ohne LLM, ob diese ISIN im gesamten Inhaltsteil steht. Groß-/Kleinschreibung, Leerzeichen, Zeilenumbrüche und Trennzeichen zählen dabei nicht.
+- **Steht sie nicht im Text, gilt das Ergebnis als erfunden und wird ganz verworfen:** `type` = `Document`, `classification.uncertain: true` (`confidence` bleibt der Wert des LLM), `title` = Originalname ohne Präfix, `summary` leer, Felder `null`. Stufe `done`, kein erneuter Versuch. Ein Titel, eine Zusammenfassung oder Felder aus einem früheren Lauf bleiben nicht stehen; `manual` bleibt geschützt.
+- **Hand-Korrekturen gehen vor:** Steht `fields.isin` in `manual`, entfällt die Prüfung. Steht `type` in `manual`, bleibt der Hand-Typ, alles Übrige wird wie oben verworfen.
+- Ohne ISIN oder mit ungültiger Prüfziffer (`isin` = `null`) entfällt die Prüfung; es gilt das bisherige Verhalten.
+- Andere Dokumenttypen werden nicht so geprüft.
+
 ### Einmalige Neuklassifizierung des Bestands
 - Beim ersten Start mit diesen Regeln setzt der Dienst `classify` aller Dokumente mit `classify` = `done` einmalig auf `pending` (ein weiterer Start tut das nicht erneut). Sie werden als Hintergrundlast neu klassifiziert, ohne Freigabe und ohne Zeitfenster; neue Dokumente haben Vorrang.
 - Felder in `manual` bleiben geschützt; ein von Hand gesetzter `type` hat Vorrang (Felder werden mit dem Hand-Typ neu extrahiert).
@@ -148,6 +155,9 @@ Hand-Änderungen nur an einzelnen Feldern (z. B. `fields.amount_gross`, `summary
 - Änderung, Abschaltung oder Datenübernahme der alten n8n-Workflows und ihrer Weaviate-/Redis-Bestände (PROJ-142)
 - Übersetzung der Zusammenfassung in andere Nutzersprachen (PROJ-81, zurückgestellt)
 - Auswahl oder Wechsel des LLM-Modells
+- Prüfung von Rechnungen, Kontoauszügen, Verträgen und sonstigen Dokumenten auf erfundene Werte
+- Erkennen gedrehter oder auf dem Kopf stehender Scan-Seiten und von unlesbarem Text (Text-Extraktion, PROJ-117)
+- Erneute Klassifizierung des Bestands für die ISIN-Prüfung (alle übrigen vorhandenen Abrechnungen bestehen sie)
 
 ## Akzeptanzkriterien
 
@@ -232,6 +242,14 @@ Hand-Änderungen nur an einzelnen Feldern (z. B. `fields.amount_gross`, `summary
 - [ ] AK-62: Angenommen der Prompt für Rechnungen, wenn man ihn am Gateway-Mock prüft, dann verlangt er Mengen nur bei ausdrücklicher Mengenangabe, schließt Positionsnummern und Summenzeilen aus und gibt `null` statt einer geschätzten Menge vor.
 - [ ] AK-63: Angenommen der Dienst startet mit diesen Regeln zum ersten Mal und es gibt Dokumente mit `classify` = `done`, wenn er läuft, dann stehen sie einmalig auf `pending` und werden nach neuen Dokumenten neu klassifiziert; ein zweiter Start setzt nichts erneut zurück; Felder in `manual` bleiben unverändert; es entstehen Sammel-Commits.
 
+### Beleg im Text (2026-12-27)
+- [ ] AK-65: Angenommen ein Text ohne ISIN und ein LLM-Mock, der `SecuritySettlement` mit Konfidenz 0,95, der gültigen ISIN `US0378331005`, Depotnummer, Beträgen, Titel und Zusammenfassung liefert, wenn klassifiziert wird, dann ist `type` = `Document`, `classification.confidence` 0,95, `classification.uncertain: true`, `title` der Originalname, `summary` leer, alle Felder `null`, `classify` steht auf `done`, und nach der Feldextraktion gab es keinen weiteren LLM-Aufruf.
+- [ ] AK-66: Angenommen dieselbe Antwort und ein Text, in dem die ISIN als `US0378331005`, `US 037833 1005`, `us0378331005` oder durch einen Zeilenumbruch getrennt steht, wenn klassifiziert wird, dann wird die Abrechnung mit allen Feldern gespeichert und `uncertain` ist nicht gesetzt.
+- [ ] AK-67: Angenommen eine Abrechnung, deren ISIN erst nach den ersten 20.000 Zeichen im Text steht, wenn der LLM-Mock sie liefert, dann gilt sie als belegt.
+- [ ] AK-68: Angenommen eine Quelle, die früher als `SecuritySettlement` mit Titel, Zusammenfassung und Feldern gespeichert wurde, wenn ein erneuter Lauf das Ergebnis nach AK-65 verwirft, dann ist keiner dieser Werte mehr im Frontmatter, außer Feldern in `manual`; läuft danach die Datenbank-Stufe, gibt es zu der Quelle keine Finanztransaktion mehr.
+- [ ] AK-69: Angenommen `fields.isin` steht in `manual`, wenn `classify` läuft und die ISIN nicht im Text steht, dann wird nichts verworfen. Angenommen nur `type` steht mit `SecuritySettlement` in `manual`, dann bleibt der Typ, und Titel, Zusammenfassung und Felder werden wie in AK-65 verworfen.
+- [ ] AK-70: Angenommen der LLM-Mock liefert eine Rechnung, deren Betrag und Nummer nicht im Text stehen, oder eine Abrechnung ohne gültige ISIN, wenn klassifiziert wird, dann greift die Prüfung nicht und das Ergebnis wird wie bisher gespeichert.
+
 ### Live-Tests nach Deploy
 - [ ] AK-49 (Live-Test nach Deploy): Angenommen je eine echte Rechnung, ein echter mehrseitiger Kontoauszug, ein echter Vertrag, eine echte Wertpapierabrechnung und ein englisches Dokument auf dem NAS, wenn die Stufe läuft, dann stimmen Typ und Kernfelder bei Stichprobe, der Kontoauszug geht ohne `balance_mismatch` auf, alle Titel und Zusammenfassungen sind Deutsch, und die Dateien tragen den Titel mit Zeitstempel-Präfix.
 - [ ] AK-50 (Live-Test nach Deploy): Angenommen die Stufe arbeitet eine Reihe von Dokumenten ab, wenn parallel im Chat und per Sprache gefragt wird, dann bleibt die Antwortzeit spürbar unverändert.
@@ -258,6 +276,8 @@ Hand-Änderungen nur an einzelnen Feldern (z. B. `fields.amount_gross`, `summary
 - EC-17: Kündigungsbestätigung eines Vertrags → `Contract` (konkrete Vereinbarung mit dem Haushalt).
 - EC-18: Absender nur als chinesischer Personenname ohne bekannte Umschrift → `sender` in Pinyin, Original in `sender_original`.
 - EC-19: Rechnung mit Rabatt- oder Gutschriftposition → Positionen inkl. negativem Betrag; geht die Summe trotzdem nicht auf, nur `line_items_mismatch`, kein Fehler.
+- EC-20: Echte Abrechnung als Scan, die OCR liest ein Zeichen der ISIN falsch und das LLM berichtigt es → Ergebnis wird verworfen, `uncertain: true`. Abhilfe: ISIN im Inhaltsteil von Hand korrigieren, dann läuft `classify` erneut (AK-35).
+- EC-21: Unlesbarer Text, zu dem das LLM eine Abrechnung ohne ISIN erfindet → wird gespeichert, erzeugt aber keine Finanztransaktion, weil diese eine ISIN braucht.
 
 ## Technische Anforderungen
 - Testbar ohne GPU und ohne Produktivsysteme: LLM als OpenAI-kompatibler Fake-Server bzw. Gateway-Mock, Wegwerf-Postgres/Redis, PROJ-115 mit temporärem Git-Repo.
@@ -293,3 +313,6 @@ Hand-Änderungen nur an einzelnen Feldern (z. B. `fields.amount_gross`, `summary
 - Rechnungspositionen: Menge nur bei ausdrücklicher Angabe, Positionsprüfung `line_items_mismatch` analog zur Saldenprüfung (Positionsnummern wurden als Mengen gelesen) (2026-12-02)
 - Einmalige Neuklassifizierung aller ~2.800 Dokumente statt gezielter ~1.050: neue Felder überall einheitlich, Typregel greift auch für falsch als `Document` eingestufte Verträge; ~1–2 Tage Hintergrundlast akzeptiert (2026-12-02)
 - Übernahme der neuen Felder in die Tabellen als eigene Ergänzung von PROJ-119, eigenes Issue (Factory baut je Spec) (2026-12-02)
+- ISIN muss wörtlich im Text stehen, sonst wird die Wertpapierabrechnung ganz verworfen (Pfad „Lücken im Betrieb“): Zu zwei Dateien mit unlesbarem OCR-Text hat das LLM ein Depot samt Käufen erfunden, mit Konfidenz 0,95; sie zählten in der Depotsumme mit. Messung an 201 Abrechnungen: Die ISIN fehlt nur bei den zwei erfundenen; Depotnummer (kam auch im unlesbaren Text vor) und Bruttobetrag (fehlt auch bei echten Vorabpauschalen) taugen nicht als Beleg (2026-12-27)
+- Ganz verwerfen statt nur die ISIN zu leeren: Erfundene Titel und Zusammenfassungen würden sonst in Suche und Wiki gelangen (2026-12-27)
+- Nur Wertpapierabrechnungen: Bei 487 Rechnungen aus Mail-Anhängen fand sich keine erfundene; eine entsprechende Regel hätte vermutlich eine echte Sammelrechnung getroffen (2026-12-27)

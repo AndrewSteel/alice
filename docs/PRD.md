@@ -36,7 +36,7 @@ Ein vollständiger Neuaufbau aller Daten aus den Originalen ist ausdrücklich ak
 | P0 | Quelle-der-Wahrheit-Repo + Quellen-Register — Git-versionierter NAS-Ordner, Markdown-/Frontmatter-Format, Register aller Quellen mit Verarbeitungszustand (PROJ-115) | 4.1 | Deployed |
 | P0 | Datei-Erkennung — Scan, Hash/Dedup, Verschieben/Umbenennen/Löschen; ersetzt Scanner, Path-Worker, Lifecycle, Reconcile (PROJ-116) | 4.1 | Deployed |
 | P0 | Text-Extraktion → Quell-Markdown — Text mit Seitenmarken ohne Kürzung, OCR je Seite, alle Office-Formate (PROJ-117) | 4.1 | Deployed |
-| P0 | Klassifizierung + Feldextraktion ins Frontmatter, deutsche Zusammenfassung (PROJ-118) | 4.1 | Deployed |
+| P0 | Klassifizierung + Feldextraktion ins Frontmatter, deutsche Zusammenfassung (PROJ-118) | 4.1 | Planned |
 | P0 | Strukturierte Dokumentdaten in PostgreSQL, abgeleitet aus der Quell-Markdown (PROJ-119) | 4.1 | Deployed |
 | P0 | Neuaufbau + Vollständigkeitsabgleich (PROJ-120) | 4.1 | Deployed |
 | P1 | ETL-Status-Ansicht (Admin, WebApp) (PROJ-122) | 4.1 | Deployed |
@@ -81,7 +81,7 @@ Ein vollständiger Neuaufbau aller Daten aus den Originalen ist ausdrücklich ak
 | P2 | Modell-Warmup im LLM-Gateway (PROJ-141) | 4.5 | Verworfen |
 | P2 | Finanzdaten im ETL — Wertpapierabrechnungen zu Depot-, Instrument- und Transaktionsdaten (PROJ-173) | 4.5 | Deployed |
 | P2 | Kurs-Service — aktuelle Kurse und Schlusskurse, Anbieter austauschbar (PROJ-178) | 4.5 | Deployed |
-| P2 | Finanz-API als Service mit Anmeldung (PROJ-174) | 4.5 | Planned |
+| P2 | Finanz-API als Service mit Anmeldung (PROJ-174) | 4.5 | Deployed |
 | P2 | Finanz-Seite in der WebApp (PROJ-175) | 4.5 | Roadmap |
 | P2 | Prüfbedarf in der ETL-Status-Ansicht — inhaltliche Merker wie `balance_mismatch`, `amount_mismatch` (PROJ-176) | 4.5 | Roadmap |
 | P2 | n8n-Abschaltung + Altbestand aufräumen (PROJ-142) | 4.5 | Roadmap |
