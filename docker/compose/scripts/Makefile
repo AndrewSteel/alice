@@ -19,6 +19,7 @@ STACKS ?= \
   communication/alice-tts \
   communication/alice-wiki-view \
   communication/alice-session-api \
+  communication/alice-finance-api \
   mcps/ha-mcp \
   agent/alice-agent \
   tools/alice-google-connect \
