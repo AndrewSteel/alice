@@ -148,6 +148,8 @@ class Result:
     ocr_pages: list[int] = field(default_factory=list)
     method: str = "text"
     password_id: int | None = None  # entry of the PDF password list that opened the file (PROJ-155)
+    music: bool = False  # PROJ-181: the text layer shows notation symbols or a notation font
+    first_image: bytes | None = None  # PROJ-181: JPEG of the first page / first embedded image (candidates only)
 
     @property
     def empty(self) -> bool:

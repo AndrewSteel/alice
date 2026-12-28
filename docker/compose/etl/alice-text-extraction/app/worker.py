@@ -16,6 +16,7 @@ from .config import Settings
 from .errors import PermanentError, TransientError
 from .extractor import Extractor
 from .formats import office
+from .sheet.vision import AnswerUnusable, GatewayUnavailable, Preempted
 from .registry import (RegistryClient, RegistryConflict, RegistryError, RegistryKeyProblem,
                        RegistryUnavailable)
 from .text import Result, detect_language
@@ -23,6 +24,7 @@ from .text import Result, detect_language
 logger = logging.getLogger("alice-text-extraction")
 
 FOUND, MISSING, NAS_DOWN = "found", "missing", "nas_down"
+REGISTER_MAX_ATTEMPTS = 5  # the 5th failed attempt is final (PROJ-115)
 
 
 def empty_content(path: str) -> str:
@@ -30,8 +32,12 @@ def empty_content(path: str) -> str:
 
 
 class Worker:
-    def __init__(self, settings: Settings, registry: RegistryClient, extractor: Extractor):
+    def __init__(self, settings: Settings, registry: RegistryClient, extractor: Extractor, sheet=None):
         self.s = settings
+        self.sheet = sheet  # PROJ-181: sheet music recognition (None: off)
+        self.gateway_paused_until = 0.0
+        self.gateway_reason = ""
+        self.last_claim_empty = False
         self.registry = registry
         self.extractor = extractor
         self.active: dict[str, dict] = {}  # source id -> {"started", "progress", "task"}
@@ -57,7 +63,14 @@ class Worker:
             warnings.append(f"Register pausiert: {self.repo_paused_reason}")
         if self.nas_paused_until > time.monotonic():
             warnings.append(f"NAS nicht erreichbar, Extraktion pausiert: {self.nas_reason}")
+        if self.gateway_paused_until > time.monotonic():
+            warnings.append(f"LLM-Gateway nicht verfügbar, Extraktion pausiert: {self.gateway_reason}")
         return errors, warnings
+
+    @property
+    def idle(self) -> bool:
+        """Nothing in work and the last claim found no work: the trial run over the existing documents may go on."""
+        return not self.active and self.last_claim_empty
 
     def _registry_down(self, exc: Exception) -> None:
         if self.registry_down_since is None:
@@ -120,6 +133,9 @@ class Worker:
         if self.nas_paused_until > time.monotonic():
             await asyncio.sleep(min(self.s.poll_seconds, self.nas_paused_until - time.monotonic()))
             return 0
+        if self.gateway_paused_until > time.monotonic():  # a candidate waits for the gateway, no failed attempt
+            await asyncio.sleep(min(self.s.poll_seconds, self.gateway_paused_until - time.monotonic()))
+            return 0
         try:
             res = await self.registry.claim(free)
         except (RegistryUnavailable, RegistryError) as exc:
@@ -135,10 +151,12 @@ class Worker:
             return 0
         self.repo_paused_reason = ""
         items = res.get("items") or []
+        self.last_claim_empty = not items
         for item in items:
             sid = item["source_id"]
             entry = {"started": time.time(), "progress": "übernommen", "title": item.get("title"),
-                     "rebuild": bool(item.get("rebuild"))}  # flagged work (re-read, rebuild): batch commits
+                     "rebuild": bool(item.get("rebuild")), "hash": item.get("hash"),
+                     "attempts": item.get("attempts") or 0}  # flagged work (re-read, rebuild): batch commits
             entry["task"] = asyncio.create_task(self.process(item, entry))
             self.active[sid] = entry
         if not items:
@@ -181,6 +199,8 @@ class Worker:
     async def process(self, item: dict, entry: dict | None = None) -> str:
         sid, token = item["source_id"], item["token"]
         entry = entry if entry is not None else {}
+        entry.setdefault("hash", item.get("hash"))
+        entry.setdefault("attempts", item.get("attempts") or 0)
         hb = asyncio.create_task(self._heartbeat(sid, token))
         try:
             return await self._process(sid, token, entry)
@@ -247,12 +267,46 @@ class Worker:
             logger.exception("Unexpected error while extracting %s", sid)
             return await self._transient(sid, token, f"Unerwarteter Fehler: {exc.__class__.__name__}: {exc}"[:500])
 
+        outcome = None
+        if self.sheet is not None:
+            try:
+                entry["progress"] = "Notenblatt-Prüfung"
+                outcome = await self.sheet.examine(sid, entry.get("hash"), path, result, src)
+            except Preempted:
+                logger.info("Sheet music check of %s aborted for a chat request, handed back", sid)
+                await self._finish(self.registry.release, sid, token)
+                self.stats["released"] += 1
+                return "released"
+            except GatewayUnavailable as exc:
+                if self.gateway_paused_until <= time.monotonic():
+                    logger.warning("LLM gateway unavailable (%s); work released, pausing for %ss", exc,
+                                   self.s.sheet_retry_seconds)
+                self.gateway_reason = str(exc)
+                self.gateway_paused_until = time.monotonic() + self.s.sheet_retry_seconds
+                await self._finish(self.registry.release, sid, token)
+                self.stats["released"] += 1
+                return "released"
+            except AnswerUnusable as exc:
+                if (entry.get("attempts") or 0) + 1 >= REGISTER_MAX_ATTEMPTS:
+                    # last attempt: the document goes on as without the recognition (AK-28)
+                    logger.warning("Sheet music check of %s unusable until the last attempt (%s); "
+                                   "extracted as before", sid, exc)
+                else:
+                    return await self._transient(sid, token, f"Notenblatt-Prüfung: {exc}"[:500])
+            self.gateway_reason = ""
         content = result.markdown()
         language = None if result.empty else detect_language(content, self.s.language_min_chars)
         if result.empty:
             content = empty_content(path)
         fields = {"extraction": {"method": result.method, "ocr_pages": result.ocr_pages, "empty": result.empty},
                   "language": language}
+        if outcome is not None and outcome.verdict is not None:
+            content = outcome.content
+            fields["extraction"]["empty"] = False
+            fields["language"] = detect_language(content, self.s.language_min_chars)
+            fields["sheet_music"] = outcome.value
+        elif outcome is not None and outcome.clear:
+            fields["sheet_music"] = None  # was rewritten before, is a normal document now (AK-23)
         entry["progress"] = "schreiben"
         try:
             await self.registry.write(sid, fields=fields, content=content,
@@ -270,6 +324,8 @@ class Worker:
                 await self.registry.pdf_password_used(sid, result.password_id)
             except Exception as exc:  # only the counter/event is missing; the document is fine
                 logger.warning("Could not report the used PDF password of %s: %s", sid, exc.__class__.__name__)
+        if outcome is not None:
+            await self.sheet.remember(sid, entry.get("hash"), outcome)
         await self._finish(self.registry.done, sid, token)
         self.stats["done"] += 1
         logger.info("Extracted %s (%s%s)", sid, result.method, ", empty" if result.empty else "")

@@ -37,6 +37,18 @@ class Settings:
     postgres_dsn: str = ""
     reread_page: int = 200
     reread_pause_seconds: float = 30
+    # sheet music recognition (PROJ-181)
+    gateway_url: str = "http://alice-llm-gateway:8011"
+    gateway_key: str = ""
+    sheet_model: str = ""
+    sheet_timeout_seconds: float = 300
+    sheet_retry_seconds: float = 60
+    sheet_max_tokens: int = 1024
+    sheet_readable_min_ratio: float = 0.6
+    sheet_image_max_side: int = 1600
+    sheet_scan_pause_seconds: float = 5
+    sheet_scan_page: int = 50
+    sheet_scan_attempts: int = 3
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -73,5 +85,16 @@ class Settings:
             postgres_dsn=env.get("POSTGRES_DSN", ""),
             reread_page=max(1, num("EXTRACT_REREAD_PAGE", d.reread_page, int)),
             reread_pause_seconds=num("EXTRACT_REREAD_PAUSE_SECONDS", d.reread_pause_seconds),
+            gateway_url=(env.get("LLM_GATEWAY_URL") or d.gateway_url).rstrip("/"),
+            gateway_key=env.get("LLM_GATEWAY_KEY") or "",
+            sheet_model=env.get("SHEET_MODEL") or "",
+            sheet_timeout_seconds=num("SHEET_LLM_TIMEOUT_SECONDS", d.sheet_timeout_seconds),
+            sheet_retry_seconds=num("SHEET_LLM_RETRY_SECONDS", d.sheet_retry_seconds),
+            sheet_max_tokens=num("SHEET_MAX_TOKENS", d.sheet_max_tokens, int),
+            sheet_readable_min_ratio=num("SHEET_READABLE_MIN_RATIO", d.sheet_readable_min_ratio),
+            sheet_image_max_side=max(256, num("SHEET_IMAGE_MAX_SIDE", d.sheet_image_max_side, int)),
+            sheet_scan_pause_seconds=num("SHEET_SCAN_PAUSE_SECONDS", d.sheet_scan_pause_seconds),
+            sheet_scan_page=max(1, num("SHEET_SCAN_PAGE", d.sheet_scan_page, int)),
+            sheet_scan_attempts=max(1, num("SHEET_SCAN_ATTEMPTS", d.sheet_scan_attempts, int)),
         )
         return s

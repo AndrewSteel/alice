@@ -2386,3 +2386,26 @@ CREATE TABLE IF NOT EXISTS alice.text_extraction_state (
 ALTER TABLE alice.text_extraction_state ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS text_extraction_state_all ON alice.text_extraction_state;
 CREATE POLICY text_extraction_state_all ON alice.text_extraction_state FOR ALL USING (TRUE) WITH CHECK (TRUE);
+
+-- 31. SHEET MUSIC RECOGNITION (PROJ-181): result per source, markers in alice.text_extraction_state.
+-- Also available as sql/migrations/2026-12-28_PROJ-181_sheet_music.sql.
+CREATE TABLE IF NOT EXISTS alice.sheet_music_scan (
+    source_id     VARCHAR(12)  PRIMARY KEY,
+    file_hash     VARCHAR(128),                     -- hash of the original when it was looked at; another hash = result void
+    verdict       TEXT         CHECK (verdict IN ('sheet', 'not_sheet', 'no_candidate')),
+    details       JSONB,                            -- recognised details, model, file name
+    old_title     TEXT,
+    new_title     TEXT,
+    pages_removed INTEGER,
+    pages_kept    INTEGER,
+    excluded      BOOLEAN      NOT NULL DEFAULT FALSE,
+    attempts      INTEGER      NOT NULL DEFAULT 0,
+    last_error    TEXT,
+    scanned_at    TIMESTAMPTZ,
+    rewritten_at  TIMESTAMPTZ,
+    updated_at    TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_sheet_music_scan_sheet ON alice.sheet_music_scan(source_id) WHERE verdict = 'sheet';
+ALTER TABLE alice.sheet_music_scan ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS sheet_music_scan_all ON alice.sheet_music_scan;
+CREATE POLICY sheet_music_scan_all ON alice.sheet_music_scan FOR ALL USING (TRUE) WITH CHECK (TRUE);

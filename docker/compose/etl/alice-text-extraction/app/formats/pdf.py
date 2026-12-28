@@ -6,6 +6,7 @@ import os
 from typing import Callable
 
 from ..errors import PermanentError
+from ..sheet import probe
 from ..text import Result, Section, clean_ocr_text, text_layer_usable, text_quality, tidy
 
 logger = logging.getLogger("alice-text-extraction.pdf")
@@ -51,7 +52,8 @@ def _blank(page) -> bool:
 
 
 def extract_pdf(path: str, *, ocr: OcrFn, dpi: int, min_chars: int, min_quality: float,
-                progress: Progress | None = None, passwords: Passwords | None = None) -> Result:
+                progress: Progress | None = None, passwords: Passwords | None = None,
+                image_side: int | None = None) -> Result:
     import pymupdf
 
     _check_complete(path)
@@ -71,7 +73,10 @@ def extract_pdf(path: str, *, ocr: OcrFn, dpi: int, min_chars: int, min_quality:
                 progress(f"Seite {n}/{total}")
             try:
                 page = doc.load_page(i)
-                text = tidy(page.get_text("text", sort=False))
+                raw = page.get_text("text", sort=False)
+                text = tidy(raw)
+                if i < probe.PAGES_CHECKED and not result.music:
+                    result.music = probe.page_has_music(page, raw)
             except Exception as exc:
                 raise PermanentError(f"PDF ist beschädigt: Seite {n} nicht lesbar ({exc.__class__.__name__})") from None
             if text_layer_usable(text, min_chars, min_quality):
@@ -93,6 +98,11 @@ def extract_pdf(path: str, *, ocr: OcrFn, dpi: int, min_chars: int, min_quality:
             result.method = "mixed"
         elif result.ocr_pages or (ocr_tried and not text_pages):
             result.method = "ocr"
+        if image_side and total and (result.method in ("ocr", "mixed") or result.music):
+            try:  # first page for the sheet music recognition (PROJ-181); a failure only means: not shown
+                result.first_image = probe.render_page(doc.load_page(0), image_side)
+            except Exception as exc:
+                logger.warning("First page could not be rendered: %s", exc.__class__.__name__)
         return result
     finally:
         doc.close()

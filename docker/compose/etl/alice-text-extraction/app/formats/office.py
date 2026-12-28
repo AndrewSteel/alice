@@ -458,7 +458,21 @@ def slides_to_result(pptx_path: str) -> Result:
 IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff")
 
 
-def _ocr_embedded_images(html_path: str, ocr: Callable[[bytes, int], str]) -> Result:
+def first_embedded_image(html_path: str, image_side: int) -> bytes | None:
+    """First embedded image of the converted text document as JPEG (PROJ-181), None without images."""
+    from ..sheet.probe import to_jpeg
+
+    folder = os.path.dirname(html_path)
+    for name in sorted(n for n in os.listdir(folder) if n.lower().endswith(IMAGE_SUFFIXES)):
+        try:
+            with open(os.path.join(folder, name), "rb") as f:
+                return to_jpeg(f.read(), image_side)
+        except Exception:
+            continue
+    return None
+
+
+def _ocr_embedded_images(html_path: str, ocr: Callable[[bytes, int], str], image_side: int | None = None) -> Result:
     """A text document without text but with images: the converter wrote the embedded images next to
     the HTML file; read them by OCR (only for such documents, never when the document has text)."""
     folder = os.path.dirname(html_path)
@@ -472,11 +486,13 @@ def _ocr_embedded_images(html_path: str, ocr: Callable[[bytes, int], str]) -> Re
             result.sections.append(Section(None, text))
     if result.ocr_pages:
         result.method = "ocr"
+        if image_side:
+            result.first_image = first_embedded_image(html_path, image_side)
     return result
 
 
 def extract_office(path: str, ext: str, *, convert: Converter, timeout: float,
-                   ocr: Callable[[bytes, int], str] | None = None) -> Result:
+                   ocr: Callable[[bytes, int], str] | None = None, image_side: int | None = None) -> Result:
     precheck(path, ext)
     kind = group(ext)
     found = content_group(path)
@@ -491,7 +507,7 @@ def extract_office(path: str, ext: str, *, convert: Converter, timeout: float,
         if looks_binary(result.sections[0].body):
             result.sections[0].body = ""
         if result.empty and ocr is not None:
-            result = _ocr_embedded_images(html_path, ocr)
+            result = _ocr_embedded_images(html_path, ocr, image_side)
         return result
     if kind == "sheet":
         return sheets_to_result(convert(path, "xlsx", timeout))
