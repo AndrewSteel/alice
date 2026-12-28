@@ -59,7 +59,10 @@ Das Feature hat keine Oberfläche. Getestet wird mit temporären Dateien als „
 
 ### Ausrichtung und Schrift (jede OCR-Seite)
 - Vor der OCR wird für **jede Seite einzeln** erkannt, ob sie um 90, 180 oder 270 Grad gedreht ist und in welcher Schrift sie überwiegend geschrieben ist. Das gilt auch für eingebettete Bilder, die per OCR gelesen werden.
-- **Ausrichtung:** Bei sicherem Ergebnis (Schwelle konfigurierbar) wird die Seite für die OCR aufrecht gedreht. Ist das Ergebnis unsicher oder nicht möglich (z. B. Bauplan, Noten, fast leere Seite), wird sie wie bisher ungedreht gelesen; das ist kein Fehler.
+- **Ausrichtung:** Schlägt die Erkennung mit ausreichender Sicherheit (Schwelle konfigurierbar) eine Drehung vor, wird die Seite in **beiden Lagen** gelesen: ungedreht und wie vorgeschlagen gedreht. Das gilt für jeden Drehwinkel (90, 180 und 270 Grad) und auch bei sehr hoher Sicherheit der Erkennung.
+- **Vergleich beider Lagen:** Der gedrehte Text wird nur übernommen, wenn er deutlich mehr lesbaren Text enthält als der ungedrehte (Abstand konfigurierbar). Bei Gleichstand, kleinem Unterschied oder wenn beide Lagen keinen lesbaren Text ergeben, gilt der ungedrehte Text. Lesbar heißt: echte Wörter bzw. bei chinesischer Schrift zusammenhängender chinesischer Text; die bloße Menge an Zeichen zählt nicht, denn auch eine falsch gedrehte Seite liefert viele Zeichen.
+- In den Inhaltsteil kommt immer nur der Text einer Lage, nie beide.
+- Ohne Vorschlag, bei unsicherem Ergebnis oder wenn die Erkennung nicht möglich ist (z. B. fast leere Seite), wird die Seite wie bisher nur einmal und ungedreht gelesen; das ist kein Fehler.
 - **Schrift:** Seiten in chinesischer Schrift werden mit Chinesisch (vereinfacht), Deutsch und Englisch gelesen, damit auch lateinische Briefköpfe und Namen erhalten bleiben. Alle übrigen Seiten werden wie bisher nur mit Deutsch und Englisch gelesen.
 - Die Bereinigung des OCR-Texts entfernt chinesische Schriftzeichen nicht.
 - Das Original auf dem NAS wird nie gedreht oder verändert.
@@ -107,6 +110,7 @@ Das Feature hat keine Oberfläche. Getestet wird mit temporären Dateien als „
 - Das läuft im Hintergrund, neue Dokumente haben Vorrang. Es ist nach einem Neustart fortsetzbar und schreibt Sammel-Commits.
 - Nur `extract` wird dafür zurückgesetzt. `classify` und die weiteren Stufen laufen nur neu, wenn sich der Inhaltsteil ändert (wie AK-31).
 - Felder in `manual` bleiben geschützt. Quellen mit `content` in `manual`, gelöschte Quellen und Quellen auf `failed_permanent` werden nicht zurückgesetzt.
+- **Zweites Neulesen (2026-12-28):** Nach dem Deploy des Vergleichs beider Lagen läuft dasselbe Neulesen noch einmal für alle Dokumente mit OCR-Seiten, auch wenn das erste bereits abgeschlossen ist. Es gelten dieselben Regeln, und auch dieser Lauf wiederholt sich bei weiteren Starts nicht.
 
 ## Außerhalb des Umfangs
 - Erkennen von Dateien, Hash/Dedup, Verschieben/Umbenennen/Löschen (PROJ-116)
@@ -197,6 +201,16 @@ Das Feature hat keine Oberfläche. Getestet wird mit temporären Dateien als „
 - [ ] AK-55 (Live-Test nach Deploy): Angenommen das einmalige Neulesen und die Folgestufen sind abgeschlossen, wenn der Mensch die sechs bekannten gedrehten Textdokumente und die fünf bekannten chinesischen Dokumente prüft, dann ist ihr Text lesbar und ihre Titel passen zum Inhalt; bei einer Stichprobe von zehn aufrechten deutschen Scans ist der Text nicht schlechter als vorher.
 - [ ] AK-56 (Live-Test nach Deploy): Angenommen ein echter chinesischer Papier-Scan, einmal aufrecht und einmal quer eingelegt, wenn er extrahiert und klassifiziert ist, dann ist der Text in beiden Fällen überwiegend richtig, und Titel und Zusammenfassung sind deutsch und passen zum Inhalt.
 
+### Vergleich beider Lagen (2026-12-28)
+- [ ] AK-57: Angenommen eine aufrechte Seite, für die die Erkennung fälschlich eine Drehung vorschlägt, wenn sie gelesen wird, dann steht der Text der ungedrehten Lage im Inhaltsteil; geprüft für 90, 180 und 270 Grad und auch bei sehr hoher Sicherheit der Erkennung.
+- [ ] AK-58: Angenommen eine tatsächlich um 90, 180 oder 270 Grad gedrehte Textseite, für die die Erkennung die richtige Drehung vorschlägt, wenn sie gelesen wird, dann steht der Text der gedrehten Lage im Inhaltsteil, auch wenn die Sicherheit nur knapp über der Schwelle liegt.
+- [ ] AK-59: Angenommen beide Lagen ergeben etwa gleich viel oder gar keinen lesbaren Text, wenn verglichen wird, dann gilt der ungedrehte Text; der Inhaltsteil enthält nie den Text beider Lagen.
+- [ ] AK-60: Angenommen die falsche Lage liefert mehr Zeichen, aber nur Zeichensalat, und die richtige Lage weniger, aber echte Wörter, wenn verglichen wird, dann gewinnt die richtige Lage; dasselbe gilt für eine chinesische Seite.
+- [ ] AK-61: Angenommen eine Seite ohne Vorschlag oder mit unsicherem Ergebnis, wenn sie gelesen wird, dann läuft genau eine OCR (Test-Mock zählt die Aufrufe).
+- [ ] AK-62: Angenommen die OCR der gedrehten Lage schlägt fehl oder überschreitet die verbleibende Zeit, während die ungedrehte gelungen ist, wenn die Seite abgeschlossen wird, dann gilt der ungedrehte Text, und die Stufe endet ohne Fehler.
+- [ ] AK-63: Angenommen ein System, in dem das erste Neulesen bereits abgeschlossen ist, wenn der Dienst nach dem Deploy startet, dann werden alle Dokumente mit `extraction.method` `ocr` oder `mixed` genau einmal erneut zurückgesetzt; ein weiterer Start setzt nichts zurück, und AK-54 sowie die Ausnahmen aus AK-53 gelten unverändert.
+- [ ] AK-64 (Live-Test nach Deploy): Angenommen das zweite Neulesen und die Folgestufen sind abgeschlossen, wenn die sieben Dokumente mit falsch gedrehten Seiten (`d3wwpkkafyol`, `a3owa9nk4wbr`, `8054sjknyxwo`, `7nlwiluxg0n9`, `8ohnagopyhua`, `opy1buqmm2k4`, `pd67gkwrrqri`) geprüft werden, dann ist ihr Text nicht schlechter als vor dem ersten Neulesen, und die Titel von `d3wwpkkafyol` und `a3owa9nk4wbr` nennen wieder das jeweilige Musikstück; die Dokumente aus AK-55 bleiben lesbar.
+
 ## Edge Cases
 - EC-1: PDF mit Textebene, die offensichtlich Müll ist (falsches Encoding) → Seite gilt als „ohne brauchbare Textebene“ und geht an die OCR.
 - EC-2: PDF mit Text und eingebettetem Scan auf derselben Seite → die Textebene gewinnt, die Seite wird nicht per OCR gelesen (kein Doppeln).
@@ -218,6 +232,8 @@ Das Feature hat keine Oberfläche. Getestet wird mit temporären Dateien als „
 - EC-18: Seite in traditionellem Chinesisch → wird als chinesische Schrift mit dem Paket für vereinfachtes Chinesisch gelesen; das Ergebnis kann Fehler enthalten, kein Fehler der Stufe.
 - EC-19: Überwiegend deutsche Seite mit einzelnen chinesischen Zeichen (z. B. Name) → wird als deutsche Seite gelesen; die chinesischen Zeichen können fehlen.
 - EC-20: Seite, deren PDF-Drehung schon gesetzt ist → sie wird so beurteilt, wie sie angezeigt wird, und nicht doppelt gedreht.
+- EC-21: Notenblatt oder handschriftlich ausgefülltes Formular, für das die Erkennung eine falsche Drehung vorschlägt → der Vergleich behält die ungedrehte Lage.
+- EC-22: Seite im Querformat, die im Hochformat eingescannt wurde → Drehung um 90 bzw. 270 Grad; der gedrehte Text gewinnt den Vergleich.
 
 ## Technische Anforderungen
 - Testbar ohne NAS und ohne GPU: temporäre Dateien als Originale, Wegwerf-Postgres/Redis, PROJ-115 mit temporärem Git-Repo; OCR und LibreOffice dürfen in Tests durch kleine Fakes/Testdateien ersetzt werden, solange die Logik (OCR je Seite, Fehlerarten, Zeitüberschreitung) geprüft wird.
@@ -227,7 +243,7 @@ Das Feature hat keine Oberfläche. Getestet wird mit temporären Dateien als „
 - Kein LLM, keine GPU-Last durch diese Stufe außer der OCR, soweit sie GPU nutzt; kein Aufruf von `alice-llm-gateway`.
 - Schnittstelle nur intern im Docker-Netz, keine nginx-Route.
 - Keine neue Queue-/Event-Infrastruktur.
-- Ausrichtungs- und Schrifterkennung ohne LLM und ohne GPU; ihre Dauer zählt zur Zeitgrenze je Seite. Schwelle und OCR-Sprachen konfigurierbar.
+- Ausrichtungs- und Schrifterkennung ohne LLM und ohne GPU; ihre Dauer und die zweite OCR beim Vergleich beider Lagen zählen zur Zeitgrenze je Seite. Schwelle, Abstand beim Vergleich und OCR-Sprachen konfigurierbar. Der Vergleich läuft ohne LLM.
 - Keine echten Pfade, Hostnamen oder personenbezogenen Daten im Code oder in Testdaten.
 
 ## Offene Fragen
@@ -253,3 +269,7 @@ Das Feature hat keine Oberfläche. Getestet wird mit temporären Dateien als „
 - Buchstaben aller Schriften zählen als lesbare Textebene: Fünf chinesische PDFs (61 Seiten) hatten einwandfreien Text, der verworfen und durch unbrauchbaren OCR-Text ersetzt wurde (2026-12-27)
 - Chinesische OCR, obwohl bisher kein chinesischer Papier-Scan im Bestand gefunden wurde: deutsch-chinesischer Haushalt, erst ein Bruchteil der Dokumente ist eingelesen. Nur auf Seiten in chinesischer Schrift, damit deutsche Seiten nicht schlechter gelesen werden (2026-12-27)
 - Einmaliges Neulesen aller Dokumente mit OCR-Seiten statt nur der bekannten Fälle: Gedrehte Seiten im Inneren von Dokumenten und Scans, die nur auf dem NAS liegen, wurden nicht geprüft; die Folgestufen laufen nur bei geändertem Inhalt, das hält die LLM-Last klein (2026-12-27)
+- Vergleich beider Lagen statt Vertrauen auf die Erkennung (Pfad „Lücken im Betrieb“, ersetzt „nur bei sicherem Ergebnis drehen“): Der Live-Test zu AK-55 zeigte Fehldrehungen, vor allem bei Noten und Handschrift. Von rund 80 gedrehten Seiten verloren 8 dadurch lesbaren Text. Eine höhere Schwelle trennt nicht: Eine richtige Drehung hatte die Sicherheit 2,0, eine falsche 11,4 (2026-12-28)
+- Vergleich für alle Drehwinkel, nicht nur 180 Grad: 7 der 8 schädlichen Fehldrehungen waren 180 Grad, eine 270 Grad; zugleich stehen einige Scans wirklich auf dem Kopf, 180 Grad darf also nicht ausgeschlossen werden (2026-12-28)
+- Im Zweifel ungedreht: Ohne klaren Gewinn bleibt der Text so, wie er vor der Erweiterung gelesen wurde (2026-12-28)
+- Zweites Neulesen aller Dokumente mit OCR-Seiten statt nur der sieben bekannten: Es ist nicht gespeichert, welche Seiten gedreht wurden, und nicht alle Seiten wurden geprüft; das erste Neulesen dauerte unter zwei Stunden im Hintergrund (2026-12-28)
