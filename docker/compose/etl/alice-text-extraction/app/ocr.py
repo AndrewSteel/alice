@@ -36,24 +36,33 @@ def parse_osd(text: str) -> dict:
     return out
 
 
-_WORD = re.compile(r"[^\W\d_]{3,24}")
-_VOWEL = re.compile(r"[aeiouyäöüáéíóúàèìòùâêîôûæøåœ]", re.I)
+_WORD = re.compile(r"[A-Za-zÀ-ÖØ-öø-ÿ]{3,24}")
+_VOWEL = re.compile(r"[aeiouyäöüáéíóúàèìòùâêîôû]", re.I)
 _CONSONANTS = re.compile(r"[bcdfghjklmnpqrstvwxzßç]{5,}", re.I)
 _HAN = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff]{2,}")
+# Frequent function words (German, English, French, Spanish, Italian): upside-down or sideways text yields
+# letter salad that rarely contains them, real text does in every paragraph.
+_COMMON = frozenset("""der die das und ist nicht ein eine einer einen mit von für auf den dem des sich auch wir sie ich
+ bei nach wie aus oder wird werden sind haben hat sehr zum zur über unter noch nur aber wenn dass dies diese
+ the and for that with this are was were have has from not you your will can all any our their which
+ les des est une pour que dans qui par sur pas plus avec nous vous
+ los las del por con una para que como más pero sus
+ della che per con sono non una gli alla nel
+""".split())
 
 
 def readable_score(text: str) -> int:
     """Amount of readable text: letters in real-looking words plus Chinese characters in connected runs.
     The raw number of characters does not count: a wrongly rotated page yields many characters, but
-    mostly salad (no vowels, long consonant runs, single letters)."""
+    mostly salad (no vowels, long consonant runs, wild capitalisation). Frequent function words count triple."""
     score = sum(len(m.group()) for m in _HAN.finditer(text))
     for m in _WORD.finditer(text):
         w = m.group()
-        if _HAN.fullmatch(w):
-            continue
-        if w.isascii() or w.isalpha():
-            if (_VOWEL.search(w) or _HAN.search(w)) and not _CONSONANTS.search(w) and not _HAN.search(w):
-                score += len(w)
+        if w.lower() in _COMMON:
+            score += 3 * len(w)
+        elif (w.islower() or (w[0].isupper() and w[1:].islower())) and _VOWEL.search(w) \
+                and not _CONSONANTS.search(w):
+            score += len(w)
     return score
 
 
