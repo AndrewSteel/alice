@@ -85,7 +85,7 @@ docker/compose/infra/nginx/html/finance_upload/
 docker/compose/infra/nginx/html/
 
 # Financial Service - Artefakte
-finance/
+/finance/
 
 # Lokale Konfigurationen
 config.local.json
