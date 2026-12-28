@@ -5,6 +5,11 @@ from __future__ import annotations
 import httpx
 
 
+# uvicorn closes idle connections after 5 s, the same time httpx keeps them by default and the page
+# polls every 5 s: a request could hit a connection being closed. Drop idle ones well before that.
+LIMITS = httpx.Limits(max_connections=100, max_keepalive_connections=20, keepalive_expiry=2)
+
+
 class Unavailable(Exception):
     """Service not reachable (or answering 5xx)."""
 
@@ -25,7 +30,7 @@ class Rejected(Exception):
 class Client:
     def __init__(self, service: str, base_url: str, timeout: float, client: httpx.AsyncClient | None = None):
         self.service = service
-        self.http = client or httpx.AsyncClient(base_url=base_url, timeout=timeout)
+        self.http = client or httpx.AsyncClient(base_url=base_url, timeout=timeout, limits=LIMITS)
 
     async def close(self) -> None:
         await self.http.aclose()
