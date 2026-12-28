@@ -224,3 +224,9 @@ Deploy-Schritte für den Menschen:
 **Annahmen:** Schwelle 15 Zeichen und Faktor 1.5 sind Startwerte; sie sind konfigurierbar und am Live-Test (AK-64) nachzujustieren. Die Heuristik erkennt Zeichensalat, keine Rechtschreibung. Ein Wertepaar in `ocr.py` genügt, keine neuen Dienste.
 
 **Deploy:** Container `alice-text-extraction` neu bauen; keine Migration. Beim Start läuft das zweite Neulesen im Hintergrund (etwa zwei Stunden). Danach AK-64 mit den sieben Dokumenten prüfen.
+
+### Deployment Erweiterung Lagenvergleich (2026-12-28)
+
+Von `dev` (PR #123), durch den Nutzer: Compose-Sync, Rebuild `alice-text-extraction`. Das zweite Neulesen hat 867 Quellen freigegeben; laut ETL-Status abgearbeitet.
+
+**AK-64: nicht bestanden bei den Titeln (Nutzer, 2026-12-28).** `d3wwpkkafyol` und `a3owa9nk4wbr` sind Notenblätter und haben weiter falsche Titel. Auch bei anderen Notenblättern ist der OCR-Text unbrauchbar. Ursache ist nicht die Ausrichtung (`d3wwpkkafyol` ist aufrecht), sondern dass OCR Notenlinien nicht lesen kann. Gelöst wird das mit PROJ-181 (Notenblätter erkennen); PROJ-117 gilt mit dieser bekannten Lücke als abgeschlossen. Zu den übrigen fünf Dokumenten aus AK-64 liegt kein Ergebnis vor.

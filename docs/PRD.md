@@ -35,7 +35,7 @@ Ein vollständiger Neuaufbau aller Daten aus den Originalen ist ausdrücklich ak
 | P0 | Rollenmodell Haushalt — `admin`/`haushalt`/`guest`, Rechte je Dokumenttyp und Postfach entfallen, `child` gestrichen (PROJ-121) | 4.1 | Deployed |
 | P0 | Quelle-der-Wahrheit-Repo + Quellen-Register — Git-versionierter NAS-Ordner, Markdown-/Frontmatter-Format, Register aller Quellen mit Verarbeitungszustand (PROJ-115) | 4.1 | Deployed |
 | P0 | Datei-Erkennung — Scan, Hash/Dedup, Verschieben/Umbenennen/Löschen; ersetzt Scanner, Path-Worker, Lifecycle, Reconcile (PROJ-116) | 4.1 | Deployed |
-| P0 | Text-Extraktion → Quell-Markdown — Text mit Seitenmarken ohne Kürzung, OCR je Seite, alle Office-Formate (PROJ-117) | 4.1 | Planned |
+| P0 | Text-Extraktion → Quell-Markdown — Text mit Seitenmarken ohne Kürzung, OCR je Seite, alle Office-Formate (PROJ-117) | 4.1 | Deployed |
 | P0 | Klassifizierung + Feldextraktion ins Frontmatter, deutsche Zusammenfassung (PROJ-118) | 4.1 | Deployed |
 | P0 | Strukturierte Dokumentdaten in PostgreSQL, abgeleitet aus der Quell-Markdown (PROJ-119) | 4.1 | Deployed |
 | P0 | Neuaufbau + Vollständigkeitsabgleich (PROJ-120) | 4.1 | Deployed |
@@ -90,6 +90,7 @@ Ein vollständiger Neuaufbau aller Daten aus den Originalen ist ausdrücklich ak
 | P2 | Wiki-Nachlauf mit Bestand — Zuordnung gegen das gefüllte Wiki prüfen (PROJ-146) | 4.6 | Roadmap |
 | P3 | Fehlertexte der WebApp über i18n (PROJ-177) | 4.6 | Roadmap |
 | P2 | Zugänge im Depot nachtragen (PROJ-179) | 4.6 | Roadmap |
+| P2 | Notenblätter erkennen — Titel und Komponist über das Vision-Modell statt OCR (PROJ-181) | 4.6 | Roadmap |
 | P2 | Depot und Kurse im Chat — Kurs, Bestand und Depotwert als Agent-Tools (PROJ-180) | 4.7 | Roadmap |
 | P2 | PDF-Passwörter — Passwortliste in den Einstellungen, geschützte PDFs werden entschlüsselt (PROJ-155) | 4.6 | Deployed |
 
