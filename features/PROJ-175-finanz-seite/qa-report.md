@@ -3,7 +3,7 @@
 **Stand:** 2026-12-28 · **Testart:** Browser (Chromium, Playwright) gegen die gebaute statische Seite, API per `page.route` nachgestellt, Testdaten erfunden (`frontend/e2e/finance-fixtures.mjs`). Aufruf: `cd frontend && npm run build && NODE_PATH=$(npm root -g) node e2e/finance.e2e.mjs`. Dazu `npx tsc --noEmit` und `npm run build` (statischer Export).
 
 ## Ergebnis
-Alle 50 Prüfungen des Skripts bestanden.
+Alle 58 Prüfungen des Skripts bestanden.
 
 | AK | Ergebnis | Nachweis |
 |---|---|---|
