@@ -90,7 +90,7 @@ Ein vollständiger Neuaufbau aller Daten aus den Originalen ist ausdrücklich ak
 | P2 | Wiki-Nachlauf mit Bestand — Zuordnung gegen das gefüllte Wiki prüfen (PROJ-146) | 4.6 | Roadmap |
 | P3 | Fehlertexte der WebApp über i18n (PROJ-177) | 4.6 | Roadmap |
 | P2 | Zugänge im Depot nachtragen (PROJ-179) | 4.6 | Roadmap |
-| P2 | Notenblätter erkennen — Titel und Komponist über das Vision-Modell statt OCR (PROJ-181) | 4.6 | Roadmap |
+| P2 | Notenblätter erkennen — Titel und Komponist über das Vision-Modell statt OCR (PROJ-181) | 4.6 | Planned |
 | P2 | Depot und Kurse im Chat — Kurs, Bestand und Depotwert als Agent-Tools (PROJ-180) | 4.7 | Roadmap |
 | P2 | PDF-Passwörter — Passwortliste in den Einstellungen, geschützte PDFs werden entschlüsselt (PROJ-155) | 4.6 | Deployed |
 
