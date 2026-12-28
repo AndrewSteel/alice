@@ -33,6 +33,7 @@ class FakeTesseract(TesseractOcr):
         super().__init__(**kw)
         self.osd_by_page = osd_by_page
         self.reads: list[tuple[int, str, tuple]] = []
+        self.texts = None  # {page: (unrotated, rotated) | Exception for the second reading}; None: the same text for every position
 
     def _run(self, args, data, timeout, page, what):
         if "osd" in args:
@@ -42,7 +43,16 @@ class FakeTesseract(TesseractOcr):
             if osd is None:
                 return 1, b"", b"Too few characters"
             return 0, osd.encode(), b""
-        self.reads.append((page, args[args.index("-l") + 1], Image.open(io.BytesIO(data)).size))
+        size = Image.open(io.BytesIO(data)).size
+        self.reads.append((page, args[args.index("-l") + 1], size))
+        if self.texts is not None:
+            n = sum(1 for r in self.reads if r[0] == page) - 1  # 0: unrotated, 1: rotated
+            tx = self.texts[page]
+            if isinstance(tx, Exception):
+                if n == 1:
+                    raise tx
+                tx = ("Rechnung für die Lieferung", "")
+            return 0, tx[n].encode(), b""
         return 0, f"Text {page}".encode(), b""
 
 
@@ -55,12 +65,57 @@ def test_parse_osd():
                                                     "script": "Han", "script_confidence": 3.5}
 
 
-def test_rotated_pages_are_turned_upright_each_page(): # AK-45, AK-46
+GOOD = "Dies ist eine Rechnung über die gelieferte Ware mit allen Angaben zur Zahlung"
+SALAD = "xkq ptzv wrhbn lkjhgfd qwrtzp x y z bcdfg hjklm npqrst vwxz qq jj kk"
+
+
+def test_rotated_pages_are_read_in_both_positions_each_page():  # AK-58, AK-46
     t = FakeTesseract({1: osd(0), 2: osd(90), 3: osd(180), 4: osd(270)})
-    for p in (1, 2, 3, 4):
-        t(png(40, 20), p)
-    sizes = {p: size for p, _, size in t.reads}
-    assert sizes == {1: (40, 20), 2: (20, 40), 3: (40, 20), 4: (20, 40)}
+    t.texts = {p: (SALAD, GOOD) for p in (1, 2, 3, 4)}
+    assert [t(png(40, 20), p) for p in (1, 2, 3, 4)] == [SALAD, GOOD, GOOD, GOOD]  # page 1: no suggestion
+    sizes = {}
+    for p, _, size in t.reads:
+        sizes.setdefault(p, []).append(size)
+    assert sizes == {1: [(40, 20)], 2: [(40, 20), (20, 40)], 3: [(40, 20)] * 2, 4: [(40, 20), (20, 40)]}
+
+
+@pytest.mark.parametrize("rot", [90, 180, 270])
+@pytest.mark.parametrize("oc", [2.5, 15.0])
+def test_false_rotation_keeps_unrotated_text(rot, oc):  # AK-57, EC-21
+    t = FakeTesseract({1: osd(rot, oc=oc)})
+    t.texts = {1: (GOOD, SALAD)}
+    assert t(png(), 1) == GOOD
+
+
+def test_equal_or_no_readable_text_keeps_unrotated():  # AK-59
+    for a, b in [(GOOD, GOOD), (SALAD, SALAD), ("", ""), (GOOD, GOOD + " Mehr")]:
+        t = FakeTesseract({1: osd(90)})
+        t.texts = {1: (a, b)}
+        assert t(png(), 1) == a
+
+
+def test_words_count_not_characters():  # AK-60
+    t = FakeTesseract({1: osd(90)})
+    t.texts = {1: (SALAD * 5, GOOD)}
+    assert t(png(), 1) == GOOD
+    t = FakeTesseract({1: osd(90, script="Han")})
+    t.texts = {1: ("lkj qwr " * 40, ZH[:40])}
+    assert t(png(), 1) == ZH[:40]
+
+
+def test_no_suggestion_or_unsure_reads_once():  # AK-61
+    t = FakeTesseract({1: osd(0), 2: osd(90, oc=0.5), 3: None})
+    t.texts = {p: (GOOD, SALAD) for p in (1, 2, 3)}
+    for p in (1, 2, 3):
+        t(png(), p)
+    assert [p for p, _, _ in t.reads] == [1, 2, 3]
+
+
+@pytest.mark.parametrize("failure", [TransientError("Zeitüberschreitung"), RuntimeError("boom")])
+def test_failed_second_reading_keeps_unrotated(failure):  # AK-62
+    t = FakeTesseract({1: osd(90)})
+    t.texts = {1: failure}
+    assert t(png(), 1) == "Rechnung für die Lieferung"
 
 
 def test_rotate_png_direction():
@@ -152,6 +207,8 @@ class FakeCon:
         self.db = db
 
     async def execute(self, sql, *args):
+        if "COALESCE" in sql:  # supersedes the first re-read
+            return
         if sql.startswith("INSERT"):
             self.db.marker = {"cursor": None, "done_at": None}
         elif "SET cursor" in sql:
@@ -223,6 +280,15 @@ async def test_reread_releases_only_ocr_and_mixed(settings):  # AK-53
     r2 = Reread(settings, registry, pool)
     await r2.once()
     assert registry.released == [] and r2.state == "done"
+
+
+async def test_second_reread_runs_although_first_is_done(settings):  # AK-63
+    """The marker of the first re-read does not stop the second one (other marker name)."""
+    assert MARKER != "reread_ocr_orientation"
+    registry = RereadRegistry({"a": fm("ocr")})
+    r = Reread(settings, registry, FakePool({"a"}))  # no marker of the second re-read yet
+    await r.once()
+    assert [i["id"] for _, items in registry.released for i in items] == ["a"]
 
 
 async def test_reread_resumes_after_interruption(settings):  # AK-53

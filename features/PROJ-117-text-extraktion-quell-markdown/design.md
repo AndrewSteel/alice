@@ -211,3 +211,16 @@ Deploy-Schritte für den Menschen:
 **Annahmen:** Pillow rotiert das gerenderte PNG (kein zusätzliches Programm); traditionelles Chinesisch wird mit `chi_sim` gelesen (EC-18). Für das Neulesen nutzt der Dienst eine eigene feste Lauf-Kennung (900000117), wie das Neuklassifizieren in `alice-mail-import`.
 
 **Deploy:** Migration anwenden, `.env` von `alice-text-extraction` um `POSTGRES_DSN` ergänzen, Container neu bauen.
+
+## Erweiterung 2026-12-28: Vergleich beider Lagen, zweites Neulesen (Issue #121)
+
+**Was gebaut wurde** (nur `alice-text-extraction`, Spec unverändert):
+- **Vergleich beider Lagen** (`app/ocr.py`): Die OSD-Erkennung liefert nur noch einen *Vorschlag*. Ohne Vorschlag oder bei unsicherem Ergebnis bleibt es bei genau einer OCR (AK-61). Bei einem Vorschlag (90/180/270, auch bei sehr hoher Sicherheit) wird zuerst die ungedrehte Lage gelesen, danach die vorgeschlagene. Nur eine der beiden Texte wird zurückgegeben (AK-59).
+- **Lesbarkeit** (`readable_score`): zählt Buchstaben in wortähnlichen Wörtern (3–24 Buchstaben, mindestens ein Vokal, keine Folge von fünf Konsonanten) plus chinesische Zeichen in zusammenhängenden Folgen (mindestens 2). Die reine Zeichenmenge zählt nicht (AK-60). Ohne Wörterbuch, damit es ohne weitere Pakete und für alle lateinischen Sprachen funktioniert.
+- **Entscheidung:** Der gedrehte Text gewinnt nur, wenn sein Wert mindestens `EXTRACT_OCR_ROTATION_MIN_DIFF` (Standard 15) höher ist und mehr als das `EXTRACT_OCR_ROTATION_MIN_RATIO`-Fache (Standard 1.5) des ungedrehten beträgt. Gleichstand, kleiner Unterschied oder zweimal kein lesbarer Text → ungedreht (AK-57, AK-58, AK-59).
+- **Zeit und Fehler:** Erkennung, erste und zweite Lesung teilen sich die Zeitgrenze je Seite. Schlägt die zweite Lesung fehl oder ist keine Zeit mehr, gilt der ungedrehte Text ohne Fehler (AK-62). Schlägt die erste Lesung fehl, bleibt es wie bisher ein vorübergehender Fehler.
+- **Zweites Neulesen** (`app/reread.py`): neuer Marker `reread_ocr_orientation_compare` (gleiche Tabelle, kein Schema-Update nötig). Der Marker des ersten Neulesens zählt nicht; ein noch offenes erstes Neulesen wird als abgelöst abgeschlossen, damit nicht doppelt zurückgesetzt wird. Regeln wie bisher (AK-53, AK-54); ein weiterer Start wiederholt nichts (AK-63).
+
+**Annahmen:** Schwelle 15 Zeichen und Faktor 1.5 sind Startwerte; sie sind konfigurierbar und am Live-Test (AK-64) nachzujustieren. Die Heuristik erkennt Zeichensalat, keine Rechtschreibung. Ein Wertepaar in `ocr.py` genügt, keine neuen Dienste.
+
+**Deploy:** Container `alice-text-extraction` neu bauen; keine Migration. Beim Start läuft das zweite Neulesen im Hintergrund (etwa zwei Stunden). Danach AK-64 mit den sieben Dokumenten prüfen.

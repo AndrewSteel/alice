@@ -1,6 +1,7 @@
 """One-time re-read of the existing OCR documents (PROJ-117, rotated scans and Chinese documents).
 
-Documents with `extraction.method` ocr or mixed were read without orientation and script detection.
+Documents with `extraction.method` ocr or mixed are read once more after each change of the page reading
+(first: orientation and script, second: comparison of both positions).
 Once after the deploy their `extract` stage goes back to pending as flagged register work: the register
 hands it out after all new documents and writes it in batch commits. Only `extract` is reset; the later
 stages follow only if the content changes (the register resets them on a content change). A marker in
@@ -16,7 +17,8 @@ from .registry import RegistryClient, RegistryConflict, RegistryError, RegistryU
 
 logger = logging.getLogger("alice-text-extraction.reread")
 
-MARKER = "reread_ocr_orientation"
+MARKER = "reread_ocr_orientation_compare"  # second re-read (2026-12-28): after the comparison of both positions
+OLD_MARKER = "reread_ocr_orientation"  # first re-read; superseded, a pending first one is not run on top
 RUN = 900000117  # run id of the release flag (the register does not check it; etl-rebuild counts from 1)
 METHODS = ("ocr", "mixed")
 
@@ -51,6 +53,8 @@ class Reread:
         async with self.pool.acquire() as con:
             await con.execute("CREATE TABLE IF NOT EXISTS alice.text_extraction_state (name TEXT PRIMARY KEY, "
                               "cursor TEXT, done_at TIMESTAMPTZ, started_at TIMESTAMPTZ NOT NULL DEFAULT NOW())")
+            await con.execute("UPDATE alice.text_extraction_state SET done_at = COALESCE(done_at, NOW()) "
+                              "WHERE name = $1", OLD_MARKER)
             row = await con.fetchrow("SELECT cursor, done_at FROM alice.text_extraction_state WHERE name = $1", MARKER)
             if row and row["done_at"]:
                 self.state = "done"

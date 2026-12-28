@@ -121,3 +121,18 @@ Geprüft auf drei Ebenen:
 | AK-55, AK-56 | offen | Live-Tests durch den Menschen nach dem Deploy |
 
 Hinweis: Das Neulesen gegen den echten Register-Code (Datenbank) ist nur mit Fake-Pool getestet; der Live-Test nach dem Deploy bestätigt es.
+
+## Erweiterung 2026-12-28: Vergleich beider Lagen (AK-57 bis AK-64)
+
+| AK | Ergebnis | Nachweis |
+|---|---|---|
+| AK-57 | bestanden | `test_false_rotation_keeps_unrotated_text` (90/180/270, Sicherheit 2.5 und 15) |
+| AK-58 | bestanden | `test_rotated_pages_are_read_in_both_positions_each_page` (knapp über Schwelle: Sicherheit 10 bei 90/180/270) |
+| AK-59 | bestanden | `test_equal_or_no_readable_text_keeps_unrotated`; Rückgabe ist immer ein Text |
+| AK-60 | bestanden | `test_words_count_not_characters` (Salat mit mehr Zeichen verliert; chinesischer Fall) |
+| AK-61 | bestanden | `test_no_suggestion_or_unsure_reads_once` (zählt Aufrufe) |
+| AK-62 | bestanden | `test_failed_second_reading_keeps_unrotated` (Fehler und Zeitüberschreitung) |
+| AK-63 | bestanden | `test_second_reread_runs_although_first_is_done`, bestehende `test_reread_*` |
+| AK-64 | offen | Live-Test durch den Menschen nach dem Deploy |
+
+Bestehende Tests (AK-1 bis AK-56) laufen weiter grün (111 bestanden, 9 übersprungen ohne Datenbank/Docker-Selbsttest). Nicht mit echtem Tesseract an den sieben Live-Dokumenten geprüft; die Schwellen sind Startwerte.
