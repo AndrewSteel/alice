@@ -64,3 +64,13 @@ Deploy-Schritte für den Menschen:
 |---|---|---|
 | Reiter und Ebene in der Adresse (`?tab=`) | Reiter nur im Speicher | Neuladen und neuer Tab müssen denselben Reiter zeigen (AK-5) |
 | Eigene Seite statt Einstellungsreiter | – | Spec verlangt Nutzermenü-Eintrag wie Wiki |
+
+## Deployment
+
+**Datum:** 2026-12-28, von `dev` (PR #124), durch den Nutzer: Compose-Sync, nginx-Neustart, Frontend-Deploy.
+
+**Live-Test (Stand 2026-12-28):**
+- Bestätigt (Nutzer): Link „Finance Upload“ fehlt in Seitenleiste und Dienste-Kachel, Menü „Finanzen“ führt zur Seite, Reiter „Aktuell“ und „Jahre“ zeigen Daten, Hinweise auf Betragsabweichungen in Übersicht, Depot und Transaktionsliste.
+- AK-37, Befund: „1 Wertpapier unvollständig“ ließ sich keinem Wertpapier zuordnen. Ursache: Die Position (Verkauf ohne Zugang) hat Bestand 0 und steht im eingeklappten Bereich „Verkaufte Wertpapiere“; der Hinweis erscheint erst aufgeklappt, die Überschrift des Bereichs zeigte nichts an. Behoben mit `fix(PROJ-175)`: Unter der Überschrift stehen jetzt auch eingeklappt die Anzahl unvollständiger Wertpapiere und die Anzahl der Betragsabweichungen des Bereichs (Browser-Test ergänzt, noch nicht ausgerollt).
+- AK-37, `amount_mismatch`: 8 Transaktionen, davon 7 Vorabpauschalen (laut Nutzer Verrechnung mit dem Sparer-Pauschbetrag) und 1 stornierter, nicht gezählter Verkauf.
+- Noch nicht berichtet: AK-36 (Handy), AK-38 (Beleg), AK-39 (alte App erreichbar).

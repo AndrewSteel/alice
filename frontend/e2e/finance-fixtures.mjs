@@ -26,7 +26,7 @@ export const positions1 = {
     pos("DE0000000003", "Gamma ohne Kurs", { valued: false, price: null, price_at: null, price_change_abs: null, price_change_pct: null, ...nullVals }),
     pos("DE0000000004", "Delta veraltet", { current_value: "50.00", price_stale: true, price_at: "2026-12-20T08:00:00Z" }),
     ...Array.from({ length: 12 }, (_, i) =>
-      pos(`DE00000001${String(i).padStart(2, "0")}`, `Verkauft ${i + 1}`, { closed: true, quantity: "0", current_value: "0.00" })),
+      pos(`DE00000001${String(i).padStart(2, "0")}`, `Verkauft ${i + 1}`, { closed: true, quantity: "0", current_value: "0.00", ...(i === 2 ? { incomplete: true, uncovered_quantity: "70" } : {}) })),
   ],
 };
 const tx = (id, action, o = {}) => ({

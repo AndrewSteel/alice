@@ -141,6 +141,15 @@ function SoldPositions({ list, depot, nav, forceOpen }: { list: Position[]; depo
         {open ? <ChevronDown className="h-4 w-4" aria-hidden /> : <ChevronRight className="h-4 w-4" aria-hidden />}
         {t("finance.sold.title", { count: list.length })}
       </CollapsibleTrigger>
+      {/* Visible while collapsed, so the notices of the depot head can be traced to this section. */}
+      <div className="space-y-1 px-3 pb-2 empty:hidden" data-testid="sold-notices">
+        <CountNotices
+          c={{
+            incomplete_count: list.filter((p) => p.incomplete).length,
+            amount_mismatch_count: list.reduce((n, p) => n + p.amount_mismatch_count, 0),
+          }}
+        />
+      </div>
       <CollapsibleContent>
         <p className="px-3 pb-2 text-xs text-muted-foreground">{t("finance.sold.included")}</p>
         <ul className="divide-y divide-border">

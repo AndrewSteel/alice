@@ -113,6 +113,7 @@ try {
   check("AK-21 stale price", /Kurs veraltet \(Stand/.test(body));
   check("AK-31 price 4 decimals / qty", /30,1234\s?€/.test(body));
   check("AK-9 sold collapsed with count", /Verkaufte Wertpapiere \(12\)/.test(body) && !/Verkauft 1\b/.test(body));
+  check("AK-37 collapsed sold section shows its incomplete position", await page.getByTestId("sold-notices").innerText() === "1 Wertpapier unvollständig (Zugang fehlt)" && !/70 Stück/.test(body));
   await page.getByText("Verkaufte Wertpapiere (12)").click();
   check("AK-9 sold expandable + clickable", (await page.locator('[data-testid^="sold-DE"]').count()) === 12 && /in den Summen enthalten/.test(await text(page)));
   // AK-8 sorting
