@@ -1,9 +1,10 @@
 """OCR of one rendered page with Tesseract, with a time limit per page.
 
 Before the OCR the orientation and the script of the page are detected with Tesseract's OSD
-(PROJ-117, rotated scans and Chinese documents): a clearly rotated page is turned upright, a page in
-Chinese script is additionally read with Chinese. Unsure or failed detection is no error: the page is
-read unrotated with the default languages.
+(PROJ-117, rotated scans and Chinese documents). A proposed rotation is only a suggestion: the page is
+read in both positions and the rotated text is taken only if it contains clearly more readable text
+(real words, connected Chinese), otherwise the unrotated text. A page in Chinese script is additionally
+read with Chinese. Unsure or failed detection is no error: one OCR, unrotated, default languages.
 """
 from __future__ import annotations
 
@@ -35,9 +36,38 @@ def parse_osd(text: str) -> dict:
     return out
 
 
+_WORD = re.compile(r"[^\W\d_]{3,24}")
+_VOWEL = re.compile(r"[aeiouyäöüáéíóúàèìòùâêîôûæøåœ]", re.I)
+_CONSONANTS = re.compile(r"[bcdfghjklmnpqrstvwxzßç]{5,}", re.I)
+_HAN = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff]{2,}")
+
+
+def readable_score(text: str) -> int:
+    """Amount of readable text: letters in real-looking words plus Chinese characters in connected runs.
+    The raw number of characters does not count: a wrongly rotated page yields many characters, but
+    mostly salad (no vowels, long consonant runs, single letters)."""
+    score = sum(len(m.group()) for m in _HAN.finditer(text))
+    for m in _WORD.finditer(text):
+        w = m.group()
+        if _HAN.fullmatch(w):
+            continue
+        if w.isascii() or w.isalpha():
+            if (_VOWEL.search(w) or _HAN.search(w)) and not _CONSONANTS.search(w) and not _HAN.search(w):
+                score += len(w)
+    return score
+
+
+def rotated_wins(unrotated: str, rotated: str, min_ratio: float, min_diff: int) -> bool:
+    a, b = readable_score(unrotated), readable_score(rotated)
+    return b - a >= min_diff and b > a * min_ratio
+
+
 class TesseractOcr:
     def __init__(self, languages: str = "deu+eng", timeout: float = 120, languages_zh: str = "chi_sim+deu+eng",
-                 min_orientation_confidence: float = 2.0, min_script_confidence: float = 0.5):
+                 min_orientation_confidence: float = 2.0, min_script_confidence: float = 0.5,
+                 rotation_min_ratio: float = 1.5, rotation_min_diff: int = 15):
+        self.rotation_min_ratio = rotation_min_ratio
+        self.rotation_min_diff = rotation_min_diff
         self.languages = languages
         self.languages_zh = languages_zh
         self.timeout = timeout
@@ -89,21 +119,36 @@ class TesseractOcr:
             return out.getvalue()
 
     # ---------------------------------------------------------------- one page
-    def __call__(self, png: bytes, page: int) -> str:
-        started = time.monotonic()
-        rotate, script = self.detect(png, page, self.timeout * 0.25)
-        languages = self.languages_zh if script == "Han" else self.languages
-        if rotate:
-            try:
-                png = self.rotate_png(png, rotate)
-            except Exception as exc:  # not rotatable: read as it is
-                logger.info("Page %d: rotation failed (%s), reading unrotated", page, exc.__class__.__name__)
-        remaining = self.timeout - (time.monotonic() - started)  # detection counts to the limit of the page
-        if remaining <= 0:
-            raise TransientError(f"Zeitüberschreitung bei der OCR von Seite {page} "
-                                 f"(Grenze {int(self.timeout)} s je Seite)")
-        code, out, err = self._run(["-l", languages, "--psm", "3"], png, remaining, page, "OCR")
+    def _read(self, png: bytes, languages: str, timeout: float, page: int) -> str:
+        code, out, err = self._run(["-l", languages, "--psm", "3"], png, timeout, page, "OCR")
         if code != 0:
             raise TransientError(f"OCR von Seite {page} fehlgeschlagen (Code {code}): "
                                  f"{err.decode(errors='replace').strip()[:200]}")
         return out.decode("utf-8", errors="replace")
+
+    def __call__(self, png: bytes, page: int) -> str:
+        started = time.monotonic()
+        rotate, script = self.detect(png, page, self.timeout * 0.25)
+        languages = self.languages_zh if script == "Han" else self.languages
+
+        def remaining() -> float:  # detection and both readings count to the limit of the page
+            return self.timeout - (time.monotonic() - started)
+
+        if remaining() <= 0:
+            raise TransientError(f"Zeitüberschreitung bei der OCR von Seite {page} "
+                                 f"(Grenze {int(self.timeout)} s je Seite)")
+        text = self._read(png, languages, remaining(), page)
+        if not rotate:
+            return text
+        # a proposed rotation is only a suggestion (PROJ-117 AK-57..AK-62): second reading, then compare
+        try:
+            left = remaining()
+            if left <= 0:
+                return text
+            turned = self._read(self.rotate_png(png, rotate), languages, left, page)
+        except Exception as exc:  # second reading failed or no time left: the unrotated text counts
+            logger.info("Page %d: rotated reading failed (%s), keeping unrotated text", page, exc.__class__.__name__)
+            return text
+        if rotated_wins(text, turned, self.rotation_min_ratio, self.rotation_min_diff):
+            return turned
+        return text

@@ -26,6 +26,8 @@ class Settings:
     ocr_languages_zh: str = "chi_sim+deu+eng"
     osd_min_orientation_confidence: float = 2.0
     osd_min_script_confidence: float = 0.5
+    ocr_rotation_min_ratio: float = 1.5
+    ocr_rotation_min_diff: int = 15
     ocr_dpi: int = 300
     nas_root: str = "/mnt/nas"
     missing_retry_seconds: int = 3600
@@ -60,6 +62,8 @@ class Settings:
             ocr_languages_zh=env.get("EXTRACT_OCR_LANGUAGES_ZH") or d.ocr_languages_zh,
             osd_min_orientation_confidence=num("EXTRACT_OSD_MIN_ORIENTATION_CONFIDENCE", d.osd_min_orientation_confidence),
             osd_min_script_confidence=num("EXTRACT_OSD_MIN_SCRIPT_CONFIDENCE", d.osd_min_script_confidence),
+            ocr_rotation_min_ratio=num("EXTRACT_OCR_ROTATION_MIN_RATIO", d.ocr_rotation_min_ratio),
+            ocr_rotation_min_diff=num("EXTRACT_OCR_ROTATION_MIN_DIFF", d.ocr_rotation_min_diff, int),
             ocr_dpi=num("EXTRACT_OCR_DPI", d.ocr_dpi, int),
             nas_root=(env.get("EXTRACT_NAS_ROOT") or d.nas_root).rstrip("/") or "/",
             missing_retry_seconds=num("EXTRACT_MISSING_RETRY_SECONDS", d.missing_retry_seconds, int),
