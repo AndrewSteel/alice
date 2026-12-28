@@ -33,3 +33,20 @@ Geprüft in der Factory (Wegwerf-PostgreSQL, temporäres Git-Repo, gemocktes LLM
 Nicht live geprüft: echtes LLM (Prompt-Zuordnung der Bezeichnungen), echte Abrechnungen, Vergleich mit der alten Finanz-Datenbank.
 
 Sicherheit: keine neuen Endpunkte, keine Zugangsdaten, Tabellen mit RLS wie die übrigen `doc_*`-Tabellen; SQL nur mit Parametern.
+
+## Überarbeitung 2026-12-28 (Betrag der Vorabpauschale, einbehaltene Steuern)
+Service-Tests `alice-document-classify`: 152 bestanden.
+
+| Kriterium | Ergebnis | Test |
+|---|---|---|
+| AK-59, AK-60 Betrag aus dem Text statt LLM | ✅ | `test_advance_lump_sum_llm_wrong` |
+| AK-61 Schreibweisen, Tausenderpunkt, Betrag in Folgezeile, 0,00 | ✅ | `test_advance_lump_sum_from_text` |
+| AK-62 Zeile fehlt | ✅ | `test_advance_lump_sum_line_missing` |
+| AK-63 ungedruckte Steuern verworfen, Steuerangaben hinter dem Endbetrag | ✅ | `test_unprinted_taxes_dropped` |
+| AK-64, AK-65 gedruckte Steuern bleiben, je Art | ✅ | `test_printed_taxes_always_kept` |
+| AK-66, AK-67 Obergrenze | ✅ | `test_advance_lump_sum_upper_limit` |
+| EC-13 Hand-Korrektur | ✅ | `test_advance_lump_sum_manual_kept`, `test_taxes_manual_kept` |
+| EC-14, EC-15 erste Seite, Steuer 0,00 | ✅ | `test_unprinted_taxes_dropped` |
+| AK-68, AK-69 Live-Tests nach Deploy | ⏳ offen | erst nach Deploy und Neuaufbau mit echten Daten möglich |
+
+Nicht live geprüft: echte Abrechnungstexte (Zeilenlayout wird mit synthetischen Texten nachgestellt).
