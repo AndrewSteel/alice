@@ -7,7 +7,6 @@ import {
   ChartNoAxesCombined,
   KanbanSquare,
   NotebookPen,
-  Upload,
   ExternalLink,
   HardDrive,
   Server,
@@ -77,12 +76,6 @@ export const SERVICES: ServiceLink[] = [
     url: "https://jupyter.happy-mining.de",
     icon: NotebookPen,
     external: true,
-  },
-  {
-    label: "Finance Upload",
-    url: "/finance_upload/index.html",
-    icon: Upload,
-    external: false,
   },
 ];
 
