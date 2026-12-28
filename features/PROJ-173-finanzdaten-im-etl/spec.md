@@ -64,9 +64,12 @@ Zu den bestehenden Feldern (`bank`, `depot_number`, `transaction_date`, `securit
 - Die Feldzuordnung der Abrechnungsbezeichnungen (z. B. „Nominale“ → Stückzahl, „Kurswert“/„Brutto“ → Bruttobetrag, „Zahltag“/„Ausführungstag“ → Handelstag, „Courtage“/„Handelsplatzgebühr“/„Provision“ → Gebührenarten) steht im Prompt für `SecuritySettlement`.
 - Bei Abrechnungen in Fremdwährung ist der Bruttobetrag der in Euro umgerechnete Betrag, der Kurs bleibt in der Originalwährung, der Devisenkurs wird mit Währung erfasst. Ältere Abrechnungen zeigen erst „Brutto USD …“ und darunter „Umg. z. Dev.-Kurs (…) EUR …“: Bruttobetrag ist die EUR-Zeile, die Ausschüttung je Stück bleibt in der Originalwährung.
 - **Vorzeichen:** Gebühren und Steuern stehen immer mit dem Betrag aus der PDF, also positiv, egal ob Kauf, Verkauf, Ausschüttung oder Vorabpauschale; die Richtung ergibt sich aus der Aktion. Nur eine ausdrücklich als Erstattung ausgewiesene Steuer ist negativ. Auch der Endbetrag (`settlement_amount`) steht ohne Vorzeichen wie in der PDF.
+- **Betrag der Vorabpauschale (ohne LLM):** Bei `advance_lump_sum` ist `gross_amount` immer der gedruckte Betrag zur Bezeichnung „Vorabpauschale gem. § 18 InvStG“ (steht auf der Seite mit den Steuerangaben; Betrag in derselben Zeile oder den folgenden Zeilen, Währung davor oder dahinter). Er wird fest aus dem Text gelesen und ersetzt den Wert des LLM. Nie gilt der Auszahlungsbetrag („Gesamtbetrag zu Ihren Gunsten“) und nie das Produkt aus Stückzahl und Betrag je Stück. Fehlt die Zeile und ist die Vorabpauschale je Stück 0, ist `gross_amount` 0; fehlt sie sonst, bleibt der Wert des LLM und `amount_mismatch` wird ohne Differenz gesetzt.
+- **Nur einbehaltene Steuern (ohne LLM):** Eine Steuer steht nur dann in `taxes`, wenn sie im Abrechnungsteil, also vor dem Endbetrag bzw. Gesamtbetrag, als eigene Position mit Bezeichnung und genau diesem Betrag gedruckt ist. Alle anderen Steuern aus der Antwort des LLM werden verworfen, insbesondere aus dem steuerpflichtigen Ertrag errechnete und solche aus den Steuerangaben hinter dem Endbetrag. Eine gedruckte Steuer wird nie verworfen, auch wenn der Endbetrag nicht aufgeht; dann greift die Endbetrag-Probe.
 
 ### Rechenprobe (ohne LLM)
-- Nach der Extraktion prüft eine feste Rechenprobe: Stückzahl × Kurs (bei Fremdwährung geteilt durch den Devisenkurs) ≈ Bruttobetrag, mit konfigurierbarer relativer Toleranz (Standard 1 %). Bei `dividend` und `advance_lump_sum` entfällt die Probe gegen den Kurs; stattdessen gilt Stückzahl × Ausschüttung bzw. Vorabpauschale je Stück (bei Fremdwährung geteilt durch den Devisenkurs) ≈ Bruttobetrag, soweit beides vorhanden ist.
+- Nach der Extraktion prüft eine feste Rechenprobe: Stückzahl × Kurs (bei Fremdwährung geteilt durch den Devisenkurs) ≈ Bruttobetrag, mit konfigurierbarer relativer Toleranz (Standard 1 %). Bei `dividend` entfällt die Probe gegen den Kurs; stattdessen gilt Stückzahl × Ausschüttung je Stück (bei Fremdwährung geteilt durch den Devisenkurs) ≈ Bruttobetrag, soweit beides vorhanden ist.
+- **Vorabpauschale:** Stückzahl × Vorabpauschale je Stück ist nur die Obergrenze, weil die Bank für unter dem Jahr gekaufte Stücke je Monat vor dem Kauf ein Zwölftel abzieht. Der Merker wird gesetzt, wenn der Bruttobetrag die Obergrenze um mehr als die Toleranz übersteigt oder 0 ist, obwohl die Obergrenze gerundet mindestens 0,01 EUR beträgt; Differenz ist Bruttobetrag − Obergrenze.
 - **Währung des Bruttobetrags:** Steht `gross_currency` nicht in der Abrechnungswährung (EUR), wird `amount_mismatch` gesetzt.
 - **Endbetrag-Probe:** Zusätzlich gilt bei `buy`: Bruttobetrag + Gebühren + Steuern ≈ Endbetrag; bei `sell` und `dividend`: Bruttobetrag − Gebühren − Steuern ≈ Endbetrag; bei `advance_lump_sum`: Steuern ≈ Endbetrag (die Vorabpauschale selbst wird nicht ausgezahlt). Erstattete Steuern gehen mit ihrem negativen Betrag ein. Bei `reinvest` und `cancellation` entfällt die Endbetrag-Probe. Gleiche Toleranz, bei Beträgen unter 1 EUR eine absolute Toleranz von 0,01 EUR.
 - Bei Abweichung bleibt die Abrechnung gespeichert und bekommt im Frontmatter `amount_mismatch: true` mit `amount_difference` (analog `balance_mismatch` bei Kontoauszügen; schlagen mehrere Proben fehl, die größte Differenz). Sie ist kein Fehler und blockiert die Finanzdaten nicht.
@@ -107,6 +110,7 @@ Wie die Tabellen gebaut sind, entscheidet die Factory. Abfragbar sein muss:
 - Ein Storno storniert höchstens ein Original. Bei zwei Stornos für dasselbe Original wird nur der früher erfasste zugeordnet, der zweite bekommt `cancellation_unmatched`.
 
 ### Bestand der Abrechnungen neu aufbauen
+- Nach der Überarbeitung vom 2026-12-28 (Betrag der Vorabpauschale, einbehaltene Steuern) ist der gezielte Neuaufbau erneut Teil der Deploy-Schritte.
 - Bereits klassifizierte `SecuritySettlement`-Quellen haben die neuen Felder noch nicht. Nach der Überarbeitung vom 2026-12-24 (Steuern, Vorabpauschale, Storno-Bezug, Teilfreistellung, Fremdwährungs-Brutto) ist der gezielte Neuaufbau erneut Teil der Deploy-Schritte. Es gibt einen gezielten Neuaufbau nur für diese Quelle (Stufe `classify` zurücksetzen), ohne alle Dokumente neu zu klassifizieren; er ist Teil der Deploy-Schritte.
 - Hand-korrigierte Felder (`manual`) bleiben beim Neuaufbau erhalten.
 - Das Frontmatter bereits klassifizierter Abrechnungen ohne die neuen Felder bleibt gültig; Transaktionen daraus entstehen erst nach dem Neuaufbau (Pflichtfelder).
@@ -120,7 +124,8 @@ Wie die Tabellen gebaut sind, entscheidet die Factory. Abfragbar sein muss:
 - Verknüpfung des Depotinhabers mit Alice-Nutzern, Rechte pro Depot — PROJ-174 (Rollen: PROJ-121)
 - Weitere Depotdokumente (Jahressteuerbescheinigung, Depotauszug zum Jahresende, Zinsen) — bleiben, wie klassifiziert, ohne Finanzdaten. Ein Abgleich der Bestände mit dem Depotauszug zum Jahresende wäre ein eigenes Feature
 - Unscharfer Dubletten-Abgleich ohne Auftragsnummer
-- Steuerliche Auswertung (z. B. Verrechnung der Vorabpauschale beim Verkauf, Sparer-Pauschbetrag) — die Angaben auf Seite 2 der Abrechnungen werden nicht erfasst
+- Steuerliche Auswertung (z. B. Verrechnung der Vorabpauschale beim Verkauf, Sparer-Pauschbetrag) — die Steuerangaben hinter dem Endbetrag werden nicht erfasst, ausgenommen der Betrag der Vorabpauschale
+- Auswertung einbehaltener Steuern je Art und Jahr, auch im Chat — PROJ-180 (dieses Feature liefert Art, Betrag und Handelstag)
 - Anzeige der Merker in der ETL-Status-Ansicht — PROJ-176 (dieses Feature liefert sie abfragbar in der Datenbank)
 
 ## Akzeptanzkriterien
@@ -137,6 +142,13 @@ Wie die Tabellen gebaut sind, entscheidet die Factory. Abfragbar sein muss:
 - [ ] AK-49: Angenommen eine Ausschüttung im älteren Layout („Brutto USD 120,00“, „Umg. z. Dev.-Kurs (1,200000) EUR 100,00“, „Ausschüttung per Stück 0,12 USD“, „Ausschüttung mit Teilfreist. per Stück 0,084 USD“), wenn extrahiert wird, dann ist `gross_amount` 100,00 mit `gross_currency` EUR, `exchange_rate` 1,2, `dividend_per_unit` 0,12 USD und `dividend_per_unit_exempt` 0,084 USD.
 - [ ] AK-50: Angenommen ein Abrechnungstext mit der Überschrift „Vorabpauschale“ (Nominale, „Vorabpauschale per Stück“, „Vorabpauschale mit Teilfreist. per St.“, „Vorabpauschale gem. § 18 InvStG“), wenn extrahiert wird, dann ist `transaction_type` `advance_lump_sum` (nicht `dividend`), `dividend_per_unit` und `dividend_per_unit_exempt` sind gesetzt und `gross_amount` ist der Gesamtbetrag der Vorabpauschale; bei einer Vorabpauschale von 0 ist `gross_amount` 0.
 - [ ] AK-51: Angenommen ein Abrechnungstext mit „Storno der Ordernummer X“, darunter „Wertpapierabrechnung Verkauf“ und „Ordernummer N“, wenn extrahiert wird, dann ist `transaction_type` `cancellation`, `order_number` N und `cancelled_order_number` X.
+- [ ] AK-59: Angenommen eine Vorabpauschale über 100 Stück zu 1,20 EUR je Stück mit „Gesamtbetrag zu Ihren Gunsten EUR 0,00“ und „Vorabpauschale gem. § 18 InvStG 120,00 EUR“, wenn das LLM als Bruttobetrag 0 liefert, dann ist `gross_amount` 120,00 und kein `amount_mismatch` gesetzt.
+- [ ] AK-60: Angenommen AK-59, aber mit gedrucktem Betrag 90,00 EUR, wenn das LLM 120,00 liefert, dann ist `gross_amount` 90,00 und kein `amount_mismatch` gesetzt.
+- [ ] AK-61: Angenommen die Schreibweisen „225,00 EUR“ und „EUR“ mit dem Betrag in der nächsten Zeile sowie Beträge mit Tausenderpunkt, wenn extrahiert wird, dann ist `gross_amount` jeweils der gedruckte Betrag; bei gedrucktem 0,00 ist er 0.
+- [ ] AK-62: Angenommen eine Vorabpauschale ohne die Zeile „Vorabpauschale gem. § 18 InvStG“, wenn die Vorabpauschale je Stück 0 ist, dann ist `gross_amount` 0 ohne Merker; ist sie größer als 0, bleibt der Wert des LLM und `amount_mismatch` ist ohne Differenz gesetzt.
+- [ ] AK-63: Angenommen ein Verkauf mit Brutto 1.000,00, Provision 5,00, Endbetrag 995,00 und dahinter Steuerangaben („KapSt-pflichtiger Kapitalertrag 400,00 EUR“, „Mit Sparer-Pauschbetrag verrechnet 400,00 EUR“), wenn das LLM trotzdem Kapitalertragsteuer 100,00 und Solidaritätszuschlag 5,50 liefert, dann ist `taxes` leer und kein `amount_mismatch` gesetzt.
+- [ ] AK-64: Angenommen eine Abrechnung mit gedruckter Kapitalertragsteuer 10,00 und Solidaritätszuschlag 0,55 vor dem Endbetrag, wenn der Endbetrag nicht dazu passt, dann bleiben beide Steuern erhalten und `amount_mismatch` ist gesetzt.
+- [ ] AK-65: Angenommen gedruckte Kapitalertragsteuer, Solidaritätszuschlag, Kirchensteuer und Quellensteuer vor dem Endbetrag (Betrag in derselben oder einer folgenden Zeile), wenn klassifiziert und eingetragen wird, dann gibt es je Steuer eine Zeile mit eigener Art und dem gedruckten Betrag, sodass sich die Summe je Art und Kalenderjahr des Handelstags abfragen lässt.
 - [ ] AK-7: Angenommen Dokumente der Typen `Invoice`, `BankStatement`, `Contract` und `Document`, wenn extrahiert wird, dann enthalten ihre `fields` keines der neuen Wertpapier-Felder.
 
 ### Rechenprobe
@@ -148,6 +160,8 @@ Wie die Tabellen gebaut sind, entscheidet die Factory. Abfragbar sein muss:
 - [ ] AK-52: Angenommen eine Abrechnung mit `gross_currency` USD, wenn klassifiziert wird, dann ist `amount_mismatch` gesetzt.
 - [ ] AK-53: Angenommen ein Verkauf mit Bruttobetrag 1.000,00, Steuern 10,00 und 0,55, Provision 5,00 und Endbetrag 984,45, wenn klassifiziert wird, dann ist kein Merker gesetzt; ist eine Steuer mit falschem Vorzeichen eingetragen, ist `amount_mismatch` mit Differenz gesetzt. Für einen Kauf (Brutto + Gebühren + Steuern) und eine Dividende (Brutto − Gebühren − Steuern) gilt dasselbe.
 - [ ] AK-54: Angenommen eine Vorabpauschale ohne Steuern mit Endbetrag 0 bzw. mit Steuern, die dem Endbetrag entsprechen, wenn klassifiziert wird, dann ist kein Merker gesetzt.
+- [ ] AK-66: Angenommen eine Vorabpauschale mit Obergrenze 120,00, wenn der Bruttobetrag 120,00 oder 10,00 ist, dann ist kein Merker gesetzt; bei 150,00 ist `amount_mismatch` mit Differenz 30,00 gesetzt, bei 0 mit Differenz −120,00.
+- [ ] AK-67: Angenommen 4 Stück zu 0,001 EUR Vorabpauschale je Stück und gedruckter Betrag 0,00, wenn geprüft wird, dann ist kein Merker gesetzt.
 - [ ] AK-55: Angenommen ein Storno oder eine Wiederanlage, deren Endbetrag nicht zu Brutto, Gebühren und Steuern passt, wenn klassifiziert wird, dann wird die Endbetrag-Probe nicht durchgeführt und kein Merker deswegen gesetzt.
 - [ ] AK-13: Angenommen die Toleranz ist per Konfiguration auf 5 % gestellt, wenn eine Abweichung von 3 % geprüft wird, dann ist kein Merker gesetzt.
 
@@ -196,6 +210,8 @@ Wie die Tabellen gebaut sind, entscheidet die Factory. Abfragbar sein muss:
 - [ ] AK-45 (Live-Test nach Deploy): Angenommen die echten Ausschüttungen in Fremdwährung (USD, JPY) im alten und im neuen Abrechnungs-Layout, wenn sie verarbeitet sind, dann ist `amount_mismatch` nicht gesetzt, der Bruttobetrag ist der EUR-Betrag aus der PDF und der Devisenkurs stimmt mit der PDF überein.
 - [ ] AK-46 (Live-Test nach Deploy): Angenommen die bisher von Hand nachgetragenen Stornos im Bestand, wenn der Neuaufbau durchgelaufen ist, dann ist jede Storno-Abrechnung ihrem Original zugeordnet (kein `cancellation_unmatched`), und die Bestände je Depot und Wertpapier stimmen mit der alten Finanz-Datenbank überein (wie AK-42).
 - [ ] AK-58 (Live-Test nach Deploy): Angenommen der erneute gezielte Neuaufbau ist durchgelaufen, wenn die Finanzdaten geprüft werden, dann ist keine Vorabpauschale als `dividend` erfasst, jede Vorabpauschale-Abrechnung hat eine Transaktion mit `advance_lump_sum`, die beiden bekannten Stornos sind als `cancellation` erfasst und ihrem Original zugeordnet, und außer ausdrücklichen Erstattungen gibt es keine negativen Gebühren oder Steuern.
+- [ ] AK-68 (Live-Test nach Deploy): Angenommen der gezielte Neuaufbau ist durchgelaufen, wenn die Finanzdaten geprüft werden, dann hat keine der acht bekannten Abrechnungen mehr `amount_mismatch`, und bei allen Vorabpauschalen entspricht der Bruttobetrag dem gedruckten Betrag, auch bei den vier bisher unbemerkt falschen.
+- [ ] AK-69 (Live-Test nach Deploy): Angenommen AK-68, wenn die Steuern geprüft werden, dann sind alle einbehaltenen Steuern unverändert vorhanden (71 Abrechnungen im Bestand vom 2026-12-28), und der stornierte Verkauf mit den errechneten Steuern hat keine mehr.
 
 ## Edge Cases
 - EC-1: Abrechnung ohne Handelsplatz, ohne Wertstellung oder ohne Gebühren → Werte `null`, `fees` leer, Transaktion entsteht, wenn die Pflichtfelder vorhanden sind.
@@ -210,6 +226,9 @@ Wie die Tabellen gebaut sind, entscheidet die Factory. Abfragbar sein muss:
 - EC-10: Dieselbe Quelle wird mehrfach nacheinander verarbeitet → Ergebnis identisch, keine doppelten Zeilen.
 - EC-11: Original einer Dublette wird per Hand-Korrektur zu einer anderen Auftragsnummer → die Markierung der vermeintlichen Dublette wird neu bestimmt.
 - EC-12: Neuaufbau läuft, während neue Abrechnungen eintreffen → beide werden verarbeitet, keine geht verloren.
+- EC-13: Von Hand korrigierter Bruttobetrag oder korrigierte Steuern (`manual`) → die festen Regeln überschreiben sie nicht.
+- EC-14: Abrechnung ohne erkennbaren Endbetrag → als Abrechnungsteil gilt die erste Seite.
+- EC-15: Steuer im Abrechnungsteil mit gedrucktem Betrag 0,00 → sie wird nicht gespeichert.
 
 ## Technische Anforderungen
 - Kein neuer Container und keine zweite Pipeline: Änderungen in den bestehenden Stufen `classify` und `database` (Dienste aus PROJ-118/119).
@@ -246,3 +265,9 @@ Der Neuaufbau nach dem ersten Deploy hat Lücken der Spec gezeigt; die Factory h
 - **Storno-Zuordnung über die stornierte Auftragsnummer:** Annahme der Spec war falsch. Der Storno trägt eine eigene neue Auftragsnummer und nennt die stornierte nur in der Zeile „Storno der Ordernummer …“; die Korrekturabrechnung hat die nächste Nummer. Zugeordnet wird über die stornierte Auftragsnummer. Eine Abrechnung mit dieser Zeile ist immer ein Storno (einer von zwei Stornos war als Verkauf erfasst).
 - **Endbetrag-Probe:** Zweite Rechenprobe gegen den Endbetrag, gleicher Merker `amount_mismatch`, damit PROJ-176 nichts zusätzlich anzeigen muss; sie hätte Vorzeichenfehler und Fremdwährungs-Brutto sofort erkannt. Bei Storno und Wiederanlage entfällt sie, weil die Richtung des Endbetrags dort nicht aus der Aktion folgt.
 - **AK-44 anders erfüllt:** Identische Dateien aus Mail und NAS führt das Quellen-Register zu einer Quelle zusammen; es entsteht nur eine Transaktion. AK-44 lässt beide Wege zu.
+
+### Überarbeitung nach dem Live-Test der Finanz-Seite (2026-12-28)
+Die Finanz-Seite (PROJ-175) zeigte acht Betragsabweichungen; der Vergleich aller Abrechnungen mit ihren Texten ergab vier weitere falsche Beträge ohne Merker. Bestand und Gewinn waren nicht betroffen.
+- **Betrag der Vorabpauschale fest aus dem Text lesen:** Wegen des Sparer-Pauschbetrags werden 0,00 EUR ausgezahlt; das LLM übernahm diesen Betrag (6 Fälle) oder rechnete Stückzahl × Betrag je Stück (4 Fälle). Der richtige Betrag steht in jeder Abrechnung unter derselben Bezeichnung.
+- **Stückzahl × Betrag je Stück nur als Obergrenze:** Bei Käufen unter dem Jahr ist die Vorabpauschale kleiner; die bisherige Probe meldete einen richtigen Betrag als Abweichung.
+- **Nur gedruckte Steuern vor dem Endbetrag:** Bei einem Verkauf errechnete das LLM Steuern, die wegen des Pauschbetrags nie einbehalten wurden. Gedruckte Steuern bleiben immer erhalten, damit die Frage nach einbehaltener Kapitalertragsteuer je Jahr richtig beantwortet werden kann (Nutzer).
