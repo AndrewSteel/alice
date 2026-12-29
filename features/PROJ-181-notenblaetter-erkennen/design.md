@@ -84,4 +84,10 @@ Frontmatter-Feld `sheet_music` (nur bei erkannten Blättern):
 **2026-12-29** (PR #128): Migration angewendet, Gateway-Schlüssel eingetragen und Gateway neu gestartet, `alice-text-extraction` und `alice-document-classify` neu gebaut.
 
 - Geprüft: beide Dienste und das Gateway `healthy`, beide Tabellen vorhanden, keine Fehler in den Logs, Probelauf um 08:26 UTC gestartet, erste Ergebnisse ohne Fehlversuche.
-- Offen: Probelauf abschließen, Liste prüfen (AK-30), Freigabe, danach AK-31 und AK-32.
+- **Probelauf abgeschlossen:** 878 Kandidaten angesehen, 104 Notenblätter erkannt, 2 Originale nicht lesbar (`tnkzk1n8niir`, `x89ee5y480fp`).
+- **AK-30 bestanden:** `d3wwpkkafyol` und `a3owa9nk4wbr` mit richtigem Titel, kein Brief oder Formular in der Liste (beurteilt nach Dateiname, altem Titel und erster Liedzeile).
+- **Freigabe durch den Admin** ohne Ausnahmen: 104 Dokumente umgeschrieben; `classify`, `database` und `rag` fertig, `wiki` läuft nach.
+- **Übersehene Noten:** `cxrjfn2mhb36`, `7sy313tn38xc`, `omr6pgl4vgp6` (Modell: kein Notenblatt) und etwa sieben Notensatz-PDFs, die nicht als Kandidaten erkannt wurden; ihre Titel sind brauchbar.
+- **Schwache Titel, von Hand korrigierbar:** `011ewco1uk52`, `zm5cycv3tfih`, `guto3oe7k92r`, `fmmml4xe1w79`, `zpo0dirymg8g`.
+- **Befund: Dateiname fehlt im Suchindex.** Der Dateiname steht im Inhaltsteil nur als Zeile `- Original: [...]`. `alice-rag-index` entfernt genau diese Zeilen (`strip_links`), deshalb ist ein Notenblatt nicht über seinen Dateinamen auffindbar.
+- Offen: Befund beheben, AK-31 und AK-32.
