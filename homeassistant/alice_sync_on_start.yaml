@@ -4,7 +4,7 @@
 #
 # Required: MQTT broker integration enabled in HA (broker: mqtt-alice)
 # Topic: alice/ha/sync
-# Consumer: n8n workflow alice-ha-intent-sync
+# Consumer: alice-ha-sync
 
 alias: Sync on HA Start
 description: ""

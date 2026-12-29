@@ -16,9 +16,7 @@ npm run build
 
 echo "==> Deploying to nginx html root..."
 # Copy all build output to the nginx html root.
-# finance_upload/ is excluded because it is managed separately.
 rsync -a --delete \
-  --exclude='finance_upload' \
   "$FRONTEND_DIR/out/" "$NGINX_HTML/"
 
 echo "==> Done. Sync to server with: ./sync-compose.sh"

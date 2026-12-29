@@ -1,16 +1,16 @@
 # alice_sync_on_entity_removed.yaml
 # Triggers an immediate removal sync when an entity is deleted from HA.
-# No delay needed: the entity is already gone from the registry, so n8n
+# No delay needed: the entity is already gone from the registry, so alice-ha-sync
 # only needs to remove it from Weaviate and mark it inactive in PostgreSQL.
 #
 # Required: MQTT broker integration enabled in HA
 # Topic: alice/ha/sync
-# Consumer: n8n workflow alice-ha-intent-sync (Remove branch)
+# Consumer: alice-ha-sync (remove branch)
 
 alias: Sync on Entity Removed
 description: >
   Publishes a removal event immediately when an entity is deleted from the HA
-  entity registry. n8n removes all matching Weaviate HAIntent objects and marks
+  entity registry. alice-ha-sync removes all matching Weaviate HAIntent objects and marks
   the entity inactive in PostgreSQL.
 triggers:
   - trigger: event

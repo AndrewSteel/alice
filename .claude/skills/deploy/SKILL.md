@@ -1,6 +1,6 @@
 ---
 name: deploy
-description: Guide the human through deploying a feature the Software Factory built (PR reviewed, merged) — schema migrations, container rebuilds, n8n workflow imports, frontend, nginx. Pass the feature ID (e.g. /deploy PROJ-115).
+description: Guide the human through deploying a feature the Software Factory built (PR reviewed, merged) — schema migrations, container rebuilds, frontend, nginx. Pass the feature ID (e.g. /deploy PROJ-115).
 argument-hint: "PROJ-X"
 user-invocable: true
 allowed-tools: Read, Write, Edit, Glob, Grep, Bash, AskUserQuestion
@@ -31,14 +31,13 @@ Follow the order from the PR. Typical steps, each one shown to the user before i
    Migrations are idempotent by convention; still ask before running.
 3. **Compose files to the server:** `./scripts/sync-compose.sh` (mirrors `docker/compose/` to `/srv/compose/`; check the rsync output for unexpected deletions).
 4. **Containers:** for each changed service: `ssh ki.lan make -C /srv/compose/scripts rebuild s=<component>/<service>`, then `ssh ki.lan make -C /srv/compose/scripts health s=<component>/<service>`. If the service sits behind nginx (e.g. `alice-agent`, `alice-auth`), reload nginx after every rebuild or recreate: `ssh ki.lan 'docker exec nginx nginx -t && docker exec nginx nginx -s reload'`. nginx caches the old container IP, so the WebApp returns 502 while health checks stay green.
-5. **n8n workflows:** for each changed JSON in `workflows/`, import it in the n8n UI (Workflows → Import from File), keep it active if it was active, check credentials and webhook paths.
-6. **Frontend** (if `frontend/` changed): `./scripts/deploy-frontend.sh` (builds into the nginx html directory), then `./scripts/sync-compose.sh`.
-7. **nginx** (if `docker/compose/infra/nginx/` changed): after the sync `ssh ki.lan docker exec nginx nginx -t && ssh ki.lan docker exec nginx nginx -s reload`.
+5. **Frontend** (if `frontend/` changed): `./scripts/deploy-frontend.sh` (builds into the nginx html directory), then `./scripts/sync-compose.sh`.
+6. **nginx** (if `docker/compose/infra/nginx/` changed): after the sync `ssh ki.lan docker exec nginx nginx -t && ssh ki.lan docker exec nginx nginx -s reload`.
 
 ## After Deploying: Verify
 - Service health and logs: `ssh ki.lan docker logs --tail 50 <container>`
 - The live checks the PR / `qa-report.md` mark as "nicht live geprüft" or "Live-Test nach Deploy" — go through them with the user one by one
-- WebApp loads, no errors in the browser console; n8n executions without errors; `docker logs nginx --tail=50` clean
+- WebApp loads, no errors in the browser console; `docker logs nginx --tail=50` clean
 
 ## Bookkeeping
 - `features/INDEX.md`: status → `Deployed`
@@ -47,9 +46,8 @@ Follow the order from the PR. Typical steps, each one shown to the user before i
 
 ## Rollback
 1. **Service:** `git checkout <previous commit> -- docker/compose/<component>/<service>`, sync, rebuild, then restore the files to main again. Or revert the merge commit on main and deploy again.
-2. **n8n workflow:** import the previous JSON from git history.
-3. **Database:** only with a rollback migration written for that purpose; never improvise destructive SQL.
-4. **Frontend:** `git revert` the change, `./scripts/deploy-frontend.sh`, sync.
+2. **Database:** only with a rollback migration written for that purpose; never improvise destructive SQL.
+3. **Frontend:** `git revert` the change, `./scripts/deploy-frontend.sh`, sync.
 
 ## Rules
 - Every command that changes the server needs the user's OK first.

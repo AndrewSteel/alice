@@ -32,7 +32,7 @@ docker exec -i $POSTGRES_CONTAINER psql -U postgres -d $DB_NAME < sql/init-schem
 
 echo "✅ Database setup complete!"
 echo ""
-echo "Connection string für n8n:"
+echo "Connection string:"
 echo "postgresql://$DB_USER:$DB_PASS@postgres:5432/$DB_NAME"
 echo ""
 echo "⚠️  Passwort sicher speichern: $DB_PASS"

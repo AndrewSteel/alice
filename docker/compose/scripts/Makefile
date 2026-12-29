@@ -12,7 +12,6 @@ STACKS ?= \
   infra/mqtt \
   data/database \
   data/weaviate \
-  automations/n8n \
   communication/alice-auth \
   communication/hassil-parser \
   communication/alice-speech-gateway \
@@ -52,25 +51,9 @@ STACKS ?= \
 #    Das Original-Whisper wurde herausgenommen und durch whisper in alice-speech-gateway ersetzt, da es dort besser integriert ist 
 #	 (MQTT-Trigger, Audio-Input/Output, etc.). Das Original-Whisper-Image wird nicht mehr gepflegt und hat Probleme mit neueren CUDA-Versionen.
 
-#  automations/alice-mail-reader \
-#    Herausgenommen mit PROJ-140: nur der n8n-Workflow alice-mail-api hat ihn noch benutzt (Verschluesseln, Verbindungstest).
-#    Abgeloest durch etl/alice-mailbox-api. Code und Workflow-JSON entfernt PROJ-142.
-
-#  automations/dms-extractor-pdf \
-#  automations/dms-extractor-ocr \
-#  automations/dms-extractor-txt \
-#  automations/dms-extractor-office \
-#  automations/dms-extractor-image \
-#    Herausgenommen am 2026-12-09: nur die alte n8n-DMS-Pipeline hat sie aufgerufen (Workflows deaktiviert).
-#    Ersetzt durch alice-text-extraction (PROJ-117) und alice-image-processing (PROJ-125). Entfernen mit PROJ-142.
-
-#  automations/alice-dms-thumbnailer \
-#    Herausgenommen am 2026-12-09: ersetzt durch alice-thumbnails; nur noch Vorschaubilder alter Chat-Verläufe
-#    (Weaviate-UUID, /api/dms/thumbnail/) hingen daran. Entfernen mit PROJ-142.
-
 # Optional: s=<stack-pfad>, svc=<servicename>, prune=yes
 # Beispiele:
-#   make restart s=automations/n8n
+#   make restart s=communication/alice-auth
 #   make update s=ai/ollama-3090 svc=ollama
 #   make update prune=yes
 

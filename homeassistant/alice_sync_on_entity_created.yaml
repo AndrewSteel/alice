@@ -5,12 +5,12 @@
 #
 # Required: MQTT broker integration enabled in HA
 # Topic: alice/ha/sync
-# Consumer: n8n workflow alice-ha-intent-sync (Incr Sync branch)
+# Consumer: alice-ha-sync (incremental sync)
 
 alias: Sync on Entity Created
 description: >
   Publishes an incremental sync event when a new entity is created in the entity
-  registry. The 5-second delay ensures the entity is fully persisted before n8n
+  registry. The 5-second delay ensures the entity is fully persisted before alice-ha-sync
   reads its configuration.
 triggers:
   - trigger: event

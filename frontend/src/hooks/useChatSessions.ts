@@ -2,10 +2,7 @@
 
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import {
-  sendMessage as apiSendMessage,
   streamChat,
-  STREAM_API_URL,
-  ChatMessage,
   fetchSessions,
   fetchSessionMessages,
   renameSessionApi,
@@ -848,62 +845,14 @@ export function useChatSessions(options: UseChatSessionsOptions = {}) {
     }
   }, [markStreamAborted]);
 
-  // ---------- Legacy non-streaming send (fallback) ----------
-
-  const legacySend = useCallback(
-    async (sessionId: string, text: string) => {
-      const { trimmed, history } = beginUserTurn(sessionId, text);
-
-      setIsLoading(true);
-
-      try {
-        const allMessages: ChatMessage[] = [
-          ...history
-            .filter((m) => m.role === "user" || m.role === "assistant")
-            .map((m) => ({
-              role: m.role as "user" | "assistant",
-              content: m.content,
-            })),
-          { role: "user" as const, content: trimmed },
-        ];
-
-        const reply = await apiSendMessage(allMessages, sessionId);
-
-        dispatch({
-          type: "assistant_message",
-          sessionId,
-          id: newId(),
-          content: reply,
-          createdAt: Date.now(),
-        });
-      } catch (err) {
-        dispatch({
-          type: "error_message",
-          sessionId,
-          id: newId(),
-          content:
-            err instanceof Error ? err.message : i18n.t("chat.unknownError"),
-          createdAt: Date.now(),
-        });
-      } finally {
-        setIsLoading(false);
-      }
-    },
-    [beginUserTurn]
-  );
-
   const sendMessage = useCallback(
     async (text: string, source?: string) => {
       if (!activeSessionId || !text.trim()) return;
       if (isLoading || isStreaming) return;
 
-      if (STREAM_API_URL) {
-        streamingSend(activeSessionId, text, source);
-      } else {
-        await legacySend(activeSessionId, text);
-      }
+      streamingSend(activeSessionId, text, source);
     },
-    [activeSessionId, isLoading, isStreaming, legacySend, streamingSend]
+    [activeSessionId, isLoading, isStreaming, streamingSend]
   );
 
   // ---------- Send from a fresh session (PROJ-77 Dashboard hand-off) ----------
@@ -912,7 +861,7 @@ export function useChatSessions(options: UseChatSessionsOptions = {}) {
   // stale-closure issue of calling createNewSession() then sendMessage() back
   // to back (setActiveSessionId() is async, so sendMessage()'s activeSessionId
   // read would still see the previous session). The freshly generated id is
-  // threaded straight into streamingSend/legacySend instead.
+  // threaded straight into streamingSend instead.
   const sendMessageToNewSession = useCallback(
     (text: string, source?: string) => {
       if (!text.trim() || isLoading || isStreaming) return;
@@ -927,13 +876,9 @@ export function useChatSessions(options: UseChatSessionsOptions = {}) {
       setSessions((prev) => [newSession, ...prev]);
       setActiveSessionId(id);
 
-      if (STREAM_API_URL) {
-        streamingSend(id, text, source);
-      } else {
-        void legacySend(id, text);
-      }
+      streamingSend(id, text, source);
     },
-    [isLoading, isStreaming, legacySend, streamingSend]
+    [isLoading, isStreaming, streamingSend]
   );
 
   return {

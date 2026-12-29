@@ -8,7 +8,7 @@ out by priority: **human before machine**.
 | Tier          | Callers (key name in `clients`)                                                          |
 | ------------- | ---------------------------------------------------------------------------------------- |
 | `interactive` | `chat-stream` (WebApp + Voice PE), `openwebui`, `external` (`llama3090.happy-mining.de`) |
-| `background`  | `n8n` (all workflows), `dms-extractor-image`, and any key not marked `interactive`       |
+| `background`  | `document-classify` and any other key not marked `interactive`       |
 
 - When the slot frees up, the oldest waiting interactive request goes next;
   only if none waits, the oldest background request. FIFO within a tier.
@@ -43,7 +43,7 @@ out by priority: **human before machine**.
 | --------------------------- | ---------- | --------------------------------------------------------------------------------------------------------- |
 | `POST /v1/chat/completions` | caller key | queued for the slot; body and response (incl. SSE stream, reasoning, tool calls) passed through unchanged |
 | `GET /v1/reservations/<id>` | caller key with `reserve` | PROJ-156: where the call of a reservation stands: `{"phase": "queued"\|"running"\|"idle", "behind_chat": bool, "running_s": float}`. `behind_chat` is true when the slot is held by (or a call queued ahead belongs to) another chat reservation; nothing else about other requests |
-| `GET /v1/models`            | –          | forwarded directly, does not use the GPU slot (router metadata); no key needed, like llama.cpp (n8n health checks send none) — logged as `anonymous` |
+| `GET /v1/models`            | –          | forwarded directly, does not use the GPU slot (router metadata); no key needed, like llama.cpp (health checks send none) — logged as `anonymous` |
 | `GET /health`               | –          | gateway liveness + `upstream` reachability + queue lengths                                                |
 | `GET /metrics`              | –          | Prometheus (internal only; nginx returns 404 externally)                                                  |
 
@@ -110,7 +110,7 @@ e.g. p95 chat wait: `histogram_quantile(0.95, rate(llm_gateway_queue_wait_second
    `frontend`) → `"upstream": true`; a `GET /v1/models` with a caller key → 200.
 4. **Switch callers one at a time** (`OLLAMA_URL=http://alice-llm-gateway:8011`,
    `OLLAMA_API_KEY=<own key>`), recreating each: `alice-agent`,
-   `dms-extractor-image`, `n8n`, `openwebui`. **OpenWebUI ignores
+   `openwebui`. **OpenWebUI ignores
    `OPENAI_API_BASE_URL`/`OPENAI_API_KEY` after its first start** (PersistentConfig
    in `webui.db`) — set the connection in the UI instead: *Admin Panel → Settings →
    Connections → OpenAI API*: URL `http://alice-llm-gateway:8011/v1`, key = the
@@ -119,7 +119,7 @@ e.g. p95 chat wait: `histogram_quantile(0.95, rate(llm_gateway_queue_wait_second
    need the new `external` key. Reload Prometheus (job `llm-gateway`).
 5. **Isolate llama-3090**: `docker compose -f /srv/compose/ai/llama-3090/compose.yml up -d`
    (compose now lists only `llm`). From now on the gateway cannot be bypassed.
-   Check: `docker exec n8n wget -qO- http://llama-3090:11434/health` must fail.
+   Check: `docker exec alice-agent wget -qO- http://llama-3090:11434/health` must fail.
 6. Optional: rotate `/srv/warm/llama-3090/llama_api_key` (the old value was in
    five `.env` files) and recreate `llama-3090` + `alice-llm-gateway`.
 

@@ -15,9 +15,7 @@ services:
     # --models-max 1 keeps only ONE model resident in the 24 GB of the 3090.
     # NO idle-unload: the model stays loaded until a request for the *other*
     # model evicts it (replaces Ollama's OLLAMA_KEEP_ALIVE=-1). The night DMS
-    # run loads mistral; the alice-llm-model-warmup n8n workflow swaps back to
-    # qwen at 07:00 Europe/Berlin so the first morning chat has no cold-load
-    # delay. Model usage is time-separated by design (chat by day, DMS by night).
+    # run loads mistral; the first chat after it reloads qwen. Model usage is time-separated by design (chat by day, DMS by night).
     command: >
       --host 0.0.0.0
       --port 11434

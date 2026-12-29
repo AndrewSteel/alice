@@ -20,7 +20,6 @@
       "Bash(cat:*)",
       "Bash(python3 -c \":*)",
       "mcp__postgres__query",
-      "mcp__n8n-mcp__*",
       "Bash(npx tsc --noEmit)",
       "Bash(pip3 show *)",
       "ClaudeInChromeDomain(localhost:3087)",

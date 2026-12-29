@@ -29,7 +29,6 @@ Interview the user until you reach a **complete shared understanding** of the fe
 3. Older features (up to PROJ-114) are history in `features/old/` (flat files, `features/old/INDEX.md`). Read the ones this feature builds on or changes. Never edit anything there.
 4. Get a picture of what exists, as far as it matters for this feature:
    - services: `ls docker/compose/*/`
-   - n8n workflows: `ls workflows/`
    - frontend: `git ls-files frontend/src | head -150`
    - data: relevant parts of `sql/init-schema.sql`, Weaviate schemas under `schemas/`
 5. Read `docs/stack.md` — what the factory can test without production systems (throwaway Postgres/Redis/Weaviate/MQTT; Home Assistant, LLM, Google, NAS and voice hardware only as mocks)

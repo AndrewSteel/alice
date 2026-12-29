@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  Workflow,
   MessageSquare,
   Home,
   ChartNoAxesCombined,
@@ -23,12 +22,6 @@ export interface ServiceLink {
 
 // Exported for reuse by the Dashboard's Services tile (PROJ-77 AC-G1).
 export const SERVICES: ServiceLink[] = [
-  {
-    label: "n8n",
-    url: "https://n8n.happy-mining.de",
-    icon: Workflow,
-    external: true,
-  },
   {
     label: "Open WebUI",
     url: "https://openwebui.happy-mining.de",

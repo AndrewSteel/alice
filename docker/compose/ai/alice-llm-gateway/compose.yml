@@ -3,7 +3,7 @@
 #
 # The only service on the `llm` network besides llama-3090, i.e. the only way
 # to reach the GPU. Hands the single llama slot to interactive callers (chat,
-# OpenWebUI, external vhost) before background callers (n8n, extractors).
+# OpenWebUI, external vhost) before background callers (ETL services).
 # Callers authenticate with their own key (clients file); only the gateway
 # knows the real llama-3090 key. Exactly ONE instance — the queue is in memory.
 # ---------------------------------------------------------------------------
@@ -35,7 +35,7 @@ services:
     networks:
       llm:
         aliases: [alice-llm-gateway]
-      # callers: n8n, openwebui, prometheus, nginx
+      # callers: openwebui, prometheus, nginx
       frontend:
         aliases: [alice-llm-gateway]
       # callers: dms-extractor-image, nginx

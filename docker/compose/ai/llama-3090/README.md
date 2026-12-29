@@ -69,7 +69,7 @@ embedding, acceptable — the chat path is LLM-generation-bound). `multi2vec-cli
 must stay on the GPU (CPU image encoding ≈ 300–800 ms/image, too slow for the
 DMS image pipeline). Both LLMs at once do **not** fit → `--models-max 1`.
 
-### Daily model timeline (all UTC — n8n cron runs UTC)
+### Daily model timeline (historical, from the n8n era)
 
 | ~Time | Trigger | Resident model after |
 | --- | --- | --- |
