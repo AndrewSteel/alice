@@ -77,3 +77,12 @@ Nur die Stufe `classify` ändert sich (`app/settlement_text.py` neu, Aufruf in `
 - **Hand-Korrektur (EC-13):** Steht `fields` oder `fields.gross_amount` bzw. `fields.taxes` in `manual`, wird das jeweilige Feld nicht überschrieben.
 - **Rechenprobe (AK-66, AK-67):** Bei `advance_lump_sum` ist Stückzahl × Betrag je Stück nur die Obergrenze: größer als die Obergrenze → Merker mit Differenz; 0 bei einer Obergrenze, die auf Cent gerundet über 0 liegt → Merker mit negativer Differenz; sonst kein Merker.
 - **Neuaufbau:** Bestehende Abrechnungen brauchen den gezielten Neuaufbau (`sql/rebuild-security-settlements.sql`), danach läuft `database` selbst erneut. Abweichung von der Spec: keine.
+
+### Deployment der Überarbeitung
+Deployt am 2026-12-29 (PR #127, danach Fix `9f4a8eb`), mit gezieltem Neuaufbau aller Abrechnungen.
+
+- **Fehler nach dem ersten Rollout, behoben:** Stand der Steuersatz in der Zeile der Steuer („25,00%“) und der Betrag erst in einer Folgezeile, wurde der Satz teilweise als Betrag gelesen (25,00 bzw. 5,00). `alice-document-classify` wurde angehalten, `settlement_text.py` korrigiert (eine Zahl mit folgendem „%“ zählt nie als Betrag, Test ergänzt) und der Neuaufbau wiederholt.
+- AK-68: bestanden. Keine Transaktion trägt mehr `amount_mismatch`, auch nicht die acht bekannten Abrechnungen. Bei allen 40 Vorabpauschalen entspricht der Bruttobetrag dem gedruckten Betrag, auch bei den vier bisher unbemerkt falschen.
+- AK-69: bestanden. Alle 71 Abrechnungen mit einbehaltenen Steuern haben dieselben Beträge wie vor der Überarbeitung, der stornierte Verkauf hat keine Steuern mehr.
+- Nebenwirkung: Zwei Verlustverrechnungen, die nie eine Transaktion waren, tragen im Frontmatter keine Steuern mehr; eine davon ist jetzt als `Document` klassifiziert. Die Finanzdaten sind davon nicht betroffen.
+- Damit ist der Punkt zu den acht `amount_mismatch`-Transaktionen unter „Bekannte Lücken“ erledigt.
