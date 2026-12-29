@@ -78,3 +78,10 @@ Frontmatter-Feld `sheet_music` (nur bei erkannten Blättern):
 2. Gateway-Schlüssel `text-extraction background <key>` in `/srv/warm/llm-gateway/clients`, Gateway neu laden; `.env` von `alice-text-extraction` um die Variablen ergänzen.
 3. `alice-text-extraction` und `alice-document-classify` neu bauen. Der Probelauf startet von selbst, Bestand bleibt unverändert.
 4. Liste prüfen (`GET /sheet-music/scan`), Fehler ausnehmen, dann `POST /sheet-music/release`.
+
+## Deployment
+
+**2026-12-29** (PR #128): Migration angewendet, Gateway-Schlüssel eingetragen und Gateway neu gestartet, `alice-text-extraction` und `alice-document-classify` neu gebaut.
+
+- Geprüft: beide Dienste und das Gateway `healthy`, beide Tabellen vorhanden, keine Fehler in den Logs, Probelauf um 08:26 UTC gestartet, erste Ergebnisse ohne Fehlversuche.
+- Offen: Probelauf abschließen, Liste prüfen (AK-30), Freigabe, danach AK-31 und AK-32.
