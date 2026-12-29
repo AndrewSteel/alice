@@ -1105,6 +1105,7 @@ const de = {
     },
     states: {
       pending: "wartend",
+      blocked: "blockiert",
       running: "läuft",
       done: "erledigt",
       failed: "fehlgeschlagen",
@@ -1176,6 +1177,8 @@ const de = {
       },
       total: "Treffer: {{n}}",
       deletedBadge: "gelöscht",
+      blockedBy: "blockiert durch {{stage}}",
+      blockedLocked: "blockiert: Quelle gesperrt",
       lockedBadge: "gesperrt",
     },
     pager: {
@@ -1200,6 +1203,8 @@ const de = {
       limitExceeded: "Auswahl mit {{count}} Quellen über der Grenze von {{limit}}: bitte einen Neuaufbau nutzen.",
     },
     detail: {
+      blockedBy: "blockiert durch {{stage}}",
+      blockedLocked: "blockiert: Quelle gesperrt",
       addPdfPassword: "Passwort in den Einstellungen hinzufuegen",
       title: "Quelle",
       id: "ID",

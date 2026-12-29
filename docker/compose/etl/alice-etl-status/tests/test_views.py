@@ -14,7 +14,8 @@ async def test_matrix_counts_kind_and_deleted(env):
     st = (await env.get("/etl/state")).json()
     assert st["stages"] == ["detect", "extract", "locate", "classify", "database", "rag", "wiki", "thumbnail"]
     m = st["matrix"]
-    assert m["extract"] == {"pending": 1, "running": 0, "done": 1, "failed": 1, "failed_permanent": 0, "skipped": 1}
+    assert m["extract"] == {"pending": 1, "blocked": 0, "running": 0, "done": 1, "failed": 1, "failed_permanent": 0,
+                      "skipped": 1}
     assert m["classify"]["failed_permanent"] == 1 and m["detect"]["done"] == 4  # deleted not counted (AK-5)
     m = (await env.get("/etl/state", kind="document")).json()["matrix"]
     assert m["detect"]["done"] == 2 and m["extract"]["pending"] == 0  # AK-6
@@ -160,3 +161,79 @@ async def test_counts_for_tile(env):
     await env.source(n, deleted=True, states={"extract": "failed_permanent"})
     c = (await env.get("/etl/state")).json()["counts"]
     assert c["serious"] == 5 and c["failed"] == 7 and c["locked"] == 1 and c["failed_permanent"] == 4
+
+
+# ---------------------------------------------------------------- PROJ-122 "blocked" (AK-51–62, EC-12–14)
+FOLLOWING = ("extract", "locate", "classify", "database", "rag", "wiki", "thumbnail")
+
+
+def _pending(**over):
+    return {**{s: "pending" for s in FOLLOWING}, **over}
+
+
+async def test_blocked_split_and_needed_stages(env):
+    """AK-51/52/53/54/5: blocked only by a needed stage in failed_permanent; waiting + blocked = pending."""
+    for i in (1, 2, 3):
+        await env.source(i, states=_pending(extract="failed_permanent"))
+    for i in (4, 5):
+        await env.source(i, states=_pending(extract="done"))
+    await env.source(6, states=_pending(extract="done", classify="failed_permanent"))
+    await env.source(7, states=_pending(extract="failed"))  # retry planned: not blocked
+    m = (await env.get("/etl/state")).json()["matrix"]
+    assert (m["classify"]["pending"], m["classify"]["blocked"]) == (3, 3)  # 4, 5, 7 wait; 6 itself failed
+    assert (m["database"]["pending"], m["database"]["blocked"]) == (3, 4)  # 6 blocked by classify
+    assert (m["rag"]["pending"], m["rag"]["blocked"]) == (4, 3)  # rag/wiki ignore classify
+    assert (m["wiki"]["pending"], m["wiki"]["blocked"]) == (4, 3)
+    assert m["thumbnail"]["blocked"] == 0 and m["thumbnail"]["pending"] == 7  # no needed stages
+    assert (await env.get("/etl/state")).json()["counts"]["serious"] == 4  # AK-61: unchanged
+
+
+async def test_blocked_locked_and_deleted(env):
+    """AK-55/56: locked sources are blocked in every stage, deleted never."""
+    await env.source(1, locked="kaputtes Frontmatter", states=_pending())
+    await env.source(2, deleted=True, states=_pending(extract="failed_permanent"))
+    m = (await env.get("/etl/state")).json()["matrix"]
+    assert m["classify"]["blocked"] == 1 and m["thumbnail"]["blocked"] == 1 and m["classify"]["pending"] == 0
+    m = (await env.get("/etl/state", include_deleted="true")).json()["matrix"]
+    assert m["classify"]["blocked"] == 1 and m["classify"]["pending"] == 1  # deleted counts as waiting
+    r = (await env.get("/etl/sources", stage="classify", state="pending")).json()
+    assert r["total"] == 0
+
+
+async def test_blocked_list_with_reason(env):
+    """AK-57/58, EC-12: list of the blocked cell with the cause; waiting excludes them."""
+    ids = [await env.source(i, states=_pending(extract="failed_permanent"), error="PDF defekt") for i in (1, 2, 3)]
+    locked = await env.source(4, locked="Frontmatter ungültig", states=_pending())
+    await env.source(5, states=_pending(extract="done"))
+    r = (await env.get("/etl/sources", stage="classify", state="blocked")).json()
+    assert r["total"] == 4 and r["retryable"] == 0
+    by = {it["id"]: it for it in r["items"]}
+    assert set(by) == {*ids, locked}
+    assert by[ids[0]]["blocked_by"] == "extract" and by[ids[0]]["error"] == "PDF defekt"
+    assert by[locked]["blocked_by"] == "locked" and by[locked]["error"] == "Frontmatter ungültig"
+    w = (await env.get("/etl/sources", stage="classify", state="pending")).json()
+    assert w["total"] == 1 and not set(i["id"] for i in w["items"]) & set(by)
+    r = (await env.get("/etl/sources", stage="classify", state="blocked", kind="image")).json()
+    assert r["total"] == 0
+
+
+async def test_blocked_earliest_stage_and_detail_and_unblock(env):
+    """EC-12, AK-59/60, EC-14: earliest cause named; after the retry the stage is waiting again."""
+    sid = await env.source(1, states=_pending(extract="failed_permanent", classify="failed_permanent"))
+    r = (await env.get("/etl/sources", stage="database", state="blocked")).json()
+    assert r["items"][0]["blocked_by"] == "extract"
+    d = (await env.get(f"/etl/sources/{sid}")).json()
+    st = {s["stage"]: s for s in d["stages"]}
+    assert st["database"]["blocked_by"] == "extract" and st["rag"]["blocked_by"] == "extract"
+    assert st["thumbnail"]["blocked_by"] is None and st["extract"]["blocked_by"] is None
+    assert st["extract"]["retryable"] and not st["database"]["retryable"]
+    await env.execute("UPDATE alice.source_stages SET state = 'pending' WHERE source_id = $1 AND stage = 'extract'", sid)
+    m = (await env.get("/etl/state")).json()["matrix"]
+    assert m["database"]["blocked"] == 1  # still blocked by classify
+    assert (await env.get(f"/etl/sources/{sid}")).json()["stages"][4]["blocked_by"] == "classify"
+    await env.execute("UPDATE alice.source_stages SET state = 'pending' WHERE source_id = $1", sid)
+    m = (await env.get("/etl/state")).json()["matrix"]
+    assert m["database"] == {**m["database"], "blocked": 0, "pending": 1}
+    locked = await env.source(2, locked="x", states=_pending())
+    st = {s["stage"]: s for s in (await env.get(f"/etl/sources/{locked}")).json()["stages"]}
+    assert st["thumbnail"]["blocked_by"] == "locked"

@@ -86,6 +86,7 @@ export function EtlOverview({ kind, onKind, includeDeleted, onIncludeDeleted }: 
                           className={cn(
                             "min-w-[3rem] rounded px-2 py-1 tabular-nums hover:bg-accent",
                             n === 0 && "text-muted-foreground",
+                            s === "blocked" && n > 0 && "font-semibold text-yellow-700 dark:text-yellow-400",
                             (s === "failed_permanent" || s === "failed") && n > 0 && "font-semibold text-red-600",
                             active && "bg-accent ring-2 ring-primary"
                           )}

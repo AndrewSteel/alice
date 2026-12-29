@@ -20,6 +20,7 @@ async def test_60000_sources(env):
             ("state", "/etl/state", {}),
             ("state kind", "/etl/state", {"kind": "document", "include_deleted": "true"}),
             ("list", "/etl/sources", {"stage": "classify", "state": "failed"}),
+            ("list blocked", "/etl/sources", {"stage": "database", "state": "blocked"}),
             ("list search", "/etl/sources", {"stage": "classify", "q": "Quelle 4711"}),
             ("list page 50", "/etl/sources", {"stage": "extract", "offset": 2500}),
             ("errors", "/etl/errors", {}),
