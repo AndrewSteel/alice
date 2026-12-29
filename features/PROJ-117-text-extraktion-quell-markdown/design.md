@@ -230,3 +230,9 @@ Deploy-Schritte für den Menschen:
 Von `dev` (PR #123), durch den Nutzer: Compose-Sync, Rebuild `alice-text-extraction`. Das zweite Neulesen hat 867 Quellen freigegeben; laut ETL-Status abgearbeitet.
 
 **AK-64: nicht bestanden bei den Titeln (Nutzer, 2026-12-28).** `d3wwpkkafyol` und `a3owa9nk4wbr` sind Notenblätter und haben weiter falsche Titel. Auch bei anderen Notenblättern ist der OCR-Text unbrauchbar. Ursache ist nicht die Ausrichtung (`d3wwpkkafyol` ist aufrecht), sondern dass OCR Notenlinien nicht lesen kann. Gelöst wird das mit PROJ-181 (Notenblätter erkennen); PROJ-117 gilt mit dieser bekannten Lücke als abgeschlossen. Zu den übrigen fünf Dokumenten aus AK-64 liegt kein Ergebnis vor.
+
+### Fehlerbehebung: `locate` bei Dokumenten dauerhaft wartend (2026-12-29)
+
+- **Befund:** 29 Dokumente standen in der ETL-Übersicht dauerhaft auf `locate` = `pending`. `reextract_binary_sources` (Fehlerbehebung #34, Lauf vom 2026-12-02) setzte alle Stufen ab `extract` zurück, auch solche, die für die Art übersprungen sind (`skip_kinds`). `locate` wird nur für Bilder abgeholt.
+- **Korrektur:** Die Abfrage lässt für die Art übersprungene Stufen auf `skipped` (Regel wie `_reset_after`); Test `test_binary_reset_keeps_stages_skipped_for_the_kind`.
+- **Bestand:** `sql/migrations/2026-12-29_PROJ-117_locate_skipped.sql` setzt die 29 Einträge auf `skipped` (idempotent).

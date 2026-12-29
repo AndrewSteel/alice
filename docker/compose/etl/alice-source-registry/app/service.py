@@ -141,7 +141,8 @@ class Registry(WikiMixin, PdfPasswordMixin):
 
     async def reextract_binary_sources(self) -> int:
         """PROJ-117: documents whose extracted content is binary data (embedded images of Office files)
-        → `extract` and all later stages pending, so they are extracted again with the fixed reader.
+        → `extract` and all later stages pending, so they are extracted again with the fixed reader;
+        stages skipped for the whole kind (skip_kinds, e.g. `locate`) stay skipped.
         Runs at every start; clean sources are not touched, so it is a no-op after the first run."""
         async with self.pool.acquire() as con:
             rows = await con.fetch(
@@ -166,8 +167,9 @@ class Registry(WikiMixin, PdfPasswordMixin):
                     UPDATE alice.source_stages ss
                        SET state = 'pending', attempts = 0, last_error = NULL, next_retry_at = NULL,
                            claim_token = NULL, started_at = NULL, rebuild_run = NULL
-                      FROM alice.pipeline_stages ps
-                     WHERE ps.name = ss.stage AND ss.source_id = $1 AND ss.state <> 'pending'
+                      FROM alice.pipeline_stages ps, alice.sources s
+                     WHERE ps.name = ss.stage AND s.id = ss.source_id AND ss.source_id = $1 AND ss.state <> 'pending'
+                       AND (ss.state <> 'skipped' OR NOT (s.kind = ANY(ps.skip_kinds)))
                        AND ps.position >= (SELECT position FROM alice.pipeline_stages WHERE name = 'extract')
                     RETURNING ss.stage
                     """, sid)

@@ -78,6 +78,17 @@ async def test_binary_sources_reset_at_startup(reg, make_registry, pool):  # PRO
     assert await reg.reextract_binary_sources() == 0  # clean register: nothing to do
 
 
+async def test_binary_reset_keeps_stages_skipped_for_the_kind(reg):  # `locate` never runs for documents
+    sid = (await register(reg))["id"]
+    tok = await claim_one(reg, "extract", sid)
+    await reg.write_document(sid, stage="extract", token=tok, content="\ufffd" * 40)
+    await reg.complete(sid, "extract", tok)
+    assert await reg.reextract_binary_sources() == 1
+    st = await stages(reg, sid)
+    assert st["extract"]["state"] == "pending" and st["classify"]["state"] == "pending"
+    assert st["locate"]["state"] == "skipped"
+
+
 def test_looks_binary_ignores_private_use():  # AK-43
     from app.text_check import looks_binary
     assert not looks_binary("" * 80 + " Bariton Klavier Titel " + "" * 80)
