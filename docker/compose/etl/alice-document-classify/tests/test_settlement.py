@@ -2,6 +2,7 @@
 import pytest
 
 from app import normalize as n
+from app.settlement_text import printed_taxes
 from app.config import Settings
 
 from .conftest import frontmatter
@@ -323,3 +324,12 @@ async def test_taxes_manual_kept(classifier, gateway):  # EC-13
                              "fields": {**SELL, "taxes": [{"type": "church_tax", "amount": 3.0}]}})
     out = await classifier.run(frontmatter(manual=["fields.taxes"]), f"Wertpapierabrechnung {ISIN}\nKirchensteuer 1,00 EUR")
     assert out["fields"]["taxes"][0]["amount"] == 3.0
+
+
+@pytest.mark.parametrize("sep", ["", " "])
+def test_tax_rate_is_not_read_as_amount(sep):
+    """Label with rate in one line, currency and amount in the next ones (bank layout)."""
+    text = (f"## Seite 1\nKapitalertragsteuer 25,00{sep}%\nEUR\n9,53\nSolidaritätszuschlag 5,50{sep}%\nEUR\n0,52\n"
+            "Gesamtbetrag zu Ihren Gunsten\nEUR\n44,37\n")
+    assert [(t["type"], t["amount"]) for t in printed_taxes(text)] == [
+        ("capital_gains_tax", 9.53), ("solidarity_surcharge", 0.52)]

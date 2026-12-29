@@ -10,8 +10,10 @@ import re
 from .normalize import TAX_TYPES, parse_number
 
 _PAGE = re.compile(r"^## Seite (\d+)[ \t]*$", re.M)
-# a number as printed on a settlement; a trailing "%" marks a rate, not an amount
-_NUMBER = re.compile(r"[-−]?\d[\d.,']*-?(?!\d)(?!\s?%)")
+# a number as printed on a settlement; a trailing "%" marks a rate, not an amount (checked after the whole
+# number is matched, so that "25,00%" is not cut down to "25")
+_NUMBER = re.compile(r"[-−]?\d[\d.,']*-?")
+_PERCENT = re.compile(r"\s*%")
 _ADVANCE = re.compile(r"vorabpauschale\s+gem(?:\.|ä(?:ß|ss))?\s*§\s*18\s+invstg", re.I)
 _FINAL = re.compile(r"gesamtbetrag|endbetrag|zu\s+ihren\s+(?:gunsten|lasten)", re.I)
 _TAX_LABELS = (
@@ -26,6 +28,8 @@ _LOOKAHEAD = 3  # the amount may stand in one of the next lines
 def _amounts(text: str) -> list[float]:
     out = []
     for m in _NUMBER.finditer(text):
+        if _PERCENT.match(text, m.end()):
+            continue
         value = parse_number(m.group(0))
         if value is not None:
             out.append(value)
