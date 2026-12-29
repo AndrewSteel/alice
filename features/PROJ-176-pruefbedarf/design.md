@@ -62,3 +62,5 @@ nginx: keine Änderung (/api/etl/ ist schon geroutet)
 **Live-Test AK-30:** Die Kachel „ETL“ zeigt die Zeile mit Zahl, der Reiter „Prüfbedarf“ ist vorhanden, ein Merker wurde abgehakt und zurückgenommen (beide Ereignisse stehen an der Quelle), Datenabgleich vorgenommen.
 
 **Hinweis aus dem Betrieb:** Eine Hand-Korrektur von Werten unter `fields` lässt `classify` nicht erneut laufen (nur Änderungen an `content` oder `type`). Die Merker `balance_mismatch`, `line_items_mismatch` und `amount_mismatch` bleiben deshalb nach der Korrektur stehen, bis sie in der Quell-Markdown auf `false` gesetzt werden oder der Fall abgehakt wird.
+
+**Nachbesserung 2026-12-29** (`1b00bb2`, live geprüft): Das Quellenpanel („Inhalt ansehen“) lud bei jeder automatischen Aktualisierung neu und flackerte, weil `onForbidden` bei jedem Rendern eine neue Funktion war. `EtlReviewSection` übergibt jetzt eine feste Funktion, wie Wiki und Finanz-Seite.
