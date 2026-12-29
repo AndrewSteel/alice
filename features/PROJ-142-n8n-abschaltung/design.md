@@ -26,3 +26,14 @@ Reines Entfernen und Angleichen, keine neuen Dienste, keine Schema-Änderung. Al
 ## Umsetzungsnotizen
 - `test_admin_dashboard.py` prüft jetzt nur die Weaviate-Form und, dass die entfernten Routen und `N8N_*` nicht mehr im Dienst stehen (EC-4).
 - nginx-Konfiguration ohne Container `n8n` und `alice-dms-thumbnailer` mit `nginx -t` geprüft (siehe QA-Bericht).
+
+## Deployment
+Deployt am 2026-12-29 (PR #132), alle Deploy-Schritte des PR ausgeführt.
+
+- Voraussetzung: PROJ-173 und PROJ-181 deployt, keine laufende Neuverarbeitung. Es warteten noch 110 Wiki-Einträge auf das nächtliche Zeitfenster.
+- Container `n8n` entfernt; von den Altdiensten gab es keine Container mehr. Datenordner und Datenbanken sind unverändert (PROJ-182).
+- Dateien der alten Finanz-App auf dem Server außerhalb von `/srv/compose` gesichert. Die `.env` von n8n und der Altdienste bleiben beim Abgleich erhalten, weil sie auch lokal liegen.
+- Abweichung vom PR: Prometheus brauchte einen Neustart statt Neuladen. Die Konfiguration ist als einzelne Datei eingebunden, und der Abgleich ersetzt sie; der Container sieht sonst weiter die alte.
+- Geprüft: nginx-Konfiguration gültig, `/api/stream/admin/n8n/executions/running` und `/api/stream/admin/dms/coverage` antworten mit 404, kein Prometheus-Ziel `n8n`, Gateway ohne die Aufrufer `n8n` und `dms-extractor-image`, alle Container gesund.
+- AK-22: kein Container von n8n oder den Altdiensten läuft. `make up` nicht ausgeführt (startet alle Stacks); n8n steht nicht mehr in der Stack-Liste.
+- AK-23, AK-24: bestanden (Test durch den Nutzer).
