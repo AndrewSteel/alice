@@ -83,7 +83,7 @@ Zusätzlich existieren zwei unabhängige WebSocket-Verbindungen für Sprache (si
 
 *Quellen: PROJ-8 (Deployed), PROJ-12 (Deployed), PROJ-14 (Deployed), PROJ-38 (Deployed)*
 
-- **Services-Bereich** unterhalb der Chat-Liste: Icon+Label-Links (n8n, Open WebUI, Home Assistant, HA Dev, Kanboard, Jupyter, Finance Upload), öffnen in neuem Tab, `aria-label`, ausgeblendet bei eingeklappter Sidebar, sichtbar im Mobile-Sheet (Tap schließt Drawer).
+- **Services-Bereich** unterhalb der Chat-Liste: Icon+Label-Links (n8n, Open WebUI, Home Assistant, HA Dev, Jupyter, Finance Upload), öffnen in neuem Tab, `aria-label`, ausgeblendet bei eingeklappter Sidebar, sichtbar im Mobile-Sheet (Tap schließt Drawer).
 - **Umbenennen:** Inline-Edit (Stift → `Input`, Autofocus+Select), Enter/Blur commitet, Escape bricht ab, leerer String behält alten Titel, `maxLength=60`.
 - **Kontextmenü:** `⋯`-Button → shadcn `DropdownMenu` (Umbenennen/Löschen), Löschen erfordert `AlertDialog`-Bestätigung, schließt bei Outside-Click/Escape/Auswahl, `stopPropagation` gegen versehentliche Session-Auswahl.
 - **Truncation:** Lange Titel müssen `truncate` mit `min-w-0` auf allen Flex-Vorfahren (inkl. Override des Radix-`ScrollArea`-internen `display:table`-Wrappers), damit der `⋯`-Button nie aus dem sichtbaren Bereich gedrängt wird. Tooltip zeigt vollen Titel.

@@ -8,7 +8,6 @@ STACKS ?= \
   infra \
   infra/gotify \
   infra/watchtower \
-  infra/kanboard \
   infra/mqtt \
   data/database \
   data/weaviate \

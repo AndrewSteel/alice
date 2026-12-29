@@ -118,7 +118,7 @@ Each service has its own folder `docker/compose/<component>/<service>/` (compose
 | Folder           | Contents                                                                 |
 | ---------------- | ------------------------------------------------------------------------ |
 | `ai/`            | LLM/speech inference: llama-3090, ollama, openwebui, jupyter, alice-llm-gateway |
-| `infra/`         | nginx, prometheus, gotify, kanboard, watchtower, mqtt                    |
+| `infra/`         | nginx, prometheus, gotify, watchtower, mqtt                              |
 | `data/`          | database (PostgreSQL, Redis), weaviate                                   |
 | `etl/`           | ETL pipeline: source registry, detection, extraction, classification, RAG/wiki ingest, thumbnails, mail import, ha-sync, etl-rebuild/-status, plus the WebApp APIs that configure the pipeline (alice-dms-folder-api, alice-mailbox-api) |
 | `communication/` | voice and WebApp access: alice-speech-gateway, alice-tts, hassil-parser, alice-auth, alice-wiki-view, alice-session-api |

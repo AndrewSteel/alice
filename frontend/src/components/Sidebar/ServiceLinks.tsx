@@ -4,7 +4,6 @@ import {
   MessageSquare,
   Home,
   ChartNoAxesCombined,
-  KanbanSquare,
   NotebookPen,
   ExternalLink,
   HardDrive,
@@ -56,12 +55,6 @@ export const SERVICES: ServiceLink[] = [
     label: "PVE",
     url: "http://pve.lan:8006",
     icon: Server,
-    external: true,
-  },
-  {
-    label: "Kanboard",
-    url: "https://kanboard.happy-mining.de",
-    icon: KanbanSquare,
     external: true,
   },
   {
