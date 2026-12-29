@@ -11,6 +11,11 @@ Endpoints:
   GET  /etl/sources/{id}                          detail: stages, locations, events, markdown path
   POST /etl/sources/{id}/stages/{stage}/retry
   GET  /etl/errors?stage=&state=&kind=&limit=&offset=
+  Review needs (PROJ-176):
+  GET  /etl/review                                open/checked cases per flag
+  GET  /etl/review/items?flag=&status=&q=&limit=&offset=
+  POST /etl/sources/{id}/review/{flag}/check      {compare_value}; 409 when the value changed meanwhile
+  DELETE /etl/sources/{id}/review/{flag}/check    take the check back
   POST /etl/retry                                 bulk retry of a list/error selection (dry_run for the dialog)
   GET  /etl/rebuild/preview?start_stage=&kind=
   POST /etl/rebuilds                              start (started_by = the admin)
@@ -39,7 +44,7 @@ from fastapi import Depends, FastAPI, Header, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, ValidationError
 
-from . import queries, retry
+from . import queries, retry, review
 from .auth import Auth, Forbidden, Unauthorized
 from .config import Settings
 from .upstream import Client, Rejected, Unavailable
@@ -130,6 +135,16 @@ async def _limit(_, exc):
 @app.exception_handler(retry.SourceNotFound)
 async def _nf(_, exc):
     return _error(404, "not_found", str(exc))
+
+
+@app.exception_handler(review.NotFlagged)
+async def _not_flagged(_, exc):
+    return _error(404, "not_found", str(exc))
+
+
+@app.exception_handler(review.Changed)
+async def _changed(_, exc):
+    return _error(409, "changed", str(exc))
 
 
 @app.exception_handler(ValidationError)
@@ -236,6 +251,7 @@ async def state(request: Request, user: dict = Depends(admin),
         st = await queries.stages(con)
         mx = await queries.matrix(con, kind, include_deleted)
         cnt = await queries.counts(con)
+        review_open = await review.open_total(con)
     try:
         rb = await _rebuild_state(svc)
         rb_ok = True
@@ -252,6 +268,7 @@ async def state(request: Request, user: dict = Depends(admin),
         "stages": [s["name"] for s in st],
         "matrix": {s["name"]: mx.get(s["name"], {x: 0 for x in queries.STATES}) for s in st},
         "counts": cnt,
+        "review": {"open": review_open},  # no effect on the traffic light (PROJ-176 AK-25)
         "rebuild": {"run": run, "active": bool(run and run.get("status") in ACTIVE_RUN),
                     "percent": run_percent(run)} if rb_ok else None,
         "reconcile": {"last": last, "running": rb["reconcile_running"],
@@ -290,6 +307,8 @@ async def source(source_id: str, request: Request, user: dict = Depends(admin)):
         raise retry.SourceNotFound(f"Quelle {source_id} unbekannt")
     async with _svc(request).pool.acquire() as con:
         d = await queries.source_detail(con, source_id)
+        if d is not None:
+            d["review"] = await review.detail(con, source_id)  # PROJ-176: [] without flags
     if d is None:
         raise retry.SourceNotFound(f"Quelle {source_id} unbekannt")
     return d
@@ -327,6 +346,52 @@ async def bulk_retry(body: BulkIn, request: Request, user: dict = Depends(admin)
         fn = lambda con: queries.error_targets(con, f)  # noqa: E731
     return await retry.retry_bulk(svc.pool, svc.registry, fn, svc.s.retry_limit, user["name"], body.dry_run,
                                   svc.s.retry_parallel)
+
+
+# ---------------------------------------------------------------- review needs (PROJ-176)
+FLAG_PATTERN = "^(" + "|".join(review.FLAGS) + ")$"
+
+
+@app.get("/etl/review")
+async def review_counts(request: Request, user: dict = Depends(admin)):
+    async with _svc(request).pool.acquire() as con:
+        return await review.counts(con)
+
+
+@app.get("/etl/review/items")
+async def review_items(request: Request, user: dict = Depends(admin),
+                       flag: str | None = Query(None, pattern=FLAG_PATTERN),
+                       status: Literal["open", "checked", "all"] = "open", q: str | None = Query(None, max_length=200),
+                       limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0)):
+    async with _svc(request).pool.acquire() as con:
+        return await review.items(con, flag, status, q, limit, offset)
+
+
+class CheckIn(BaseModel):
+    compare_value: str = Field("", max_length=review.MAX_VALUE_CHARS)
+
+
+def _review_target(source_id: str, flag: str):
+    if not re.fullmatch(ID_PATTERN, source_id) or flag not in review.FLAGS:
+        raise review.NotFlagged(f"Quelle {source_id} hat keinen Prüfbedarf {flag}")
+
+
+@app.post("/etl/sources/{source_id}/review/{flag}/check")
+async def review_check(source_id: str, flag: str, body: CheckIn, request: Request, user: dict = Depends(admin)):
+    _review_target(source_id, flag)
+    res = await review.check(_svc(request).pool, source_id, flag, body.compare_value, user["name"])
+    if res["changed"]:
+        logger.info("Review need %s of %s checked by %s", flag, source_id, user["name"])
+    return res
+
+
+@app.delete("/etl/sources/{source_id}/review/{flag}/check")
+async def review_uncheck(source_id: str, flag: str, request: Request, user: dict = Depends(admin)):
+    _review_target(source_id, flag)
+    res = await review.uncheck(_svc(request).pool, source_id, flag, user["name"])
+    if res["changed"]:
+        logger.info("Review need %s of %s taken back by %s", flag, source_id, user["name"])
+    return res
 
 
 # ---------------------------------------------------------------- rebuild (PROJ-120)
