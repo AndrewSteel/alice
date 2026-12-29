@@ -39,7 +39,7 @@ PROJ-122 baut keine eigene Pipeline-Logik. Es nutzt Register (PROJ-115) und Neua
    - Kurzstand eines aktiven Neuaufbaus.
    - Anzahl der Fehler.
 2. **Übersicht (Matrix):**
-   - Zeilen sind die Stufen in der Reihenfolge des Registers, Spalten die Zustände `pending`, `running`, `done`, `failed`, `failed_permanent`, `skipped`. Jede Zelle zeigt die Anzahl der Quellen.
+   - Zeilen sind die Stufen in der Reihenfolge des Registers, Spalten die Zustände `pending`, `running`, `done`, `failed`, `failed_permanent`, `skipped` und daneben, direkt nach `pending`, die Spalte „blockiert“ (siehe „Blockierte Quellen“). Jede Zelle zeigt die Anzahl der Quellen.
    - Filter nach Art (`document`, `image`, `email`, `audio`, `video`).
    - Gelöschte Quellen zählen standardmäßig nicht mit; ein Filter blendet sie ein.
    - Neue Stufen aus späteren Features erscheinen automatisch als Zeile.
@@ -56,6 +56,29 @@ PROJ-122 baut keine eigene Pipeline-Logik. Es nutzt Register (PROJ-115) und Neua
    - Alle Fundorte (vorhanden/verschwunden), die Ereignisse aus dem Register (neueste zuerst) und der Pfad der Quell-Markdown im Repo.
 6. **Neuaufbau:** Start, laufender Lauf, Fehlerliste des Laufs, Verlauf (siehe unten).
 7. **Abgleich:** letzte Ergebnisse, Detail, Auslösen auf Abruf (siehe unten).
+
+### Blockierte Quellen
+„Blockiert“ heißt: Die Stufe läuft für diese Quelle erst weiter, wenn eine Ursache behoben ist. Es ist kein neuer Zustand im Register, sondern wird aus dem Register abgeleitet. Eine Stufe in `pending` ist blockiert, wenn mindestens eine der beiden Ursachen gilt:
+
+1. **Eine benötigte Stufe ist `failed_permanent`:**
+
+   | Stufe | Benötigte Stufen |
+   |---|---|
+   | `classify` | `extract` |
+   | `database` | `extract`, `classify` |
+   | `rag`, `wiki` | `extract` (eine endgültig fehlgeschlagene Klassifizierung hält sie nicht auf) |
+   | alle übrigen, auch künftige Stufen | keine |
+
+2. **Die Quelle ist gesperrt** (ungültiges Frontmatter). Das hält alle Stufen an, auch die ohne benötigte Stufen.
+
+- „Wartend“ zählt nur noch `pending`-Stufen, die nicht blockiert sind. Beide Spalten zusammen ergeben die Anzahl `pending` im Register.
+- Eine benötigte Stufe in `failed` (Retry geplant) blockiert nicht, die folgenden Stufen bleiben „wartend“.
+- Gelöschte Quellen sind nie blockiert. Sind sie eingeblendet, zählen ihre `pending`-Stufen als „wartend“.
+- Ist die Ursache behoben, wird aus „blockiert“ ohne weiteres Zutun wieder „wartend“.
+- Ein Klick auf die Zelle öffnet die Quellenliste mit genau diesen Quellen und dem Grund: auslösende Stufe mit ihrer Fehlermeldung (gekürzt) bzw. „gesperrt“ mit der Ursache aus dem Register. Bei beiden Ursachen zugleich steht „gesperrt“.
+- Im Quellen-Detail steht an der Stufe „blockiert durch <Stufe>“ bzw. „blockiert: Quelle gesperrt“ statt „wartend“.
+- „Erneut versuchen“ gibt es weiter nur an der auslösenden Stufe, nicht in der Liste der blockierten Quellen.
+- Fehlerzahl, Fehlerbereich, Kachel und Ampel bleiben unverändert, weil die Ursache dort schon gezählt wird.
 
 ### Erneut versuchen
 - **Einzeln:** Im Quellen-Detail hat jede Stufe mit `failed` oder `failed_permanent` den Button „erneut versuchen“. Er setzt die Stufe über PROJ-115 auf `pending` mit Versuchszähler 0.
@@ -142,7 +165,7 @@ PROJ-122 baut keine eigene Pipeline-Logik. Es nutzt Register (PROJ-115) und Neua
 - [ ] AK-4: Angenommen ein `haushalt`-, ein `guest`-Nutzer und ein nicht angemeldeter Aufruf, wenn sie die ETL-Schnittstelle (Lesen und jede Aktion) direkt aufrufen, dann antwortet sie mit 403 bzw. 401 und ändert nichts.
 
 ### Übersicht, Liste, Detail
-- [ ] AK-5: Angenommen ein Register mit Quellen verschiedener Arten und Stufenzustände, wenn der Admin die Seite öffnet, dann zeigt die Matrix je Stufe und Zustand genau die Anzahl aus dem Register (ohne gelöschte Quellen).
+- [ ] AK-5: Angenommen ein Register mit Quellen verschiedener Arten und Stufenzustände, wenn der Admin die Seite öffnet, dann zeigt die Matrix je Stufe und Zustand genau die Anzahl aus dem Register (ohne gelöschte Quellen); `pending` ist dabei auf „wartend“ und „blockiert“ aufgeteilt (AK-51).
 - [ ] AK-6: Angenommen der Art-Filter `document`, wenn er gesetzt wird, dann zählt die Matrix nur Dokumente; mit dem Filter „gelöschte einblenden“ zählen gelöschte Quellen mit.
 - [ ] AK-7: Angenommen eine zusätzliche Stufe wird im Register angelegt, wenn die Seite neu lädt, dann erscheint sie als Zeile in der Matrix an ihrer Position, ohne Änderung an PROJ-122.
 - [ ] AK-8: Angenommen 3 Quellen mit `classify` = `failed_permanent`, wenn der Admin auf diese Zelle klickt, dann zeigt die Quellenliste genau diese 3 mit Titel, Art, Zustand, Versuchen, letzter Fehlermeldung, letztem Versuch und nächstem Retry.
@@ -150,6 +173,20 @@ PROJ-122 baut keine eigene Pipeline-Logik. Es nutzt Register (PROJ-115) und Neua
 - [ ] AK-10: Angenommen eine Quelle mit bekanntem Titelteil bzw. `id`, wenn der Admin danach sucht, dann findet die Liste sie.
 - [ ] AK-11: Angenommen Quellen mit `failed` in `extract`, `failed_permanent` in `classify` und eine durch ungültiges Frontmatter gesperrte Quelle, wenn der Admin den Fehlerbereich öffnet, dann enthält er alle drei, sortiert nach jüngstem Fehler; Filter nach Stufe, Zustand und Art grenzen korrekt ein.
 - [ ] AK-12: Angenommen eine Quelle mit zwei Fundorten (einer verschwunden), Ereignissen und einer fehlgeschlagenen Stufe, wenn der Admin ihr Detail öffnet, dann sieht er `id`, Titel, Art, Typ, Hash, gelöscht/gesperrt, alle Stufen mit Zustand, Versuchen, vollständiger Fehlermeldung, Zeitpunkten, beide Fundorte mit ihrem Zustand, die Ereignisse (neueste zuerst) und den Pfad der Quell-Markdown.
+
+### Blockierte Quellen
+- [ ] AK-51: Angenommen 3 Dokumente mit `extract` = `failed_permanent` und allen folgenden Stufen `pending` sowie 2 Dokumente mit `extract` = `done` und `classify` = `pending`, wenn der Admin die Übersicht öffnet, dann zeigt `classify` „wartend“ 2 und „blockiert“ 3.
+- [ ] AK-52: Angenommen die 3 Dokumente mit fehlgeschlagenem `extract` aus AK-51, wenn die Übersicht angezeigt wird, dann sind sie bei `database`, `rag` und `wiki` als „blockiert“ gezählt, bei `thumbnail` dagegen als „wartend“.
+- [ ] AK-53: Angenommen ein Dokument mit `extract` = `done`, `classify` = `failed_permanent` und `database`, `rag`, `wiki` = `pending`, wenn die Übersicht angezeigt wird, dann ist es bei `database` blockiert, bei `rag` und `wiki` wartend.
+- [ ] AK-54: Angenommen ein Dokument mit `extract` = `failed` (Retry geplant), wenn die Übersicht angezeigt wird, dann sind seine folgenden Stufen „wartend“, nicht „blockiert“.
+- [ ] AK-55: Angenommen eine gesperrte Quelle mit `classify` und `thumbnail` = `pending`, wenn die Übersicht angezeigt wird, dann ist sie bei beiden Stufen als „blockiert“ gezählt.
+- [ ] AK-56: Angenommen eine gelöschte Quelle mit `extract` = `failed_permanent` und `classify` = `pending`, wenn „gelöschte einblenden“ gesetzt ist, dann zählt sie bei `classify` als „wartend“; ohne den Filter zählt sie nirgends.
+- [ ] AK-57: Angenommen die Zelle „blockiert“ von `classify` zählt 3 Quellen mit fehlgeschlagenem `extract` und 1 gesperrte Quelle, wenn der Admin darauf klickt, dann zeigt die Quellenliste genau diese 4, bei den ersten 3 mit `extract` und dessen Fehlermeldung als Grund, bei der gesperrten mit „gesperrt“ und ihrer Ursache; ein Klick auf „wartend“ zeigt keine davon.
+- [ ] AK-58: Angenommen die Liste der blockierten Quellen, wenn sie angezeigt wird, dann gibt es dort kein „Alle erneut versuchen“; Suche, Art-Filter und Seiten funktionieren wie bei den anderen Zellen.
+- [ ] AK-59: Angenommen eine durch `extract` blockierte und eine gesperrte Quelle, wenn der Admin ihr Detail öffnet, dann steht an den blockierten Stufen „blockiert durch extract“ bzw. „blockiert: Quelle gesperrt“; „erneut versuchen“ gibt es nur an der fehlgeschlagenen Stufe der nicht gesperrten Quelle.
+- [ ] AK-60: Angenommen eine durch `extract` blockierte Quelle, wenn der Admin `extract` erneut versucht, dann sind ihre folgenden Stufen nach dem nächsten Aktualisieren „wartend“; schlägt `extract` wieder endgültig fehl, sind sie erneut „blockiert“.
+- [ ] AK-61: Angenommen blockierte Quellen, wenn Zusammenfassung, Fehlerbereich und Kachel angezeigt werden, dann sind Fehlerzahl, Fehlerliste und Ampel dieselben wie ohne die Unterscheidung.
+- [ ] AK-62: Angenommen das Register aus AK-46 mit 500 blockierten Quellen, wenn Matrix bzw. eine Seite der blockierten Quellen abgerufen wird, dann dauert das jeweils < 1 s.
 
 ### Erneut versuchen
 - [ ] AK-13: Angenommen eine Stufe in `failed_permanent` mit Versuchszähler 5, wenn der Admin im Detail „erneut versuchen“ klickt, dann steht sie auf `pending` mit Versuchszähler 0, die Ansicht zeigt den neuen Zustand, und an der Quelle steht ein Ereignis mit dem Namen des Admins.
@@ -202,6 +239,7 @@ PROJ-122 baut keine eigene Pipeline-Logik. Es nutzt Register (PROJ-115) und Neua
 - [ ] AK-48 (Live-Test nach Deploy): Angenommen der echte Bestand, wenn der Admin die Seite öffnet, dann stimmen die Zahlen der Matrix plausibel mit dem Register überein, die Seite reagiert flüssig, und das Ergebnis des letzten nächtlichen Abgleichs ist sichtbar.
 - [ ] AK-49 (Live-Test nach Deploy): Angenommen eine Quelle mit `failed_permanent` (oder eine absichtlich fehlerhafte Testdatei), wenn der Admin sie über die Seite erneut versucht, dann durchläuft sie die Stufe erneut, und das Ergebnis ist in der Ansicht sichtbar.
 - [ ] AK-50 (Live-Test nach Deploy): Angenommen ein kleiner Neuaufbau (z. B. ab `database` über eine Art mit wenigen Quellen), wenn der Admin ihn über die Seite startet, pausiert, fortsetzt und durchlaufen lässt, dann zeigt die Seite plausible Fortschrittszahlen, und danach erscheint das Abgleich-Ergebnis „nach Neuaufbau“.
+- [ ] AK-63 (Live-Test nach Deploy): Angenommen der echte Bestand ohne offene Arbeit, wenn der Admin die Übersicht öffnet, dann steht „wartend“ bei `classify`, `database` und `rag` auf 0, und die Quellen mit endgültig fehlgeschlagenem `extract` stehen dort unter „blockiert“ mit ihrem Grund.
 
 ## Edge Cases
 - EC-1: Eine Quelle wechselt den Zustand, während der Admin ihr Detail ansieht → der nächste Refresh zeigt den neuen Stand; ein Button für eine nicht mehr gültige Aktion verschwindet bzw. die Aktion wird mit Grund abgelehnt (AK-42).
@@ -215,6 +253,9 @@ PROJ-122 baut keine eigene Pipeline-Logik. Es nutzt Register (PROJ-115) und Neua
 - EC-9: Der PROJ-120-Dienst ist nicht erreichbar, das Register aber schon → Übersicht, Listen, Detail und Retry funktionieren weiter; nur die Bereiche Neuaufbau und Abgleich zeigen das Banner „nicht erreichbar“ (und umgekehrt).
 - EC-10: Eine Art ohne Quellen ist im Filter gewählt → Matrix zeigt überall 0 bzw. einen Leerzustand, kein Fehler.
 - EC-11: Neuaufbau mit 0 Quellen im Umfang (PROJ-120 EC-4) → erscheint sofort als `abgeschlossen` mit 0 im Verlauf.
+- EC-12: Sowohl `extract` als auch `classify` sind `failed_permanent` → `database` nennt die früheste Stufe (`extract`) als Grund.
+- EC-13: Eine neue Stufe aus einem späteren Feature → sie erscheint wie in AK-7; blockiert ist sie nur bei gesperrten Quellen, solange für sie keine benötigten Stufen festgelegt sind.
+- EC-14: Eine Quelle wird zwischen Klick und Laden der Liste entsperrt oder erneut versucht → sie fehlt in der Liste, kein Fehler.
 
 ## Technische Anforderungen
 - Nur Rolle `admin`; Prüfung serverseitig in der Schnittstelle, nicht nur in der Oberfläche.
@@ -238,3 +279,8 @@ PROJ-122 baut keine eigene Pipeline-Logik. Es nutzt Register (PROJ-115) und Neua
 - Dashboard-Kachel mit Fehlerzahl, Neuaufbau und letztem Abgleich samt Ampel; Navigation zusätzlich über die UserCard; alte Kacheln bleiben bis PROJ-142 (2026-11-24)
 - Admin-Aktionen (Retry, Neuaufbau-Start) werden mit dem Namen des Admins protokolliert (Ereignis an der Quelle bzw. „gestartet von“) (2026-11-24)
 - Bei Ausfall eines Dienstes bleiben die letzten Daten als „veraltet“ sichtbar, Aktionen deaktiviert, keine Toast-Flut (2026-11-24)
+- **Erweiterung „blockiert“:** „Wartend“ zählte Quellen mit, die nie weiterlaufen, die Übersicht wirkte dadurch dauerhaft unfertig (Befund im Betrieb). Eigene Spalte statt Klammerzusatz, weil sie getrennt anklickbar und verständlicher ist (2026-12-29)
+- „Blockiert“ folgt den tatsächlich benötigten Stufen, nicht der Reihenfolge: `rag` und `wiki` laufen auch nach einer endgültig fehlgeschlagenen Klassifizierung (2026-12-29)
+- Gesperrte Quellen zählen als blockiert, weil sie wie fehlgeschlagene einen Eingriff brauchen; gelöschte nicht, weil sie niemanden mehr brauchen und einige Stufen bei ihnen noch aufräumen (2026-12-29)
+- Kein Sammel-Retry in der Liste der blockierten Quellen: Wiederholt wird die auslösende Stufe, dafür gibt es ihre eigene Zelle und den Fehlerbereich (2026-12-29)
+- Fehlerzahl, Kachel und Ampel unverändert, weil die Ursache dort schon gezählt wird (2026-12-29)
