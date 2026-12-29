@@ -52,7 +52,8 @@ class Extractor:
         try:
             if ext == "pdf":
                 return pdf.extract_pdf(path, ocr=self.ocr, dpi=self.s.ocr_dpi, min_chars=self.s.text_min_chars,
-                                       min_quality=self.s.text_min_quality, progress=progress, passwords=passwords)
+                                       min_quality=self.s.text_min_quality, progress=progress, passwords=passwords,
+                                       image_side=self.s.sheet_image_max_side)
             if ext in ("txt", "md"):
                 return plain.extract_text_file(path, ext)
             if ext == "csv":
@@ -60,10 +61,40 @@ class Extractor:
             converter = self.converter_factory()
             try:
                 return office.extract_office(path, ext, convert=converter, timeout=self.s.file_timeout_seconds,
-                                             ocr=self.ocr)
+                                             ocr=self.ocr, image_side=self.s.sheet_image_max_side)
             finally:
                 cleanup = getattr(converter, "cleanup", None)
                 if cleanup:
                     cleanup()
         except MemoryError:
             raise TransientError("Speichermangel bei der Extraktion") from None
+
+    def probe(self, path: str, passwords: Callable[[], list[tuple[int, str]]] | None = None) -> tuple[bool, bytes | None]:
+        """PROJ-181, trial run over existing documents: (notation in the text layer, first page / first
+        embedded image as JPEG). No OCR. Blocking, runs in a worker thread."""
+        from .sheet import probe as sheet_probe
+
+        ext = extension(path)
+        if ext == "pdf":
+            import pymupdf
+
+            doc = pymupdf.open(path, filetype="pdf")
+            try:
+                pdf.unlock(doc, passwords)
+                music = any(sheet_probe.page_has_music(doc.load_page(i), doc.load_page(i).get_text("text"))
+                            for i in range(min(doc.page_count, sheet_probe.PAGES_CHECKED)))
+                image = (sheet_probe.render_page(doc.load_page(0), self.s.sheet_image_max_side)
+                         if doc.page_count else None)
+                return music, image
+            finally:
+                doc.close()
+        if ext in office.TEXT_EXTS:
+            converter = self.converter_factory()
+            try:
+                html_path = converter(path, "html", self.s.file_timeout_seconds)
+                return False, office.first_embedded_image(html_path, self.s.sheet_image_max_side)
+            finally:
+                cleanup = getattr(converter, "cleanup", None)
+                if cleanup:
+                    cleanup()
+        return False, None

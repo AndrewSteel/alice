@@ -234,13 +234,15 @@ def test_no_nginx_route():  # AK-36
             assert "alice-text-extraction" not in text and ":8014" not in text, f
 
 
-def test_no_old_system_channels():  # AK-37: no MQTT, no Redis, no LLM gateway
+def test_no_old_system_channels():  # AK-37: no MQTT, no Redis; the LLM gateway only for PROJ-181 (sheet music)
     svc = pathlib.Path(__file__).resolve().parents[1]
     reqs = (svc / "requirements.txt").read_text().lower()
     assert "paho" not in reqs and "redis" not in reqs
     for f in (svc / "app").rglob("*.py"):
         code = [line for line in f.read_text().lower().splitlines() if "import" in line or "://" in line]
         for word in ("mqtt", "paho", "redis", "llm-gateway", "llm_gateway", "dms:"):
+            if word.startswith("llm") and (f.name == "config.py" or "sheet" in f.parts):
+                continue  # PROJ-181: the sheet music recognition calls the gateway (AK-26)
             assert not [line for line in code if word in line], (f, word)
 
 

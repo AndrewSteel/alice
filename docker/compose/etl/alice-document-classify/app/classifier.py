@@ -129,6 +129,40 @@ def isin_in_text(isin: str, content: str) -> bool:
     return _squash(isin) in _squash(content)
 
 
+# ---------------------------------------------------------------- sheet music (PROJ-181)
+SHEET_NAMES = ("composer", "lyricist", "arranger", "performer")
+
+
+def sheet_music_result(fm: dict, sm: dict, manual: list[str], timezone: str, mail_time=None) -> dict:
+    """Title, type, tags and summary of a recognised sheet music document, from the details the text
+    extraction wrote (`sheet_music`); no LLM. Hand values stay protected by the register (`manual`)."""
+    fallback = original_name(fm)
+    name = (sm.get("title") or "").strip() or posixpath.splitext(fallback)[0] or "Dokument"
+    who = (sm.get("composer") or sm.get("performer") or "").strip()
+    title = normalize.build_title(f"Notenblatt {name} – {who}" if who else f"Notenblatt {name}", fallback,
+                                  fm.get("modified"), fm.get("captured"), timezone, mail_time)
+    tags: list[str] = ["Noten"]
+    for key in SHEET_NAMES:
+        for suffix in ("", "_latin"):
+            value = (sm.get(key + suffix) or "").strip()
+            if value and value not in tags:
+                tags.append(value)
+    parts = [f"Notenblatt „{name}“" + (f" von {sm['composer']}" if sm.get("composer") else "")]
+    for key, label in (("lyricist", "Text"), ("arranger", "Bearbeitung"), ("performer", "Interpret")):
+        if sm.get(key) and sm[key] != sm.get("composer"):
+            parts.append(f"{label}: {sm[key]}")
+    summary = ", ".join(parts) + "."
+    if sm.get("first_line"):
+        summary += f" Erste Zeile: „{sm['first_line']}“."
+    out: dict = {}
+    if "type" not in manual:
+        out["type"] = "Document"
+        out["classification"] = {"confidence": None, "uncertain": False}
+    out.update({"title": title, "summary": summary, "summary_language_uncertain": False,
+                "fields": normalize.normalize_fields("Document", {"tags": tags})})
+    return out
+
+
 # ---------------------------------------------------------------- classifier
 class Classifier:
     def __init__(self, settings: Settings, llm: LlmClient):
@@ -205,6 +239,11 @@ class Classifier:
 
         manual = [m for m in fm.get("manual") or [] if isinstance(m, str)]
         extraction = fm.get("extraction") if isinstance(fm.get("extraction"), dict) else {}
+        sheet = fm.get("sheet_music")
+        if isinstance(sheet, dict) and sheet.get("detected") is True:
+            # recognised sheet music (PROJ-181): the details come from the picture, not from the OCR salad
+            step("Notenblatt")
+            return sheet_music_result(fm, sheet, manual, self.s.timezone, (mail or {}).get("time"))
         if extraction.get("empty") is True and "content" not in manual:
             # empty document: no LLM, title stays the original name (AK-32)
             return {"type": "Document", "classification": {"confidence": None, "uncertain": False},
