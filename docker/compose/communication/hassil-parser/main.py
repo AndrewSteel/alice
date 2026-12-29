@@ -30,7 +30,6 @@ from expand_ha_intents import parse_intent_yaml
 POSTGRES_CONNECTION = os.environ.get("POSTGRES_CONNECTION", "")
 MQTT_URL = os.environ.get("MQTT_URL", "")
 MAX_PATTERNS_PER_INTENT = int(os.environ.get("MAX_PATTERNS_PER_INTENT", "50"))
-DATA_INBOX_PATH = Path("/data_inbox")
 
 HA_INTENTS_ZIP_URL = "https://github.com/OHF-Voice/intents/archive/refs/heads/main.zip"
 HA_SENTENCES_PREFIX = "intents-main/sentences/de/"
@@ -251,12 +250,7 @@ def _upsert_templates(templates: list[dict]) -> dict[str, int]:
 @app.get("/health")
 async def health():
     """Health check endpoint."""
-    inbox_accessible = DATA_INBOX_PATH.is_dir()
-
-    if inbox_accessible:
-        return {"status": "healthy"}
-    else:
-        return {"status": "degraded", "inbox_accessible": False}
+    return {"status": "healthy"}
 
 
 @app.post("/intents/sync")

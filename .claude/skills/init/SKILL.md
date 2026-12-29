@@ -24,7 +24,7 @@ Interview the user until you reach a **complete shared understanding**:
 ## Before Starting
 1. Read `docs/PRD.md` (current phase: vision, target users, roadmap table, metrics, constraints, non-goals) and skim the archived phases `docs/PRD.Phase*.md`.
 2. Read `features/INDEX.md` (next free ID, open `Roadmap` entries) and `features/old/INDEX.md` (history up to PROJ-114).
-3. Read `docs/stack.md` and `CLAUDE.md` (architecture, services, constraints). Skim `ls docker/compose/*/`, `ls workflows/`, `docs/planning/`.
+3. Read `docs/stack.md` and `CLAUDE.md` (architecture, services, constraints). Skim `ls docker/compose/*/`, `docs/planning/`.
 4. Read the briefing: `docs/briefing.md`, or the file the user passed as argument (e.g. a document under `docs/planning/`). It is the main input for a new phase. Note what it already answers and ask **only the gaps** — do not re-ask what the briefing says. Archived briefings of earlier phases (`docs/briefing.Phase*.md`) are context only.
 5. The briefing gets committed and the repo is public: if it contains real hostnames, IPs, e-mail addresses, names of household members or other personal data, point it out and suggest neutral wording before anything is written.
 
@@ -64,7 +64,7 @@ Cover through natural conversation, focused on what is new:
 - Success metrics: measurable, checkable after deploy
 
 ### Mandatory: Stack Check
-Alice's stack is fixed (Python/FastAPI services in Docker, n8n, PostgreSQL, Redis, Weaviate, llama.cpp behind the LLM gateway, Next.js static export, nginx). For each planned feature group, ask yourself whether it needs something **new**: another database, a new external service or cloud API, a new GPU model, a new language/runtime, a new kind of device. If so:
+Alice's stack is fixed (Python/FastAPI services in Docker, PostgreSQL, Redis, Weaviate, llama.cpp behind the LLM gateway, Next.js static export, nginx). For each planned feature group, ask yourself whether it needs something **new**: another database, a new external service or cloud API, a new GPU model, a new language/runtime, a new kind of device. If so:
 - Discuss it with the user and recommend a concrete option with one sentence why.
 - Check testability in the Software Factory: the factory tests with throwaway Postgres/Redis/Weaviate/MQTT, without GPUs and without production systems (`docs/stack.md`). Something it cannot run must be mockable — note how.
 - Record the decision in `docs/stack.md` (Überblick, Stack-Packs) and under Constraints in the PRD.

@@ -3,7 +3,7 @@
 Endpoints:
   POST /v1/chat/completions  queued for the single llama-3090 slot (interactive first)
   GET  /v1/models            forwarded directly (router metadata, no GPU slot); like
-                             llama.cpp it needs no key (n8n health checks call it without one)
+                             llama.cpp it needs no key (health checks call it without one)
   GET  /health               gateway liveness + upstream reachability
   GET  /metrics              Prometheus
 

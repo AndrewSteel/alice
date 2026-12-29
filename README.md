@@ -9,7 +9,7 @@ A local-first, speech-first personal assistant that unifies smart home control, 
 | Phase     | Status     | Description                                                                |
 | --------- | ---------- | -------------------------------------------------------------------------- |
 | Phase 0   | ✅ Deployed | Hardware setup, GPU configuration, storage layout                          |
-| Phase 1   | ✅ Deployed | Core stack: n8n, Ollama, Weaviate, PostgreSQL, React PWA                   |
+| Phase 1   | ✅ Deployed | Core stack: Ollama, Weaviate, PostgreSQL, React PWA                   |
 | Phase 1.2 | ✅ Deployed | HA-first intent routing with semantic matching                             |
 | Phase 1.5 | ✅ Deployed | JWT authentication, login screen, services sidebar                         |
 | Phase 1.6 | ✅ Deployed | DMS pipeline v2, user management, streaming infrastructure, RS256 auth     |
@@ -32,12 +32,12 @@ SPEECH GATEWAY (alice-speech-gateway — Python: Whisper large-v3 STT, TTS via a
 CHAT SERVICE (alice-agent — Python/FastAPI, SSE streaming)
     ↓
 ORCHESTRATION (llama.cpp — Qwen3.8-27B via native tool-use;
-    n8n sub-workflows for HA, DMS, Mail tools)
+    tools run inside alice-agent or as small Python services)
     ↓
 DATA (Weaviate, PostgreSQL alice schema, Redis, NAS documents)
 ```
 
-**Core principle:** One LLM call with native tool-use — no two-step routing. The model directly selects and executes tools: `home_assistant`, `remember`, `recall` and — for the roles `admin`/`haushalt` — the archive tools of `alice-search-tools` (PROJ-128, no n8n): `search_documents`, `search_emails`, `search_images`, `get_source_details` and the exact structured queries `query_bookings`, `query_statements`, `query_invoices`, `query_contracts`, `query_securities`, `query_documents`.
+**Core principle:** One LLM call with native tool-use — no two-step routing. The model directly selects and executes tools: `home_assistant`, `remember`, `recall` and — for the roles `admin`/`haushalt` — the archive tools of `alice-search-tools` (PROJ-128): `search_documents`, `search_emails`, `search_images`, `get_source_details` and the exact structured queries `query_bookings`, `query_statements`, `query_invoices`, `query_contracts`, `query_securities`, `query_documents`.
 
 **Streaming:** `alice-agent` streams LLM tokens to the browser via Server-Sent Events. Tool status events, reasoning tokens, and `vision_results` events (for Flip-Card display) are pushed inline.
 
@@ -89,30 +89,24 @@ slot) and the allocator cap on `weaviate-transformers` are what make it fit;
 | Tier                | Mount       | Contents                                                    |
 | ------------------- | ----------- | ----------------------------------------------------------- |
 | Hot (980 Pro NVMe)  | `/srv/hot`  | AI models, Weaviate index, Whisper models, embedding caches |
-| Warm (ZFS mirror)   | `/srv/warm` | PostgreSQL, n8n data, DMS thumbnails, persistent data       |
+| Warm (ZFS mirror)   | `/srv/warm` | PostgreSQL, DMS thumbnails, persistent data       |
 | Cold (Synology NAS) | `/mnt/nas`  | Source documents, mail attachments, backups                 |
 
 ### Docker Services
 
 | Service                 | Purpose                                                                                     |
 | ----------------------- | ------------------------------------------------------------------------------------------- |
-| `alice-agent`     | Primary chat endpoint: FastAPI/SSE streaming, JWT RS256 verification, vision_results events; declarative tool registry, MCP servers by configuration, home_assistant tool without n8n (PROJ-134) |
-| `alice-search-tools`    | Archive tools (PROJ-128, read-only, no n8n): document/mail/image search over the RAG index, details by source id, exact structured queries on PostgreSQL, thumbnails by source id (`GET /api/search/thumbnail/{id}`, JWT + role admin/haushalt) |
+| `alice-agent`     | Primary chat endpoint: FastAPI/SSE streaming, JWT RS256 verification, vision_results events; declarative tool registry, MCP servers by configuration, home_assistant tool in Python (PROJ-134) |
+| `alice-search-tools`    | Archive tools (PROJ-128, read-only): document/mail/image search over the RAG index, details by source id, exact structured queries on PostgreSQL, thumbnails by source id (`GET /api/search/thumbnail/{id}`, JWT + role admin/haushalt) |
 | `alice-agent-eval`      | Measurement script and question-catalog format (PROJ-133): scores `alice-agent` rule-based |
 | `alice-auth`            | JWT issuance (RS256), bcrypt password verification, OTP email                               |
 | `alice-speech-gateway`  | Wyoming + WebSocket speech bridge: Whisper STT, TTS via alice-tts, Speaker-ID embedding     |
 | `alice-ha-sync`         | HA entity sync: conversation-filter, area registry, value placeholder expansion             |
-| `alice-mailbox-api`     | Mailbox management of the WebApp (PROJ-140): `/api/mail/mailboxes`, connection test before saving; replaces `alice-mail-api` and `alice-mail-reader` (stopped, code removed with PROJ-142) |
-| `alice-dms-thumbnailer` | DMS thumbnail generation: PDF/Office/image → 400×400 JPEG; serves GET /thumbnail/{uuid}     |
-| `alice-dms-pdf`         | DMS extractor: PDF → plaintext (pdfminer)                                                   |
-| `alice-dms-ocr`         | DMS extractor: scanned PDF/image → plaintext (Tesseract OCR)                                |
-| `alice-dms-office`      | DMS extractor: Office documents → plaintext (LibreOffice headless)                          |
-| `alice-dms-txt`         | DMS extractor: plain text passthrough                                                       |
-| `n8n`                   | Workflow engine: HA + DMS + mail tools, DMS pipeline, auth/session webhooks                 |
+| `alice-mailbox-api`     | Mailbox management of the WebApp (PROJ-140): `/api/mail/mailboxes`, connection test before saving;  |
 | `wyoming-whisper`       | Whisper large-v3 STT (Wyoming protocol, port 10300)                                         |
 | `alice-tts`             | Phonon 40m Multilingual TTS on the CPU (Wyoming protocol, port 10200); voice per language   |
-| `llama-3090`            | llama.cpp router (RTX 3090) — the single inference endpoint for chat, DMS and vision; dynamically loads Qwen3.8-27B (id `qwen3.8-27b`) / Mistral-Small-3.2-24B (id `mistral-small-3.2-24b`), one resident, no idle-unload; `alice-llm-model-warmup` reloads qwen at 07:00. External: `llama3090.happy-mining.de` (old `ollama3090…` → 301). |
-| `alice-llm-gateway`     | Priority gateway in front of `llama-3090` (PROJ-111): the only route to the GPU; hands the single slot to interactive callers (chat, OpenWebUI, external vhost) before background ones (n8n, extractor). Per-caller keys, Prometheus job `llm-gateway` |
+| `llama-3090`            | llama.cpp router (RTX 3090) — the single inference endpoint for chat, DMS and vision; dynamically loads Qwen3.8-27B (id `qwen3.8-27b`) / Mistral-Small-3.2-24B (id `mistral-small-3.2-24b`), one resident, no idle-unload; External: `llama3090.happy-mining.de` (old `ollama3090…` → 301). |
+| `alice-llm-gateway`     | Priority gateway in front of `llama-3090` (PROJ-111): the only route to the GPU; hands the single slot to interactive callers (chat, OpenWebUI, external vhost) before background ones (ETL services). Per-caller keys, Prometheus job `llm-gateway` |
 | `ollama-titan`          | Ollama on the TITAN X — Jupyter / GPU experiments only, not in the Alice request path       |
 | `weaviate`              | Vector search                                                                               |
 | `weaviate-transformers` | text2vec-transformers inference (RTX 3090)                                                  |
@@ -138,64 +132,19 @@ The system prompt (`memory.build_system_prompt`) always includes the current dat
 
 ---
 
-## n8n Workflows
+## ETL Pipeline
 
-Workflows live in `workflows/`. The streaming endpoint is `POST /api/stream/chat`; the legacy webhook fallback is `POST /api/webhook/alice`.
-
-| Workflow                         | Trigger                        | Purpose                                               |
-| -------------------------------- | ------------------------------ | ----------------------------------------------------- |
-| `alice-tool-search`              | Workflow call                  | Weaviate hybrid search across all DMS collections (no longer called since PROJ-128, removed with PROJ-142) |
-| `alice-mail-tools`               | Workflow call                  | Mail search and retrieval tools for LLM (no longer called since PROJ-128, removed with PROJ-142) |
-| `alice-mail-api`                 | Webhook (deactivated, PROJ-140) | Replaced by the Python service `alice-mailbox-api` (`/api/mail/mailboxes`) |
-| `alice-mail-sync`                | Schedule                       | IMAP → Weaviate mail sync                             |
-| `alice-session-api`              | Webhook (deactivated, PROJ-138) | Replaced by the Python service `alice-session-api` (`/api/sessions`) |
-| `alice-session-cleanup`          | Schedule (deactivated, PROJ-138) | Replaced by the nightly cleanup inside `alice-session-api` |
-| `alice-dms-folder-api`           | Webhook (deactivated, PROJ-139) | Replaced by the Python service `alice-dms-folder-api` (`/api/dms/folders`) |
-| `alice-dms-folder-conflict-check` | Sub-workflow (deactivated, PROJ-139) | Replaced by the conflict hints in `alice-dms-folder-api` |
-| `alice-dms-scanner`              | Schedule (hourly)              | NAS scan → lifecycle detection → MQTT queues          |
-| `alice-dms-processor`            | Schedule (nightly)             | MQTT queue → LLM classify + extract → Weaviate        |
-| `alice-dms-lifecycle`            | MQTT `alice/dms/lifecycle`     | Duplicate/move events: Weaviate PATCH, no LLM         |
-| `alice-dms-thumbnailer`          | MQTT `alice/dms/done`          | Generate 400×400 thumbnail after DMS import           |
-| `alice-dms-thumbnailer-backfill` | Webhook POST (manual)          | Generate thumbnails for all existing Weaviate objects |
-| `alice-dms-reconcile`            | Webhook POST + Schedule (monthly) | Reconcile Weaviate vs. Redis path map: repair drift, delete orphans |
-| `alice-dms-folder-api`           | Webhook `/webhook/dms/folders` | Admin CRUD for NAS watched folders                    |
-| `alice-llm-model-warmup`         | Schedule (daily 05:00 UTC)     | Reload the chat model into llama-3090 after the night DMS run |
-
----
-
-## DMS Pipeline
-
-The Document Management System pipeline runs fully automated:
+Documents, mails and images flow through small Python services (`docker/compose/etl/`), coordinated by the source registry (`alice-source-registry`):
 
 ```text
-NAS inbox folders (configured via admin UI)
-    ↓ hourly — alice-dms-scanner (n8n)
-    ↓ detects: new / duplicate / moved / changed
-    ↓
-MQTT queues (alice/dms/<type> per format)   MQTT alice/dms/lifecycle
-    ↓                                            ↓
-alice-dms-{pdf,ocr,txt,office}             alice-dms-lifecycle (n8n)
-    → plaintext extraction                      → Weaviate PATCH, Redis update
-    ↓
-MQTT alice/dms/extracted
-    ↓ nightly — alice-dms-processor (n8n)
-    → LLM classification (Mistral-Small-3.2-24B via llama.cpp, 1× retry)
-    → field extraction per document type
-    → Weaviate storage (per-collection)
-    → BankTransaction chunking for bank statements
-    → MQTT alice/dms/done
-    ↓
-alice-dms-thumbnailer (n8n, MQTT-triggered)
-    → HTTP POST alice-dms-thumbnailer:8004/generate
-    → 400×400 JPEG saved to warm storage
-    → Weaviate PATCH sets thumbnail_path
+NAS folders (admin UI: alice-dms-folder-api) + mailboxes (alice-mailbox-api → alice-mail-import)
+    ↓ alice-file-detection: new / duplicate / moved / changed
+    ↓ alice-text-extraction, alice-image-processing, alice-thumbnails
+    ↓ alice-document-classify (LLM via alice-llm-gateway) → alice-document-database (PostgreSQL)
+    ↓ alice-rag-index (Weaviate), alice-wiki-ingest (Markdown wiki)
 ```
 
-**Weaviate collections:** `Invoice`, `BankStatement`, `BankTransaction`, `Document`, `Email`, `SecuritySettlement`, `Contract`, `Image`
-
-**Thumbnail storage:** `/srv/warm/alice/thumbnails/{weaviate_uuid}.jpg` — served via `GET /api/dms/thumbnail/{uuid}` (JWT auth, placeholder on miss)
-
-**Redis state:** `alice:dms:path_to_hash`, `alice:dms:hash_to_paths:<hash>`, `alice:dms:processed`, `alice:dms:queued_files`
+Status of the pipeline: `alice-etl-status` (WebApp view), rebuilds: `alice-etl-rebuild`. Thumbnails are served by `alice-search-tools` (`GET /api/search/thumbnail/{source id}`).
 
 ---
 
@@ -241,12 +190,12 @@ Speaker recognition identifies the active user from voice embeddings stored in P
 | --------------- | ---------- | ------------------------------------------------------------------------------------------------------ |
 | Smart Home      | ✅ Deployed | Lights, climate, covers, locks, media players, switches, vacuum — conversation-exposed entities only   |
 | Documents (DMS) | ✅ Deployed | Invoices, bank statements (+ per-transaction search), contracts, emails, securities; Flip-Card view    |
-| Mail            | ✅ Deployed | IMAP sync → Weaviate; search and retrieve mails via natural language                                   |
+| Mail            | ✅ Deployed | IMAP import (ETL); search and retrieve mails via natural language                                   |
 | Memory          | ✅ Deployed | Persistent facts, 30-day conversation history, user preferences                                        |
 | User Management | ✅ Deployed | Admin: create/deactivate/delete users, OTP reset, chat archive; self-service: password, email, profile |
 | Voice           | ✅ Deployed | ESPHome Wyoming satellites, HA Voice devices, browser push-to-talk, Speaker-ID                         |
 | Finances        | ✅ Deployed | Bank transaction search; deeper analysis planned for Phase 4                                           |
-| Display Routing | 🗓 Planned  | Config table (wallpanel/TV/PC), n8n router per display target (PROJ-45)                                |
+| Display Routing | 🗓 Planned  | Config table (wallpanel/TV/PC), router per display target (PROJ-45)                                |
 
 ---
 
@@ -276,7 +225,6 @@ alice/
 │   ├── agent/               # alice-agent, alice-agent-eval
 │   ├── tools/               # tools for the agent and other services: alice-calendar, alice-lists, alice-search-tools, alice-google-connect, alice-quote-service
 │   ├── mcps/                # ha-mcp
-│   ├── automations/         # n8n, alice-mail-reader, legacy DMS extractors/thumbnailer
 │   └── nas-volumes.yml      # shared NAS mounts (from nas-volumes.example.yml)
 ├── features/                # INDEX.md + one folder per feature (spec.md, design.md, qa-report.md); old/ = history up to PROJ-114
 ├── frontend/                # React + TypeScript + Tailwind PWA
@@ -296,8 +244,6 @@ alice/
 ├── sql/
 │   ├── init-schema.sql           # Consolidated schema
 │   └── seed-users.example.sql    # Template for initial users
-├── workflows/               # n8n workflow exports (JSON)
-└── .env.n8n.example         # Required n8n environment variables
 ```
 
 ---
@@ -305,8 +251,7 @@ alice/
 ## Quick Start (Development)
 
 ```bash
-# 1. Copy and fill in environment file, list your NAS shares
-cp .env.n8n.example docker/compose/automations/n8n/.env
+# 1. List your NAS shares (each service has its own .env.example)
 cp docker/compose/nas-volumes.example.yml docker/compose/nas-volumes.yml
 
 # 2. Apply PostgreSQL schema
@@ -350,9 +295,6 @@ ssh user@your-server "docker exec nginx nginx -s reload"
 
 # Rebuild a container after code changes (example)
 ssh user@your-server "docker compose -f /srv/compose/agent/alice-agent/compose.yml up -d --build --force-recreate"
-
-# One-time: generate thumbnails for all existing Weaviate documents
-curl -X POST https://alice.happy-mining.de/api/webhook/alice-dms-thumbnailer-backfill
 ```
 
 Access is restricted to VPN.

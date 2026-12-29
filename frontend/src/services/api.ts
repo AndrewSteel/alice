@@ -1,20 +1,11 @@
 import { clearToken, getToken } from "./auth";
 import { fetchWithAuth } from "./fetchWithAuth";
 
-const CHAT_ENDPOINT = "/api/webhook/v1/chat/completions";
 const SESSIONS_ENDPOINT = "/api/sessions";
 
-/**
- * Streaming endpoint base URL. When undefined, the chat falls back to
- * the legacy non-streaming `sendMessage()` path (PROJ-31 backwards compat).
- */
+/** Streaming endpoint base URL of alice-agent. */
 export const STREAM_API_URL: string | undefined =
   process.env.NEXT_PUBLIC_STREAM_API_URL;
-
-export interface ChatMessage {
-  role: "user" | "assistant";
-  content: string;
-}
 
 export interface SessionResponse {
   session_id: string;
@@ -225,72 +216,6 @@ export async function deleteAdminSession(sessionId: string): Promise<void> {
   }
   if (res.status === 404) throw new Error("404: Session nicht gefunden");
   if (!res.ok) throw new Error(`Serverfehler (${res.status})`);
-}
-
-export interface ChatCompletionResponse {
-  id: string;
-  object: string;
-  created: number;
-  model: string;
-  choices: {
-    index: number;
-    message: { role: string; content: string };
-    finish_reason: string;
-  }[];
-  usage: {
-    prompt_tokens: number;
-    completion_tokens: number;
-    total_tokens: number;
-  };
-}
-
-/**
- * Sends a chat message to the Alice backend.
- * Automatically attaches the JWT Bearer token.
- * On 401, clears the token and redirects to /login.
- */
-export async function sendMessage(
-  messages: ChatMessage[],
-  sessionId: string
-): Promise<string> {
-  let res: Response;
-  try {
-    res = await fetchWithAuth(CHAT_ENDPOINT, {
-      method: "POST",
-      body: JSON.stringify({
-        messages,
-        session_id: sessionId,
-      }),
-    });
-  } catch {
-    throw new Error(
-      "Netzwerkfehler -- bitte pruefe deine Verbindung und versuche es erneut."
-    );
-  }
-
-  if (res.status === 429) {
-    throw new Error("Zu viele Anfragen -- bitte kurz warten.");
-  }
-
-  if (!res.ok) {
-    throw new Error(
-      `Serverfehler (${res.status}) -- bitte versuche es erneut.`
-    );
-  }
-
-  let data: ChatCompletionResponse;
-  try {
-    data = await res.json();
-  } catch {
-    throw new Error("Ungueltige Antwort vom Server -- bitte versuche es erneut.");
-  }
-
-  const assistantMessage = data.choices?.[0]?.message?.content;
-  if (!assistantMessage) {
-    throw new Error("Keine Antwort von Alice erhalten.");
-  }
-
-  return assistantMessage;
 }
 
 // ---------- Streaming Chat (PROJ-31) ----------

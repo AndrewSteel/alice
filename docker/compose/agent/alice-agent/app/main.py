@@ -281,56 +281,6 @@ async def admin_weaviate_schemas(jwt_payload: dict = Depends(_require_admin)):
     return {"schemas": schemas}
 
 
-@app.get("/admin/n8n/executions/running")
-async def admin_n8n_running_executions(jwt_payload: dict = Depends(_require_admin)):
-    try:
-        return await admin_dashboard.get_running_executions()
-    except admin_dashboard.UpstreamError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
-
-
-@app.get("/admin/n8n/executions/failed")
-async def admin_n8n_failed_executions(jwt_payload: dict = Depends(_require_admin)):
-    try:
-        return await admin_dashboard.get_failed_executions_7d()
-    except admin_dashboard.UpstreamError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
-
-
-# ---------------------------------------------------------------------------
-# /admin/dms — PROJ-80
-# ---------------------------------------------------------------------------
-@app.get("/admin/dms/coverage")
-async def admin_dms_coverage(jwt_payload: dict = Depends(_require_admin)):
-    try:
-        return await admin_dashboard.get_dms_coverage()
-    except admin_dashboard.UpstreamError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
-
-
-@app.get("/admin/dms/quality-warnings")
-async def admin_dms_quality_warnings(jwt_payload: dict = Depends(_require_admin)):
-    try:
-        return await admin_dashboard.get_dms_quality_warnings()
-    except admin_dashboard.UpstreamError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
-
-
-@app.get("/admin/dms/drilldown")
-async def admin_dms_drilldown(
-    doc_type: str,
-    dimension: str,
-    jwt_payload: dict = Depends(_require_admin),
-):
-    try:
-        rows = await admin_dashboard.get_dms_drilldown(doc_type, dimension)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except admin_dashboard.UpstreamError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
-    return {"rows": rows}
-
-
 # ---------------------------------------------------------------------------
 # /stream/chat
 # ---------------------------------------------------------------------------

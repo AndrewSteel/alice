@@ -69,11 +69,11 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 
 Docs are in German; code comments and commit messages should be in English.
 
-→ **See `README.md`** for architecture, infrastructure, Docker services, n8n workflows, DMS pipeline, and full feature list.
+→ **See `README.md`** for architecture, infrastructure, Docker services, ETL pipeline, and full feature list.
 
 ### Language Conventions
 
-- **Product-internal language is English**: container names, frontend code, n8n workflow/node names, database identifiers (tables, columns, etc.), code comments, commit messages.
+- **Product-internal language is English**: container names, frontend code, database identifiers (tables, columns, etc.), code comments, commit messages.
 - **Frontend must support i18n**: no hardcoded user-facing strings, route them through the i18n layer.
 - **LLM output** (Alice's assistant responses and intermediate output shown to the user, e.g. tool status) must follow the user's configured language setting, not be hardcoded. Exception: the model's thinking may stay in its own language (usually English) — no language rule for it, no translation (decided 2026-12-22: forcing it is unreliable and costs tokens).
 - **Feature documentation** in `features/PROJ-XX-*/` (and the history in `features/old/`) is written in German.
@@ -107,14 +107,9 @@ docker exec -i postgres psql -U user -d alice < sql/seed-users.sql
 ./scripts/init-weaviate-schema.sh
 ```
 
-### n8n Workflows
+### Chat endpoint
 
-Workflows are stored as JSON in `workflows/`. Don't deploy n8n-workflows directly — tell the user: `Deploy n8n-workflow {name}`.
-
-Primary chat endpoint: `POST /api/stream/chat` (alice-agent).
-Legacy fallback: `POST /webhook/alice` (alice-chat-handler n8n workflow).
-
-Logging: never use `console.log` in n8n workflows (Code/Function nodes) — it only surfaces in the browser log. Use `winston` instead; the required settings are already present in `docker/compose/automations/n8n/compose.yml`.
+Chat endpoint: `POST /api/stream/chat` (alice-agent).
 
 ### Docker
 
@@ -130,11 +125,10 @@ Each service has its own folder `docker/compose/<component>/<service>/` (compose
 | `agent/`         | alice-agent, alice-agent-eval                                            |
 | `tools/`         | tool services called by the agent or by other services: alice-calendar, alice-lists, alice-search-tools, alice-google-connect, alice-quote-service |
 | `mcps/`          | MCP servers: ha-mcp                                                      |
-| `automations/`   | n8n and legacy services that fit nowhere else (removed with PROJ-142)    |
 
 A WebApp API belongs to the component of the domain it serves (pipeline settings → `etl/`, chat sessions → `communication/`), never to `tools/` just because the WebApp calls it.
 
-Use `./scripts/sync-compose.sh` to sync compose files to the server. First time: copy `docker/compose/nas-volumes.example.yml` to `nas-volumes.yml` and list your NAS shares (gitignored, included via `extends` by the ETL containers and n8n).
+Use `./scripts/sync-compose.sh` to sync compose files to the server. First time: copy `docker/compose/nas-volumes.example.yml` to `nas-volumes.yml` and list your NAS shares (gitignored, included via `extends` by the ETL containers).
 
 ---
 
@@ -171,22 +165,21 @@ Permission check function: `alice.check_ha_permission()`.
 
 | Variable              | Used by            | Purpose                               |
 | --------------------- | ------------------ | ------------------------------------- |
-| `HA_URL`              | n8n, alice-ha-sync | Home Assistant base URL               |
-| `HA_TOKEN`            | n8n, alice-ha-sync | Long-lived HA access token            |
+| `HA_URL`              | alice-ha-sync      | Home Assistant base URL               |
+| `HA_TOKEN`            | alice-ha-sync      | Long-lived HA access token            |
 | `OLLAMA_URL`          | alice-agent  | Ollama inference endpoint             |
-| `WEAVIATE_URL`        | n8n, alice-ha-sync | Weaviate HTTP endpoint                |
-| `POSTGRES_CONNECTION` | n8n                | PostgreSQL connection string          |
-| `REDIS_URL`           | n8n                | Redis connection URL                  |
-| `MQTT_URL`            | n8n, extractors    | MQTT broker URL                       |
+| `WEAVIATE_URL`        | alice-ha-sync      | Weaviate HTTP endpoint                |
+| `POSTGRES_CONNECTION` | ETL services       | PostgreSQL connection string          |
+| `REDIS_URL`           | ETL services       | Redis connection URL                  |
+| `MQTT_URL`            | ETL services       | MQTT broker URL                       |
 | `JWT_PUBLIC_KEY_PATH` | alice-agent  | RS256 public key for JWT verification |
 
-Full variable list: see `.env.n8n.example` and each container's `.env` file.
+Full variable list: see the `.env.example` of each service.
 
 ### nginx routing
 
 Config lives in `docker/compose/infra/nginx/`. Key proxy rules:
 - `/api/stream/` → `alice-agent:8003` (SSE: buffering off, `proxy_read_timeout 300s`)
-- `/api/webhook/` → `n8n:5678` (300s timeout)
 - `/api/auth/` → `alice-auth:8001`
 - Static files served from `nginx/html/alice/`
 
