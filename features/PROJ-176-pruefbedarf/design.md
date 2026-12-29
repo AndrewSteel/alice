@@ -54,3 +54,11 @@ nginx: keine Änderung (/api/etl/ ist schon geroutet)
 - Frontend: `EtlReview.tsx` (Reiter), `EtlReviewSection.tsx` (Detail-Abschnitt, Formatierung, Quellenpanel), Kachelzeile in `EtlTile.tsx`, Texte unter `etl.review.*`.
 - Abweichung: Die Kachelzeile steht als eigene Schaltfläche unter den drei bestehenden Zeilen (die Kachel ist selbst eine Schaltfläche, eine verschachtelte wäre ungültiges HTML).
 - Die Auswahl, Filter und Listenseite liegen im Zustand der Reiter-Komponente; ein Wechsel auf einen anderen Reiter setzt sie zurück, Öffnen/Schließen des Details oder des Quellenpanels nicht.
+
+## Deployment
+
+**2026-12-29** (PR #131, vom Menschen deployt): Migration `sql/migrations/2026-12-29_PROJ-176_review_checks.sql` angewendet, `alice-etl-status` neu gebaut, Frontend gebaut und synchronisiert, nginx neu gestartet. Geprüft: `alice-etl-status` und nginx `healthy`, keine Fehler im Log.
+
+**Live-Test AK-30:** Die Kachel „ETL“ zeigt die Zeile mit Zahl, der Reiter „Prüfbedarf“ ist vorhanden, ein Merker wurde abgehakt und zurückgenommen (beide Ereignisse stehen an der Quelle), Datenabgleich vorgenommen.
+
+**Hinweis aus dem Betrieb:** Eine Hand-Korrektur von Werten unter `fields` lässt `classify` nicht erneut laufen (nur Änderungen an `content` oder `type`). Die Merker `balance_mismatch`, `line_items_mismatch` und `amount_mismatch` bleiben deshalb nach der Korrektur stehen, bis sie in der Quell-Markdown auf `false` gesetzt werden oder der Fall abgehakt wird.
