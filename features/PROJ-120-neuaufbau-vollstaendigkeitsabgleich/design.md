@@ -201,3 +201,8 @@ Deploy-Schritte für den Menschen:
 **Nebenbefund (PROJ-119):** `alice-document-database` schreibt Kontoauszüge im Takt von ~5 s je Stück, andere Typen in Millisekunden. Für Läufe über den ganzen Bestand beobachten.
 
 **Offen:** AK-47 — Ergebnis des ersten nächtlichen Abgleichs (03:00, 2026-11-26) prüfen.
+
+## Fehlerbehebung: von Hand gelöschte Markdown unter `deleted/` (2026-12-29)
+
+- **Befund (im Code gefunden, live nicht eingetreten):** Ebene 2 meldete für jede Quelle ohne Markdown `markdown_missing` mit Aktion `restore`, auch wenn der Mensch die Markdown einer gelöschten Quelle unter `deleted/` entfernt hatte. Der nächtliche Abgleich hätte sie wiederhergestellt, entgegen PROJ-116 AK-14.
+- **Korrektur:** `repo_check` meldet solche Quellen nicht mehr. Liegt die Datei an anderer Stelle im Repo (verschoben statt gelöscht), wird sie weiter zurückgelegt. Test `test_markdown_removed_below_deleted_stays_removed`.

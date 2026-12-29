@@ -1223,6 +1223,9 @@ class Registry(WikiMixin, PdfPasswordMixin):
             else:
                 detail = f"weitere Markdown zur Quelle {fm_id} (registriert unter {src['path']})"
             findings.append({"gap": "markdown_orphan", "id": None, "path": path, "action": None, "detail": detail})
+        # removed by hand below deleted/ is allowed and stays removed (PROJ-116 AK-14)
+        missing = {sid: f for sid, f in missing.items()
+                   if "found_at" in f or not (by_id[sid]["deleted"] and md.is_deleted_path(f["path"]))}
         for f in missing.values():
             if "found_at" in f:
                 f["detail"] = f"Markdown liegt unter {f['found_at']}"

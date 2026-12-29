@@ -232,6 +232,23 @@ async def test_wrong_place_moved_with_history(reg, repo_dir, pool):  # AK-28
     assert out["results"][0]["path"] == rel
 
 
+async def test_markdown_removed_below_deleted_stays_removed(reg, repo_dir):  # PROJ-116 AK-14
+    sid = (await register(reg))["id"]
+    await reg.remove_location(sid, {"path": PATH})
+    rel = (await reg.get_source(sid))["path"]
+    assert rel.startswith("deleted/")
+    text = (repo_dir / rel).read_text()
+    (repo_dir / rel).unlink()
+    assert (await reg.repo_check())["findings"] == []  # before the scan has committed the removal
+    assert (await reg.scan())["removed"] == 1
+    assert (await reg.repo_check())["findings"] == []
+    assert not (repo_dir / rel).exists() and (await reg.get_source(sid))["deleted"]
+    (repo_dir / "documents").mkdir(exist_ok=True)
+    (repo_dir / "documents" / "moved.md").write_text(text)  # moved instead of removed: still put back
+    findings = (await reg.repo_check())["findings"]
+    assert [(f["gap"], f["id"], f["found_at"]) for f in findings] == [("markdown_missing", sid, "documents/moved.md")]
+
+
 async def test_moved_markdown_put_back(reg, repo_dir):
     sid = (await register(reg))["id"]
     rel = (await reg.get_source(sid))["path"]
