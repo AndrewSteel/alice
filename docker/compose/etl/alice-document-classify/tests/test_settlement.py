@@ -19,11 +19,11 @@ BASE = {"bank": "Musterbank", "depot_number": "DEP-0001", "transaction_date": "2
                  {"type": "Fremde Spesen", "amount": 1, "currency": "EUR"}]}
 
 
-async def run(classifier, gateway, text_type, fields):
+async def run(classifier, gateway, text_type, fields, content=None):
     gateway.push("classify", {"type": "SecuritySettlement", "confidence": 0.95})
     gateway.push("extract", {"title": "Kauf Muster Welt ETF", "summary": "Die Bank rechnet den Kauf ab.",
                              "fields": fields})
-    return await classifier.run(frontmatter(), f"Wertpapierabrechnung {ISIN} …")
+    return await classifier.run(frontmatter(), content or f"Wertpapierabrechnung {ISIN} …")
 
 
 @pytest.mark.parametrize("action", ["buy", "sell", "reinvest", "dividend", "cancellation"])
@@ -113,9 +113,11 @@ async def test_taxes_apart_from_fees(classifier, gateway):  # AK-47, AK-48
               "fees": [{"type": "Provision", "amount": -5.0, "currency": "EUR"}],
               "taxes": TAXES + [{"type": "Kirchensteuer", "rate": None, "amount": -1.0, "currency": "EUR"},
                                 {"type": "Sondersteuer", "amount": 0.01}]}
-    f = (await run(classifier, gateway, "x", fields))["fields"]
-    assert [t["type"] for t in f["taxes"]] == ["capital_gains_tax", "solidarity_surcharge", "church_tax",
-                                                "Sondersteuer"]
+    text = (f"Wertpapierabrechnung {ISIN}\nKapitalertragsteuer 25,00 % auf 40,00 EUR 10,00 EUR\n"
+            "Solidaritätszuschlag 5,5 % auf 10,00 EUR\n0,55 EUR\nKirchensteuer -1,00 EUR\n"
+            "Sondersteuer 0,01 EUR\nGesamtbetrag zu Ihren Gunsten EUR 484,45")
+    f = (await run(classifier, gateway, "x", fields, text))["fields"]
+    assert [t["type"] for t in f["taxes"]] == ["capital_gains_tax", "solidarity_surcharge", "church_tax"]
     assert f["taxes"][0]["rate"] == 25.0 and f["taxes"][0]["amount"] == 10.0 and f["taxes"][2]["amount"] == -1.0
     assert [(x["type"], x["amount"]) for x in f["fees"]] == [("brokerage", 5.0)]
 
@@ -233,3 +235,91 @@ async def test_other_cases_unchanged(classifier, gateway):  # AK-70
     gateway.push("extract", {"title": "Kauf", "summary": "Kauf.", "fields": {**BASE, "isin": None}})
     out = await classifier.run(frontmatter(), "Ohne ISIN")
     assert out["type"] == "SecuritySettlement" and out["fields"]["isin"] is None
+
+
+def adv(**kw):
+    return {**BASE, "transaction_type": "advance_lump_sum", "quantity": 100, "dividend_per_unit": 1.2,
+            "dividend_currency": "EUR", "gross_amount": 0, "settlement_amount": 0.0, "fees": [], "taxes": [],
+            "price": None, **kw}
+
+
+ADV_TEXT = "Wertpapierabrechnung " + ISIN + "\nGesamtbetrag zu Ihren Gunsten EUR 0,00\n{}"
+
+
+@pytest.mark.parametrize("line,expected", [
+    ("Vorabpauschale gem. § 18 InvStG 120,00 EUR", 120.0), ("Vorabpauschale gem. § 18 InvStG EUR 1.225,00", 1225.0),
+    ("Vorabpauschale gem. § 18 InvStG EUR\n225,00", 225.0), ("Vorabpauschale gem. § 18 InvStG 0,00 EUR", 0.0)])
+async def test_advance_lump_sum_from_text(classifier, gateway, line, expected):  # AK-59, AK-61
+    f = (await run(classifier, gateway, "x", adv(gross_amount=0 if expected else 120.0, dividend_per_unit=12.25),
+                   ADV_TEXT.format(line)))["fields"]
+    assert f["gross_amount"] == expected
+    assert "amount_mismatch" not in f or expected == 0 or f["amount_difference"] is not None
+
+
+async def test_advance_lump_sum_llm_wrong(classifier, gateway):  # AK-59, AK-60
+    f = (await run(classifier, gateway, "x", adv(gross_amount=120.0),
+                   ADV_TEXT.format("Vorabpauschale gem. § 18 InvStG 90,00 EUR")))["fields"]
+    assert f["gross_amount"] == 90.0 and "amount_mismatch" not in f
+    f = (await run(classifier, gateway, "x", adv(gross_amount=0),
+                   ADV_TEXT.format("Vorabpauschale gem. § 18 InvStG 120,00 EUR")))["fields"]
+    assert f["gross_amount"] == 120.0 and "amount_mismatch" not in f
+
+
+async def test_advance_lump_sum_line_missing(classifier, gateway):  # AK-62
+    f = (await run(classifier, gateway, "x", adv(dividend_per_unit=0.0, gross_amount=5.0),
+                   ADV_TEXT.format("")))["fields"]
+    assert f["gross_amount"] == 0 and "amount_mismatch" not in f
+    f = (await run(classifier, gateway, "x", adv(gross_amount=120.0), ADV_TEXT.format("")))["fields"]
+    assert f["gross_amount"] == 120.0 and f["amount_mismatch"] is True and f["amount_difference"] is None
+
+
+async def test_advance_lump_sum_manual_kept(classifier, gateway):  # EC-13
+    gateway.push("classify", {"type": "SecuritySettlement", "confidence": 0.95})
+    gateway.push("extract", {"title": "T", "summary": "Die Bank rechnet ab.", "fields": adv(gross_amount=77.0)})
+    out = await classifier.run(frontmatter(manual=["fields.gross_amount"]),
+                               ADV_TEXT.format("Vorabpauschale gem. § 18 InvStG 90,00 EUR"))
+    assert out["fields"]["gross_amount"] == 77.0
+
+
+def test_advance_lump_sum_upper_limit():  # AK-66, AK-67
+    d = {"transaction_type": "advance_lump_sum", "quantity": 100.0, "dividend_per_unit": 1.2}
+    assert n.settlement_check({**d, "gross_amount": 120.0}) == {}
+    assert n.settlement_check({**d, "gross_amount": 10.0}) == {}
+    assert n.settlement_check({**d, "gross_amount": 150.0}) == {"amount_mismatch": True, "amount_difference": 30.0}
+    assert n.settlement_check({**d, "gross_amount": 0.0}) == {"amount_mismatch": True, "amount_difference": -120.0}
+    tiny = {"transaction_type": "advance_lump_sum", "quantity": 4.0, "dividend_per_unit": 0.001}
+    assert n.settlement_check({**tiny, "gross_amount": 0.0}) == {}
+
+
+SELL = {**BASE, "transaction_type": "sell", "quantity": 20, "gross_amount": 1000.0, "settlement_amount": 995.0,
+        "fees": [{"type": "Provision", "amount": 5.0, "currency": "EUR"}]}
+
+
+async def test_unprinted_taxes_dropped(classifier, gateway):  # AK-63, EC-14
+    text = (f"Wertpapierabrechnung {ISIN}\nKurswert 1.000,00 EUR\nProvision 5,00 EUR\n"
+            "Gesamtbetrag zu Ihren Gunsten EUR 995,00\nKapSt-pflichtiger Kapitalertrag 400,00 EUR\n"
+            "Mit Sparer-Pauschbetrag verrechnet 400,00 EUR\nKapitalertragsteuer 100,00 EUR")
+    taxes = [{"type": "Kapitalertragsteuer", "amount": 100.0}, {"type": "Solidaritätszuschlag", "amount": 5.5}]
+    f = (await run(classifier, gateway, "x", {**SELL, "taxes": taxes}, text))["fields"]
+    assert f["taxes"] == [] and "amount_mismatch" not in f
+    # no final amount: first page only
+    text = f"{ISIN}\nKapitalertragsteuer 0,00 EUR\n## Seite 1\nx\n## Seite 2\nSolidaritätszuschlag 5,50 EUR"
+    assert (await run(classifier, gateway, "x", {**SELL, "taxes": taxes}, text))["fields"]["taxes"] == []
+
+
+async def test_printed_taxes_always_kept(classifier, gateway):  # AK-64, AK-65
+    text = (f"Wertpapierabrechnung {ISIN}\nKapitalertragsteuer 10,00 EUR\nSolidaritätszuschlag EUR\n0,55\n"
+            "Kirchensteuer 0,90 EUR\nAusländische Quellensteuer 1,10 EUR\nGesamtbetrag zu Ihren Gunsten EUR 995,00")
+    f = (await run(classifier, gateway, "x", {**SELL, "taxes": []}, text))["fields"]
+    assert [(t["type"], t["amount"]) for t in f["taxes"]] == [
+        ("capital_gains_tax", 10.0), ("solidarity_surcharge", 0.55), ("church_tax", 0.9),
+        ("foreign_withholding_tax", 1.1)]
+    assert f["amount_mismatch"] is True
+
+
+async def test_taxes_manual_kept(classifier, gateway):  # EC-13
+    gateway.push("classify", {"type": "SecuritySettlement", "confidence": 0.95})
+    gateway.push("extract", {"title": "T", "summary": "Die Bank rechnet ab.",
+                             "fields": {**SELL, "taxes": [{"type": "church_tax", "amount": 3.0}]}})
+    out = await classifier.run(frontmatter(manual=["fields.taxes"]), f"Wertpapierabrechnung {ISIN}\nKirchensteuer 1,00 EUR")
+    assert out["fields"]["taxes"][0]["amount"] == 3.0

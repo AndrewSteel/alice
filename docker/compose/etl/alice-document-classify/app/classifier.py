@@ -10,7 +10,7 @@ import posixpath
 import re
 from dataclasses import dataclass
 
-from . import language, normalize, prompts
+from . import language, normalize, prompts, settlement_text
 from .config import Settings
 from .llm import InvalidAnswer, LlmClient
 from .normalize import TYPES
@@ -178,6 +178,25 @@ class Classifier:
                                            system, user, 0.0, read_transactions))
         return normalize.merge_transactions(results)
 
+    @staticmethod
+    def read_settlement_text(fields: dict, content: str, manual: list[str]) -> bool:
+        """PROJ-173: advance lump sum and withheld taxes come from the text, not from the LLM; hand
+        corrections stay (EC-13). True: the advance lump sum could not be read although it is above 0."""
+        unread = False
+        if ("fields" not in manual and "fields.gross_amount" not in manual
+                and fields.get("transaction_type") == "advance_lump_sum"):
+            printed = settlement_text.advance_lump_sum(content)
+            if printed is not None:
+                fields["gross_amount"] = printed
+            elif not fields.get("dividend_per_unit"):
+                fields["gross_amount"] = 0.0
+            else:
+                unread = True
+        if "fields" not in manual and "fields.taxes" not in manual:
+            previous = fields.get("taxes")
+            fields["taxes"] = settlement_text.printed_taxes(content, previous) or (None if previous is None else [])
+        return unread
+
     async def run(self, fm: dict, content: str, progress=None, mail: dict | None = None) -> dict:
         """`mail` (PROJ-124): subject/sender/date of the oldest parent mail, a hint for the LLM."""
         def step(text):
@@ -226,7 +245,10 @@ class Classifier:
         if doc_type == "Invoice":
             fields.update(normalize.line_items_check(fields))
         if doc_type == "SecuritySettlement":
+            unread = self.read_settlement_text(fields, content, manual)
             fields.update(normalize.settlement_check(fields, self.s.amount_tolerance))
+            if unread and "amount_mismatch" not in fields:
+                fields.update({"amount_mismatch": True, "amount_difference": None})
         out["title"] = normalize.build_title(data["title"], original_name(fm), fm.get("modified"),
                                              fm.get("captured"), self.s.timezone, (mail or {}).get("time"))
         out["summary"] = data["summary"]

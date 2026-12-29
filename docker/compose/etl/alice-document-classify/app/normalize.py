@@ -416,7 +416,14 @@ def settlement_check(fields: dict, tolerance: float = 0.01) -> dict:
                     expected /= rate
             if rate_ok:
                 diff = gross - expected
-                if not _within(diff, gross or expected, tolerance):
+                if action == "advance_lump_sum":
+                    # quantity x amount per unit is only the upper limit (AK-66, AK-67): bought during the
+                    # year the advance lump sum is smaller; 0 is only right if the limit rounds to 0
+                    if diff < 0 and gross == 0 and round(expected, 2) > 0:
+                        diffs.append(diff)
+                    elif diff > 0 and not _within(diff, gross or expected, tolerance):
+                        diffs.append(diff)
+                elif not _within(diff, gross or expected, tolerance):
                     diffs.append(diff)
     final = fields.get("settlement_amount")
     if final is not None and action in ("buy", "sell", "dividend", "advance_lump_sum"):
