@@ -97,6 +97,25 @@ async def test_trial_run_list_release_exclude(env, settings, salad_extractor, na
     assert len(gw.requests) == 2  # excluded: never shown to the model (AK-22)
 
 
+async def test_add_file_names_to_rewritten_sheets(env, settings, salad_extractor, nas):
+    from app.sheet.add_file_names import add_file_names
+
+    sid = await env.register(make_pdf(nas / "share" / "Elias.pdf", [("scan",)]), "Elias.pdf")
+    w, store = await sheet_worker(env, settings, salad_extractor, Gateway())
+    await run(env, w)
+    d = await doc(env, sid)
+    new = d["content"]
+    assert "- Dateiname: Elias.pdf" in new
+    old = new.replace("- Dateiname: Elias.pdf\n", "")  # as written before the fix
+    await env.client.write(sid, fields={}, content=old, batch=False)
+    assert (await add_file_names(settings, store, env.client, False))["changed"] == 1
+    assert (await doc(env, sid))["content"] == old  # count only
+    assert await add_file_names(settings, store, env.client, True) == {"changed": 1, "unchanged": 0, "failed": []}
+    after = await doc(env, sid)
+    assert after["content"] == new and after["frontmatter"]["sheet_music"] == d["frontmatter"]["sheet_music"]
+    assert await add_file_names(settings, store, env.client, True) == {"changed": 0, "unchanged": 1, "failed": []}
+
+
 async def test_release_needs_finished_trial_run(env, settings, salad_extractor, nas):  # AK-24
     w, _ = await sheet_worker(env, settings, salad_extractor, Gateway())
     assert await w.sheet.request_release() == "scan_running"

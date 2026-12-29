@@ -192,6 +192,24 @@ def test_two_file_names_listed():  # EC-12
     assert "[x.pdf]" in block and "[y.pdf]" in block and block.count("Original:") == 2
 
 
+def test_file_name_outside_original_line():  # spec "Inhaltsteil", EC-12: the search index drops `- Original:`
+    block = sc.angaben_block({"title": "T"}, [("Elias.pdf", "/a/Elias.pdf"), ("y.pdf", "")])
+    indexed = [ln for ln in block.splitlines() if not ln.startswith("- Original: ")]
+    assert "- Dateiname: Elias.pdf" in indexed and "- Dateiname: y.pdf" in indexed
+
+
+@pytest.mark.parametrize("files", [[("a [1].pdf", "/a/a [1].pdf")], [("x.pdf", "/a/x.pdf"), ("y.pdf", "/b/y.pdf")],
+                                   [("z.pdf", "")]])
+def test_with_file_names_equals_new_block(files):
+    text = "\n\n## Seite 2\n\nVorwort\n- Original: [nicht.pdf](</a/nicht.pdf>)"
+    new = sc.angaben_block({"title": "T", "composer": "K"}, files)
+    old = "\n".join(ln for ln in new.splitlines() if not ln.startswith("- Dateiname: "))
+    for tail in ("", "\n", text):
+        assert sc.with_file_names(old + tail) == new + tail
+        assert sc.with_file_names(new + tail) == new + tail  # repeatable
+    assert sc.with_file_names("Brief\n\n" + old) == "Brief\n\n" + old  # no details block on top
+
+
 def test_title_rules():  # AK-7, AK-8
     assert sc.title_text({"title": "T", "performer": "Duo"}, "f.pdf") == "Notenblatt T – Duo"
     assert sc.title_text({"title": "T"}, "f.pdf") == "Notenblatt T"

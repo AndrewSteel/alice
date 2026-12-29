@@ -16,6 +16,8 @@ LABELS = (("title", "Titel"), ("composer", "Komponist"), ("lyricist", "Textdicht
 _PAGE = re.compile(r"^## Seite (\d+)[ \t]*$", re.M)
 _PREFIX = re.compile(r"^\d{4}-\d{2}-\d{2} \d{2}\.\d{2}\.\d{2}(?= |$)")
 HEADING = "## Erkannte Angaben (Notenblatt)"
+_BLOCK = re.compile(re.escape(HEADING) + r"\n\n(?:- .*(?:\n|\Z))+")
+_ORIGINAL = re.compile(r"^- Original: (?:\[(.*)\]\(<.*>\)|(.*))$", re.M)
 
 
 @dataclass
@@ -78,8 +80,22 @@ def _line(label: str, info: dict, name: str) -> str | None:
 def angaben_block(info: dict, files: list[tuple[str, str]]) -> str:
     lines = [HEADING, ""]
     lines += [ln for ln in (_line(label, info, name) for name, label in LABELS) if ln]
+    # the search index drops the `- Original:` lines (alice-rag-index), the name has to be findable on its own
+    lines += [f"- Dateiname: {name}" for name, _ in files]
     lines += [f"- Original: [{name}](<{path}>)" if path else f"- Original: {name}" for name, path in files]
     return "\n".join(lines)
+
+
+def with_file_names(content: str) -> str:
+    """A details block written before the `- Dateiname:` lines existed gets them; everything else stays."""
+    m = _BLOCK.match(content)
+    if not m or "\n- Dateiname: " in m.group(0):
+        return content
+    names = [link or plain for link, plain in _ORIGINAL.findall(m.group(0))]
+    if not names:
+        return content
+    at = m.group(0).index("\n- Original: ") + 1
+    return content[:at] + "".join(f"- Dateiname: {n}\n" for n in names) + content[at:]
 
 
 def build_content(parts: list[Part], info: dict, files: list[tuple[str, str]], min_ratio: float) -> tuple[str, int, int]:
