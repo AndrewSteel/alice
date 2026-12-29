@@ -15,7 +15,7 @@ def test_nginx_route_and_cors():  # AK-33
     m = re.search(r"location \^~ /api/finance/ \{.*?\n  \}", conf, re.S)
     assert m and "proxy_pass http://alice-finance-api:8029" in m.group(0)
     assert "Access-Control-Allow-Origin $cors_origin" in m.group(0) and "GET, OPTIONS" in m.group(0)
-    assert "/api/webhook/" in conf
+    assert "/api/webhook/" not in conf  # PROJ-142: n8n routes are gone, the finance route stays
 
 
 def test_service_never_writes():  # AK-32
