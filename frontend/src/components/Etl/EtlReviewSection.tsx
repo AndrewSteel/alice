@@ -130,6 +130,11 @@ export function ReviewDate({ value }: { value: string | null }) {
   return <>{value ? formatDate(value) : "--"}</>;
 }
 
+/** Stable reference: WikiSourcePanel reloads its content whenever `onForbidden` changes. */
+const goHome = () => {
+  window.location.href = "/";
+};
+
 /** Section "Prüfbedarf" in the source detail (AK-10–14, AK-15, AK-18); absent without flags (AK-13). */
 export function EtlReviewSection({ sourceId, items }: { sourceId: string; items: ReviewItem[] }) {
   const { t } = useTranslation();
@@ -198,9 +203,7 @@ export function EtlReviewSection({ sourceId, items }: { sourceId: string; items:
               sourceId={panel}
               onOpen={setPanel}
               onClose={() => setPanel(null)}
-              onForbidden={() => {
-                window.location.href = "/";
-              }}
+              onForbidden={goHome}
             />
           )}
         </SheetContent>
