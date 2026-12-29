@@ -106,6 +106,7 @@ export interface EtlStateResponse {
   stages: string[];
   matrix: Record<string, Record<EtlState, number>>;
   counts: { sources: number; deleted: number; locked: number; failed_permanent: number; serious: number; failed: number };
+  review: { open: number };
   rebuild: { run: RebuildProgress | null; active: boolean; percent: number | null } | null;
   reconcile: { last: ReconcileResult | null; running: number | null; attention: boolean; reported_gaps: number } | null;
   light: "green" | "yellow" | "red" | null;
@@ -178,6 +179,41 @@ export interface SourceDetail {
     gone_at: string | null;
   }[];
   events: { level: string; event: string; message: string; created_at: string }[];
+  review: ReviewItem[];
+}
+
+// PROJ-176: review needs
+export const REVIEW_FLAGS = [
+  "balance_mismatch",
+  "line_items_mismatch",
+  "amount_mismatch",
+  "settlement_without_transaction",
+  "cancellation_unmatched",
+  "classification_uncertain",
+  "summary_language_uncertain",
+] as const;
+export type ReviewFlag = (typeof REVIEW_FLAGS)[number];
+export type ReviewStatus = "open" | "checked" | "all";
+
+export interface ReviewCounts {
+  open: number;
+  flags: Record<ReviewFlag, { open: number; checked: number }>;
+}
+
+/** Values behind a flag; missing values are null (shown as "not recognised"). */
+export type ReviewValues = Record<string, string | number | string[] | null>;
+
+export interface ReviewItem {
+  id: string;
+  title: string | null;
+  type: string | null;
+  document_date: string | null;
+  flag: ReviewFlag;
+  compare_value: string;
+  checked: boolean;
+  checked_by: string | null;
+  checked_at: string | null;
+  values: ReviewValues;
 }
 
 export interface SourceFilter {
@@ -238,6 +274,17 @@ export const etlApi = {
     request<Page<SourceListItem>>("/sources", {}, { ...clean(f), limit, offset }),
   errors: (f: ErrorFilter, limit: number, offset: number) =>
     request<Page<ErrorItem>>("/errors", {}, { ...clean(f), limit, offset }),
+  reviewCounts: () => request<ReviewCounts>("/review"),
+  reviewItems: (flag: ReviewFlag | "", status: ReviewStatus, q: string, limit: number, offset: number) =>
+    request<Page<ReviewItem>>("/review/items", {}, { flag, status, q, limit, offset }),
+  reviewCheck: (id: string, flag: ReviewFlag, compareValue: string) =>
+    request<{ changed: boolean }>(`/sources/${encodeURIComponent(id)}/review/${flag}/check`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ compare_value: compareValue }),
+    }),
+  reviewUncheck: (id: string, flag: ReviewFlag) =>
+    request<{ changed: boolean }>(`/sources/${encodeURIComponent(id)}/review/${flag}/check`, { method: "DELETE" }),
   source: (id: string) => request<SourceDetail>(`/sources/${encodeURIComponent(id)}`),
   retry: (id: string, stage: string) =>
     request<{ state: string }>(`/sources/${encodeURIComponent(id)}/stages/${encodeURIComponent(stage)}/retry`, {

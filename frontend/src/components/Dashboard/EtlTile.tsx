@@ -109,6 +109,18 @@ export function EtlTile() {
           </div>
         </button>
       )}
+      {data && (
+        <button
+          type="button"
+          onClick={() => router.push("/etl#review")}
+          aria-label={t("etl.tile.openReview")}
+          className="mt-1.5 flex w-full justify-between gap-2 rounded-md text-left text-sm hover:bg-accent/50 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          data-testid="etl-tile-review-row"
+        >
+          <span className="text-muted-foreground">{t("etl.tile.review")}</span>
+          <span data-testid="etl-tile-review">{formatNumber(data.review?.open ?? 0)}</span>
+        </button>
+      )}
     </TileCard>
   );
 }

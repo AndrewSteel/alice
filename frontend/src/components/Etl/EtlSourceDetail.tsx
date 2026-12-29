@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { etlApi } from "@/services/etlApi";
+import { EtlReviewSection } from "./EtlReviewSection";
 import { AbsTime, EmptyState, RelTime, SourceTitle, StateBadge, useEtl, useEtlAction, useEtlData } from "./EtlCommon";
 
 /** Everything about one source (AK-12) with "retry" per failed stage (AK-13–15, AK-19, EC-1, EC-3). */
@@ -82,6 +83,8 @@ function DetailBody({ id }: { id: string }) {
         </Alert>
       )}
       {d.deleted && <p className="text-sm text-muted-foreground">{t("etl.detail.deletedHint")}</p>}
+
+      <EtlReviewSection sourceId={d.id} items={d.review ?? []} />
 
       <section className="space-y-2">
         <h4 className="font-medium">{t("etl.detail.stages")}</h4>

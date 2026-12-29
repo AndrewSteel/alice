@@ -43,7 +43,7 @@ export interface EtlContextValue {
   reload: () => void;
   openSource: (id: string) => void;
   openReconcile: (id: number) => void;
-  goTo: (tab: "overview" | "errors" | "rebuild" | "reconcile") => void;
+  goTo: (tab: "overview" | "errors" | "review" | "rebuild" | "reconcile") => void;
 }
 
 export const EtlContext = createContext<EtlContextValue | null>(null);
@@ -83,6 +83,7 @@ export function describeError(e: unknown, t: TFn): string {
   if (!(e instanceof EtlError)) return e instanceof Error ? e.message : t("common.unknownError");
   if (e.status === 0) return t("etl.toast.network");
   if (e.code === "service_unavailable") return t("etl.toast.unavailable");
+  if (e.code === "changed") return t("etl.review.changed"); // PROJ-176 EC-2
   if (e.code === "limit_exceeded")
     return t("etl.bulk.limitExceeded", { count: e.body.count as number, limit: e.body.limit as number });
   if (e.code === "not_retryable") {

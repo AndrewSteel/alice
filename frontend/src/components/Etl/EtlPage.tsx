@@ -11,12 +11,13 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { UserCard } from "@/components/Sidebar/UserCard";
 import { useAuth } from "@/hooks/useAuth";
-import { formatRelative } from "@/i18n/format";
+import { formatNumber, formatRelative } from "@/i18n/format";
 import { EtlError, etlApi } from "@/services/etlApi";
 import { EtlContext, EtlContextValue, EtlPageState, FilterSelect } from "./EtlCommon";
 import { EtlSummary } from "./EtlSummary";
 import { EtlOverview } from "./EtlOverview";
 import { EtlErrors } from "./EtlErrors";
+import { EtlReview } from "./EtlReview";
 import { EtlRebuild } from "./EtlRebuild";
 import { EtlReconcile } from "./EtlReconcile";
 import { EtlSourceDetail } from "./EtlSourceDetail";
@@ -24,7 +25,7 @@ import { EtlReconcileDetail } from "./EtlReconcileDetail";
 
 const REFRESH_KEY = "alice_etl_refresh";
 const REFRESH_OPTIONS = ["0", "5", "15", "60"];
-type Tab = "overview" | "errors" | "rebuild" | "reconcile";
+type Tab = "overview" | "errors" | "review" | "rebuild" | "reconcile";
 
 function readRefresh(): string {
   if (typeof window === "undefined") return "5";
@@ -62,6 +63,10 @@ function EtlPageContent() {
   const [, setNow] = useState(0); // re-render relative times
 
   useEffect(() => setRefresh(readRefresh()), []);
+  // PROJ-176: the dashboard tile links to /etl#review
+  useEffect(() => {
+    if (window.location.hash === "#review") setTab("review");
+  }, []);
 
   const changeRefresh = (v: string) => {
     setRefresh(v);
@@ -207,6 +212,9 @@ function EtlPageContent() {
                 <TabsList className="flex h-auto w-full flex-wrap justify-start">
                   <TabsTrigger value="overview">{t("etl.tabs.overview")}</TabsTrigger>
                   <TabsTrigger value="errors">{t("etl.tabs.errors")}</TabsTrigger>
+                  <TabsTrigger value="review">
+                    {t("etl.tabs.review", { n: formatNumber(state.review?.open ?? 0) })}
+                  </TabsTrigger>
                   <TabsTrigger value="rebuild">{t("etl.tabs.rebuild")}</TabsTrigger>
                   <TabsTrigger value="reconcile">{t("etl.tabs.reconcile")}</TabsTrigger>
                 </TabsList>
@@ -220,6 +228,9 @@ function EtlPageContent() {
                 </TabsContent>
                 <TabsContent value="errors">
                   <EtlErrors />
+                </TabsContent>
+                <TabsContent value="review">
+                  <EtlReview />
                 </TabsContent>
                 <TabsContent value="rebuild">
                   <EtlRebuild />
