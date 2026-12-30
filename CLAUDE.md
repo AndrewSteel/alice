@@ -103,7 +103,7 @@ docker exec -i postgres psql -U user -d alice < sql/init-schema.sql
 cp sql/seed-users.example.sql sql/seed-users.sql
 docker exec -i postgres psql -U user -d alice < sql/seed-users.sql
 
-# Initialize Weaviate collections
+# Initialize Weaviate collections (DocumentChunk, EmailChunk, ImageChunk, HAIntent, AliceMemory)
 ./scripts/init-weaviate-schema.sh
 ```
 
@@ -156,7 +156,7 @@ Key tables:
 - `alice.role_templates` — seeded permission templates; applied via `alice.init_user_permissions(user_id, role)`
 - `alice.messages` / `alice.sessions` / `alice.user_profiles` — agent memory
 - `alice.auth_sessions` / `alice.webauthn_challenges` — authentication
-- `alice.dms_watched_folders` — NAS folders watched by DMS scanner (with sort_order)
+- `alice.dms_watched_folders` — NAS folders watched by the file detection (path, description, enabled)
 - `alice.ha_entities` / `alice.ha_intent_templates` / `alice.ha_sync_log` — HA sync state
 
 Permission check function: `alice.check_ha_permission()`.

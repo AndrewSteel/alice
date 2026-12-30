@@ -14,7 +14,7 @@ POSTGRES_DSN = os.environ.get("POSTGRES_DSN", "")
 
 _pool: asyncpg.Pool | None = None
 
-# Exactly the public fields; suggested_type and sort_order are never read or written (PROJ-139).
+# Exactly the public fields (the legacy columns suggested_type and sort_order were dropped in PROJ-182).
 COLS = "id, path, description, enabled, created_at::text AS created_at, updated_at::text AS updated_at"
 
 

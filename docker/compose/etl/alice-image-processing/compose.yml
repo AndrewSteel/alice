@@ -3,8 +3,7 @@
 #
 # Takes due work of kind `image` from the source register: stage `extract`
 # (EXIF from the original + German description, short title and text in the
-# image by the vision model) and stage `locate` (place from GPS: takeover from
-# the old Weaviate collection `Image`, read only, else Geoapify). Reads the
+# image by the vision model) and stage `locate` (place from GPS via Geoapify). Reads the
 # originals via the shared NAS shares (nas-volumes.yml, NAS account, no root;
 # only read, incl. the mail archive for attachments) and writes ONLY through
 # alice-source-registry. LLM calls only through alice-llm-gateway with an own
@@ -38,7 +37,7 @@ services:
       start_period: 20s
     restart: unless-stopped
     networks:
-      # alice-source-registry, alice-llm-gateway, postgres, weaviate (old collection `Image`, read only)
+      # alice-source-registry, alice-llm-gateway, postgres
       automation:
         aliases: [alice-image-processing]
       backend:

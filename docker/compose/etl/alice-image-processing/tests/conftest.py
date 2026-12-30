@@ -4,7 +4,7 @@ Shared fixtures.
 - make_image(): test images in every format, with or without EXIF (time, GPS, camera, orientation).
 - FakeGateway: OpenAI compatible stand-in for alice-llm-gateway (httpx MockTransport); records every
   request (prompt, image sizes, key, enable_thinking) and answers from a script.
-- FakeGeoapify / FakeWeaviate: HTTP mocks of Geoapify and the old Weaviate collection `Image`.
+- FakeGeoapify: HTTP mock of Geoapify.
 - FakeStore: in-memory stand-in for the PostgreSQL state (end-to-end tests use the real one).
 """
 from __future__ import annotations
@@ -21,7 +21,7 @@ from PIL import Image
 from PIL.TiffImagePlugin import IFDRational as R
 
 from app.config import Settings
-from app.geo import Geoapify, OldWeaviate
+from app.geo import Geoapify
 from app.vision import VisionClient
 
 KEY = "test-background-key"
@@ -154,28 +154,6 @@ class FakeGeoapify:
         return httpx.AsyncClient(base_url="https://api.geoapify.test", transport=httpx.MockTransport(self.handler))
 
 
-class FakeWeaviate:
-    """GraphQL stand-in: objects by file_hash (`sha256:<hex>`, like the old system)."""
-
-    def __init__(self):
-        self.objects: dict[str, list[dict]] = {}
-        self.down = False
-        self.queries: list[str] = []
-        self.methods: list[str] = []
-
-    def handler(self, request: httpx.Request) -> httpx.Response:
-        self.methods.append(f"{request.method} {request.url.path}")
-        if self.down:
-            raise httpx.ConnectError("weaviate down", request=request)
-        q = json.loads(request.content)["query"]
-        self.queries.append(q)
-        h = q.split('valueText: "', 1)[1].split('"', 1)[0]
-        return httpx.Response(200, json={"data": {"Get": {"Image": self.objects.get(h, [])}}})
-
-    def client(self) -> httpx.AsyncClient:
-        return httpx.AsyncClient(base_url="http://weaviate:8080", transport=httpx.MockTransport(self.handler))
-
-
 class FakeStore:
     def __init__(self, first_start: datetime | None = None):
         self.start = first_start or datetime(2026, 11, 27, 12, 0, tzinfo=timezone.utc)
@@ -218,7 +196,7 @@ class FakeStore:
 def settings(tmp_path):
     return Settings(poll_seconds=0.01, heartbeat_seconds=3600, registry_grace_seconds=0, gateway_key=KEY,
                     model="qwen-vision", llm_retry_seconds=0, nas_root=str(tmp_path / "nas"),
-                    nas_retry_seconds=0, weaviate_retry_seconds=300, geoapify_daily_limit=3000, geoapify_rate=1000)
+                    nas_retry_seconds=0, geoapify_daily_limit=3000, geoapify_rate=1000)
 
 
 @pytest.fixture
@@ -232,11 +210,6 @@ def geoapify_mock():
 
 
 @pytest.fixture
-def weaviate_mock():
-    return FakeWeaviate()
-
-
-@pytest.fixture
 def vision(settings, gateway):
     return VisionClient(settings.gateway_url, settings.gateway_key, settings.model, 5, 1000, client=gateway.client())
 
@@ -245,11 +218,6 @@ def vision(settings, gateway):
 def geoapify(settings, geoapify_mock):
     return Geoapify("https://api.geoapify.test", "test-geo-key", 5, settings.geoapify_rate,
                     client=geoapify_mock.client())
-
-
-@pytest.fixture
-def weaviate(weaviate_mock):
-    return OldWeaviate("http://weaviate:8080", 5, client=weaviate_mock.client())
 
 
 @pytest.fixture

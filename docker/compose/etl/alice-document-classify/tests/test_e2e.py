@@ -164,8 +164,8 @@ async def test_only_documents_after_extract(env, gateway):  # AK-2, AK-3, AK-5, 
     img_before = (env.repo / (await env.reg.get_source(img))["path"]).read_text()
     folder = await env.register("ordner.pdf", path="/mnt/nas/rechnungen/ordner.pdf")
     async with env.pool.acquire() as con:
-        await con.execute("INSERT INTO alice.dms_watched_folders (path, suggested_type) VALUES ($1, 'Invoice') "
-                          "ON CONFLICT (path) DO UPDATE SET suggested_type = 'Invoice'", "/mnt/nas/rechnungen")
+        await con.execute("INSERT INTO alice.dms_watched_folders (path) VALUES ($1) "
+                          "ON CONFLICT (path) DO NOTHING", "/mnt/nas/rechnungen")
     try:
         await env.extract(folder)
         gateway.push("classify", {"type": "Contract", "confidence": 0.9})

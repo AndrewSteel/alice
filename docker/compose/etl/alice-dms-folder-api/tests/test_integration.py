@@ -45,16 +45,19 @@ async def test_concurrent_create(dbclient):
     assert sorted(r.status_code for r in rs) == [201, 409]
 
 
-async def test_update_partial_keeps_legacy_columns(dbclient, pool):
+async def test_update_partial_ignores_legacy_fields(dbclient, pool):
+    # PROJ-182: the columns are gone; fields of an old browser tab are ignored (EC-7)
     f = await make(dbclient, f"{P}/u", description="old")
-    await pool.execute("UPDATE alice.dms_watched_folders SET suggested_type='Invoice', sort_order=7 WHERE id=$1", f["id"])
+    cols = {r["column_name"] for r in await pool.fetch(
+        "SELECT column_name FROM information_schema.columns WHERE table_schema='alice' AND table_name='dms_watched_folders'")}
+    assert "suggested_type" not in cols and "sort_order" not in cols
     r = await dbclient.put("/dms/folders", json={"id": f["id"], "enabled": False, "suggested_type": "Email", "sort_order": 1}, headers=hdr())
     assert r.status_code == 200 and r.json()["enabled"] is False and r.json()["description"] == "old"
     assert r.json()["path"] == f"{P}/u" and r.json()["updated_at"] >= f["updated_at"]
     r = await dbclient.put("/dms/folders", json={"id": f["id"], "description": None, "path": f"{P}/u2/"}, headers=hdr())
     assert r.json()["description"] is None and r.json()["path"] == f"{P}/u2" and r.json()["enabled"] is False
-    row = await pool.fetchrow("SELECT suggested_type, sort_order FROM alice.dms_watched_folders WHERE id=$1", f["id"])
-    assert (row["suggested_type"], row["sort_order"]) == ("Invoice", 7)
+    r = await dbclient.post("/dms/folders", json={"path": f"{P}/legacy", "suggested_type": "Invoice", "sort_order": 3}, headers=hdr())
+    assert r.status_code == 201
 
 
 async def test_update_own_path_and_conflicts(dbclient):
