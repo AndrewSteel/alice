@@ -41,4 +41,4 @@ Keine. Hinweis: `alice.sessions.session_type` ist im Schema `NOT NULL DEFAULT 'l
 Deployt am 2026-12-25 (PR #105). Die Deploy-Schritte aus dem PR sind durchgeführt, die n8n-Workflows `alice-session-api` und `alice-session-cleanup` sind deaktiviert (JSONs bleiben bis PROJ-142).
 
 - AK-31 (WebApp: Liste, öffnen, umbenennen, löschen): bestanden (Test durch den Nutzer). Container `healthy`, Aufrufe kommen mit 200 im Dienst an.
-- AK-32 (erster nächtlicher Cleanup): offen. Erster Lauf am 2026-12-26 03:00; Prüfung mit `docker logs alice-session-api | grep "Session cleanup"`.
+- **AK-32 bestanden** (geprüft 2026-12-30): Der nächtliche Cleanup läuft seit dem 2026-12-26 jede Nacht um 03:00 und löscht abgelaufene `ha_only`-Sessions (1, 2, 3, 0, 0). Prüfung mit `docker logs alice-session-api | grep "Session cleanup"`.
