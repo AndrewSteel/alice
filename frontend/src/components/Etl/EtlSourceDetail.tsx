@@ -93,7 +93,14 @@ function DetailBody({ id }: { id: string }) {
             <li key={s.stage} className="space-y-1 rounded-md border p-2" data-stage={s.stage}>
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-medium">{s.stage}</span>
-                <StateBadge state={s.state} />
+                <StateBadge state={s.blocked_by ? "blocked" : s.state} />
+                {s.blocked_by && (
+                  <span className="text-xs text-muted-foreground">
+                    {s.blocked_by === "locked"
+                      ? t("etl.detail.blockedLocked")
+                      : t("etl.detail.blockedBy", { stage: s.blocked_by })}
+                  </span>
+                )}
                 <span className="text-xs text-muted-foreground">{t("etl.detail.attempts", { n: s.attempts })}</span>
                 {s.retryable && (
                   <Button

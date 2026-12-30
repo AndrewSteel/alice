@@ -151,3 +151,11 @@ Deploy-Schritte für den Menschen:
 - AK-50 ✅ kleiner Neuaufbau über die Seite gestartet, pausiert, fortgesetzt, abgeschlossen; Abgleich „nach Neuaufbau“ im Verlauf.
 
 **Offen:** nächtlichen Abgleich in Zusammenfassung und Kachel nach dem ersten Nachtlauf (2026-11-26) ansehen.
+
+## Erweiterung „blockiert“ (Bau, 2026-12-29)
+- **Ableitung per SQL, keine Schemaänderung:** `queries.BLOCKED` = Stufe `pending`, Quelle nicht gelöscht und (gesperrt oder eine benötigte Stufe ist `failed_permanent`). Benötigte Stufen: `classify`→`extract`; `database`→`extract`, `classify`; `rag`, `wiki`→`extract`; übrige (auch künftige) keine (`queries.NEEDS`). Die Matrix gruppiert zusätzlich nach diesem Kennzeichen; „wartend“ + „blockiert“ = `pending` im Register.
+- **Schnittstelle:** `/etl/state` liefert je Stufe zusätzlich den Schlüssel `blocked`. `/etl/sources?state=blocked` liefert genau die blockierten Quellen, `state=pending` nur die wartenden. Pro Zeile `blocked`/`blocked_by` (Stufenname bzw. `locked`, bei beidem `locked`) und als `error` die Ursache (Fehlermeldung der auslösenden Stufe bzw. Sperr-Ursache). Bei mehreren fehlgeschlagenen benötigten Stufen gewinnt die früheste im Register (EC-12). Das Quellen-Detail nennt je Stufe `blocked_by`.
+- **Sammel-Retry** wird in der Liste der blockierten Quellen nicht angeboten; Retry bleibt an der auslösenden Stufe (Detail, Fehlerbereich). Fehlerzahl, Fehlerbereich, Kachel, Ampel unverändert (`counts` nicht angefasst).
+- **Frontend:** Spalte „blockiert“ nach „wartend“ in der Matrix und im Zustandsfilter, Badge mit Grund in Liste und Detail, i18n de/en.
+- **Leistung:** Der Grund wird nur für die Zeilen der aktuellen Seite nachgeschlagen; Matrix und Seitenabruf bleiben bei 60.000 Quellen < 1 s (Lasttest erweitert).
+- Abweichungen von der Spec: keine.

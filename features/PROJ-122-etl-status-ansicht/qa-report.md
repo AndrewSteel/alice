@@ -102,3 +102,15 @@ Browser (Playwright, `next dev`, Schnittstelle per Routen-Attrappe mit umschaltb
 - `scripts/test-containers.sh alice-etl-status`: bestanden
 - Frontend: `npx tsc --noEmit`, `npm run build` bestanden
 - Browser (Playwright, außerhalb des Repos): 82/82
+
+## Erweiterung „blockiert“ (AK-51–63, EC-12–14), 2026-12-29
+Integrationstests gegen die Test-DB (`tests/test_views.py`, `tests/test_load.py`), `scripts/test-services.sh alice-etl-status`: 69 bestanden.
+- ✅ AK-51–54: Aufteilung wartend/blockiert, benötigte Stufen (`rag`/`wiki` laufen nach fehlgeschlagener Klassifizierung weiter), `failed` blockiert nicht
+- ✅ AK-55, AK-56: gesperrte Quellen blockiert, gelöschte nie (eingeblendet als „wartend“)
+- ✅ AK-57, AK-58: Liste genau der blockierten Quellen mit Grund; „wartend“ enthält sie nicht; kein Sammel-Retry (Schaltfläche ausgeblendet, `retryable` = 0)
+- ✅ AK-59, AK-60, EC-12, EC-14: Detail mit `blocked_by`, früheste Ursache, Entblocken nach Retry
+- ✅ AK-61: Fehlerzahl unverändert · ✅ AK-62: Matrix und Seite der blockierten Quellen bei 60.000 Quellen < 1 s
+- Frontend: `npx tsc --noEmit` bestanden; Oberfläche nicht im Browser geprüft.
+- Nicht live geprüft: AK-63 (Live-Test nach Deploy).
+
+Bugs: keine offenen.

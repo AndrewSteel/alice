@@ -56,7 +56,7 @@ logging.getLogger("httpx").setLevel(logging.WARNING)
 STAGE_PATTERN = r"^[a-z][a-z0-9_]{0,39}$"
 ID_PATTERN = r"^[a-z0-9]{12}$"
 KIND_PATTERN = "^(" + "|".join(queries.KINDS) + ")$"
-STATE_PATTERN = "^(" + "|".join(queries.STATES) + ")$"
+STATE_PATTERN = "^(" + "|".join(queries.LIST_STATES) + ")$"
 ACTIVE_RUN = ("running", "paused", "waiting")
 STALE_HOURS = 36
 
@@ -266,7 +266,7 @@ async def state(request: Request, user: dict = Depends(admin),
         "services": {"register": True, "rebuild": rb_ok},
         "retry_limit": svc.s.retry_limit,
         "stages": [s["name"] for s in st],
-        "matrix": {s["name"]: mx.get(s["name"], {x: 0 for x in queries.STATES}) for s in st},
+        "matrix": {s["name"]: mx.get(s["name"], {x: 0 for x in queries.MATRIX_STATES}) for s in st},
         "counts": cnt,
         "review": {"open": review_open},  # no effect on the traffic light (PROJ-176 AK-25)
         "rebuild": {"run": run, "active": bool(run and run.get("status") in ACTIVE_RUN),

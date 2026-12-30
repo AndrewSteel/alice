@@ -11,9 +11,24 @@ from datetime import datetime
 KINDS = ("document", "image", "email", "audio", "video")
 STATES = ("pending", "running", "done", "failed", "failed_permanent", "skipped")
 RETRYABLE = ("failed", "failed_permanent")
+MATRIX_STATES = ("pending", "blocked") + STATES[1:]  # "pending" = waiting, not blocked (PROJ-122 AK-51)
+LIST_STATES = MATRIX_STATES
 ERROR_STATES = ("failed", "failed_permanent", "locked")
 LIST_ERROR_CHARS = 300  # error message in lists is shortened; the detail shows it in full
 EVENT_LIMIT = 200
+
+
+# PROJ-122 "blocked": a pending stage waits for a cause to be fixed instead of for work. Derived from the
+# register, not stored. Stages that must be failed_permanent to block the stage (rag/wiki do not need classify).
+NEEDS = {"classify": ("extract",), "database": ("extract", "classify"), "rag": ("extract",), "wiki": ("extract",)}
+_NEEDS_VALUES = "(VALUES " + ", ".join(f"('{st}', '{n}')" for st, ns in NEEDS.items() for n in ns) + ")"
+# true for a pending stage `ss` of source `s` that is blocked: not deleted and (locked or needed stage failed_permanent)
+BLOCKED = (
+    "(ss.state = 'pending' AND NOT s.deleted AND (s.repo_error IS NOT NULL OR EXISTS ("
+    f"SELECT 1 FROM {_NEEDS_VALUES} AS nd(stage, needed) JOIN alice.source_stages d "
+    "ON d.source_id = ss.source_id AND d.stage = nd.needed AND d.state = 'failed_permanent' "
+    "WHERE nd.stage = ss.stage)))"
+)
 
 
 def _iso(v):
@@ -38,15 +53,16 @@ async def matrix(con, kind: str | None, include_deleted: bool) -> dict[str, dict
     """Number of sources per stage and state (AK-5, AK-6). Deleted sources only on request."""
     rows = await con.fetch(
         """
-        SELECT ss.stage, ss.state, count(*) AS n
+        SELECT ss.stage, ss.state, %s AS blocked, count(*) AS n
           FROM alice.source_stages ss
           JOIN alice.sources s ON s.id = ss.source_id
          WHERE ($1::text IS NULL OR s.kind = $1) AND ($2 OR NOT s.deleted)
-         GROUP BY ss.stage, ss.state
-        """, kind, include_deleted)
+         GROUP BY ss.stage, ss.state, blocked
+        """ % BLOCKED, kind, include_deleted)
     out: dict[str, dict[str, int]] = {}
     for r in rows:
-        out.setdefault(r["stage"], {st: 0 for st in STATES})[r["state"]] = r["n"]
+        cell = out.setdefault(r["stage"], {st: 0 for st in MATRIX_STATES})
+        cell["blocked" if r["blocked"] else r["state"]] += r["n"]
     return out
 
 
@@ -80,7 +96,11 @@ def _list_where(f: dict, start: int) -> tuple[str, list]:
         args.append(value)
         conds.append(cond % (start + len(args) - 1))
 
-    if f.get("state"):
+    if f.get("state") == "blocked":
+        conds.append(BLOCKED)
+    elif f.get("state") == "pending":
+        conds.append(f"(ss.state = 'pending' AND NOT {BLOCKED})")
+    elif f.get("state"):
         add("ss.state = $%d", f["state"])
     if f.get("kind"):
         add("s.kind = $%d", f["kind"])
@@ -121,7 +141,43 @@ async def source_list(con, f: dict, limit: int, offset: int) -> dict:
          ORDER BY ss.last_attempt_at DESC NULLS LAST, s.captured DESC, s.id
          LIMIT ${n + 1} OFFSET ${n + 2}
         """, *args, limit, offset)
-    return {"total": agg["total"], "retryable": agg["retryable"], "items": [_row(r) for r in rows]}
+    items = [_row(r) for r in rows]
+    await _blocked_reasons(con, items)
+    return {"total": agg["total"], "retryable": agg["retryable"], "items": items}
+
+
+async def _blocked_reasons(con, items: list[dict]) -> None:
+    """Marks pending rows that are blocked with `blocked_by` (stage name or "locked") and the cause as
+    `error` (stage error / lock cause). Only the rows of the page are looked at."""
+    pend = [it for it in items if it["state"] == "pending" and not it["deleted"]]
+    if not pend:
+        return
+    rows = await con.fetch(
+        f"""
+        SELECT s.id, ss.stage, s.repo_error IS NOT NULL AS locked, s.repo_error,
+               (SELECT d.stage FROM {_NEEDS_VALUES} AS nd(stage, needed)
+                  JOIN alice.source_stages d ON d.source_id = ss.source_id AND d.stage = nd.needed
+                       AND d.state = 'failed_permanent'
+                  JOIN alice.pipeline_stages dp ON dp.name = d.stage
+                 WHERE nd.stage = ss.stage ORDER BY dp.position LIMIT 1) AS by_stage
+          FROM alice.source_stages ss JOIN alice.sources s ON s.id = ss.source_id
+         WHERE (s.id, ss.stage) IN (SELECT * FROM unnest($1::text[], $2::text[]))
+        """, [it["id"] for it in pend], [it["stage"] for it in pend])
+    info = {(r["id"], r["stage"]): r for r in rows}
+    for it in pend:
+        r = info.get((it["id"], it["stage"]))
+        if r is None or not (r["locked"] or r["by_stage"]):
+            continue
+        it["blocked"] = True
+        if r["locked"]:  # a lock wins over a failed stage
+            it["blocked_by"], cause = "locked", r["repo_error"]
+        else:
+            it["blocked_by"] = r["by_stage"]
+            cause = await con.fetchval(
+                "SELECT last_error FROM alice.source_stages WHERE source_id = $1 AND stage = $2",
+                it["id"], r["by_stage"])
+        it["error"] = (cause or "")[:LIST_ERROR_CHARS]
+        it["error_truncated"] = len(cause or "") > LIST_ERROR_CHARS
 
 
 async def list_targets(con, f: dict) -> dict[str, list[str]]:
@@ -207,11 +263,21 @@ async def source_detail(con, source_id: str) -> dict | None:
         "SELECT level, event, message, created_at FROM alice.source_events WHERE source_id = $1 "
         "ORDER BY created_at DESC, id DESC LIMIT $2", source_id, EVENT_LIMIT)
     can_retry = not src["deleted"] and src["repo_error"] is None
+    failed_perm = [r["stage"] for r in stage_rows if r["state"] == "failed_permanent"]  # in register order
+
+    def blocked_by(r) -> str | None:
+        if r["state"] != "pending" or src["deleted"]:
+            return None
+        if src["repo_error"] is not None:
+            return "locked"
+        return next((n for n in failed_perm if n in NEEDS.get(r["stage"], ())), None)
+
     return {
         **src,
         "type": fm_type,
         "locked": src["repo_error"] is not None,
-        "stages": [{**_row(r), "retryable": can_retry and r["state"] in RETRYABLE} for r in stage_rows],
+        "stages": [{**_row(r), "retryable": can_retry and r["state"] in RETRYABLE,
+                    "blocked_by": blocked_by(r)} for r in stage_rows],
         "locations": [_row(r) for r in locs],
         "events": [_row(r) for r in events],
     }

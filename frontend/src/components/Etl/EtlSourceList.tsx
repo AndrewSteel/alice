@@ -124,7 +124,7 @@ export function EtlSourceList({ stage, state, kind: initialKind, deleted: initia
       {data && (
         <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
           <span className="text-muted-foreground">{t("etl.list.total", { n: data.total })}</span>
-          <EtlBulkRetry scope="sources" filter={filter} retryable={data.retryable ?? 0} />
+          {st !== "blocked" && <EtlBulkRetry scope="sources" filter={filter} retryable={data.retryable ?? 0} />}
         </div>
       )}
 
@@ -168,7 +168,14 @@ export function EtlSourceList({ stage, state, kind: initialKind, deleted: initia
                     </TableCell>
                     <TableCell>{t(`etl.kinds.${it.kind}`)}</TableCell>
                     <TableCell>
-                      <StateBadge state={it.state} />
+                      <StateBadge state={it.blocked ? "blocked" : it.state} />
+                      {it.blocked && (
+                        <div className="pt-0.5 text-[11px] text-muted-foreground">
+                          {it.blocked_by === "locked"
+                            ? t("etl.list.blockedLocked")
+                            : t("etl.list.blockedBy", { stage: it.blocked_by })}
+                        </div>
+                      )}
                     </TableCell>
                     <TableCell className="text-right tabular-nums">{it.attempts}</TableCell>
                     <TableCell className="min-w-[200px] max-w-[360px] text-xs">

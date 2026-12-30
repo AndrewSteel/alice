@@ -1098,6 +1098,7 @@ const en = {
     },
     states: {
       pending: "pending",
+      blocked: "blocked",
       running: "running",
       done: "done",
       failed: "failed",
@@ -1169,6 +1170,8 @@ const en = {
       },
       total: "Results: {{n}}",
       deletedBadge: "deleted",
+      blockedBy: "blocked by {{stage}}",
+      blockedLocked: "blocked: source locked",
       lockedBadge: "locked",
     },
     pager: {
@@ -1193,6 +1196,8 @@ const en = {
       limitExceeded: "Selection of {{count}} sources is over the limit of {{limit}}: please use a rebuild.",
     },
     detail: {
+      blockedBy: "blocked by {{stage}}",
+      blockedLocked: "blocked: source locked",
       addPdfPassword: "Add password in settings",
       title: "Source",
       id: "ID",

@@ -100,6 +100,7 @@ export function StateBadge({ state }: { state: string }) {
     done: "bg-green-500/15 text-green-700 dark:text-green-400",
     running: "bg-blue-500/15 text-blue-700 dark:text-blue-400",
     pending: "bg-muted text-muted-foreground",
+    blocked: "bg-yellow-500/15 text-yellow-700 dark:text-yellow-400",
     skipped: "bg-muted text-muted-foreground",
     failed: "bg-yellow-500/15 text-yellow-700 dark:text-yellow-400",
     failed_permanent: "bg-red-500/15 text-red-700 dark:text-red-400",

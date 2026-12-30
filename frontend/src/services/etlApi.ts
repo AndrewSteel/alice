@@ -6,7 +6,7 @@ import { fetchWithAuth } from "./fetchWithAuth";
 const ETL_BASE = "/api/etl";
 
 export const ETL_KINDS = ["document", "image", "email", "audio", "video"] as const;
-export const ETL_STATES = ["pending", "running", "done", "failed", "failed_permanent", "skipped"] as const;
+export const ETL_STATES = ["pending", "blocked", "running", "done", "failed", "failed_permanent", "skipped"] as const;
 export type EtlKind = (typeof ETL_KINDS)[number];
 export type EtlState = (typeof ETL_STATES)[number];
 
@@ -120,6 +120,9 @@ export interface SourceListItem {
   locked: boolean;
   stage: string;
   state: EtlState;
+  /** PROJ-122: pending stage that waits for a cause to be fixed; `blocked_by` = stage name or "locked". */
+  blocked?: boolean;
+  blocked_by?: string;
   attempts: number;
   error: string | null;
   error_truncated: boolean | null;
@@ -168,6 +171,7 @@ export interface SourceDetail {
     last_attempt_at: string | null;
     next_retry_at: string | null;
     retryable: boolean;
+    blocked_by?: string | null;
   }[];
   locations: {
     path: string | null;
