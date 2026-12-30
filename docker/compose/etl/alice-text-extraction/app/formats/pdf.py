@@ -11,6 +11,10 @@ from ..text import Result, Section, clean_ocr_text, text_layer_usable, text_qual
 
 logger = logging.getLogger("alice-text-extraction.pdf")
 
+# largest page image for OCR; more than A2 at 300 dpi. Scans with a wrong resolution in the PDF can
+# claim a page of several metres, which the library refuses to render ("Overly large image").
+MAX_OCR_PIXELS = 40_000_000
+
 # ocr(png_bytes, page_number) -> text
 OcrFn = Callable[[bytes, int], str]
 Progress = Callable[[str], None]
@@ -51,6 +55,12 @@ def _blank(page) -> bool:
         return False
 
 
+def _ocr_dpi(page, dpi: int) -> int:
+    """`dpi`, lowered for oversized pages so that the image stays within MAX_OCR_PIXELS."""
+    limit = 72 * (MAX_OCR_PIXELS / max(page.rect.width * page.rect.height, 1.0)) ** 0.5
+    return max(1, min(dpi, int(limit)))
+
+
 def extract_pdf(path: str, *, ocr: OcrFn, dpi: int, min_chars: int, min_quality: float,
                 progress: Progress | None = None, passwords: Passwords | None = None,
                 image_side: int | None = None) -> Result:
@@ -88,7 +98,7 @@ def extract_pdf(path: str, *, ocr: OcrFn, dpi: int, min_chars: int, min_quality:
             else:
                 # no usable text layer: render exactly this page and read it by OCR (AK-7, EC-1)
                 ocr_tried = True
-                png = page.get_pixmap(dpi=dpi).tobytes("png")
+                png = page.get_pixmap(dpi=_ocr_dpi(page, dpi)).tobytes("png")
                 text = clean_ocr_text(ocr(png, n))
                 if text.strip():
                     result.ocr_pages.append(n)

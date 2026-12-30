@@ -65,6 +65,31 @@ def test_pdf_fully_scanned_cleaned(tmp_path, settings):  # AK-8
     assert "\x0c" not in body and "\x07" not in body and "nnnnn" not in body and "\n\n\n" not in body
 
 
+def test_pdf_oversized_page_rendered_smaller(tmp_path, settings):  # A4 scan stored as 180 x 247 cm
+    import pymupdf
+
+    sizes = []
+
+    def ocr(png, page):
+        pix = pymupdf.Pixmap(png)
+        sizes.append((pix.width, pix.height))
+        return f"Gescannter Text der Seite {page}"
+
+    path = str(tmp_path / "huge.pdf")
+    doc = pymupdf.open()
+    for width, height in ((5100, 7015), (595, 842)):
+        page = doc.new_page(width=width, height=height)
+        pix = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 60, 60), False)
+        pix.clear_with(180)
+        page.insert_image(page.rect, stream=pix.tobytes("png"))
+    doc.save(path)
+    doc.close()
+    r = Extractor(settings, ocr=ocr).extract(path)
+    assert r.ocr_pages == [1, 2]
+    assert 30_000_000 < sizes[0][0] * sizes[0][1] <= 40_500_000
+    assert abs(sizes[1][0] - 595 / 72 * 300) < 2  # normal pages keep the configured 300 dpi
+
+
 def test_pdf_empty_pages_keep_numbers(tmp_path, extractor, ocr):  # AK-16
     path = make_pdf(tmp_path / "gaps.pdf", [DE, None, None, EN])
     r = extractor.extract(path)

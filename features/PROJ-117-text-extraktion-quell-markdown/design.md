@@ -236,3 +236,9 @@ Von `dev` (PR #123), durch den Nutzer: Compose-Sync, Rebuild `alice-text-extract
 - **Befund:** 29 Dokumente standen in der ETL-Übersicht dauerhaft auf `locate` = `pending`. `reextract_binary_sources` (Fehlerbehebung #34, Lauf vom 2026-12-02) setzte alle Stufen ab `extract` zurück, auch solche, die für die Art übersprungen sind (`skip_kinds`). `locate` wird nur für Bilder abgeholt.
 - **Korrektur:** Die Abfrage lässt für die Art übersprungene Stufen auf `skipped` (Regel wie `_reset_after`); Test `test_binary_reset_keeps_stages_skipped_for_the_kind`.
 - **Bestand:** `sql/migrations/2026-12-29_PROJ-117_locate_skipped.sql` setzt die 29 Einträge auf `skipped` (idempotent).
+
+### Fehlerbehebung: übergroße PDF-Seiten („Overly large image“, 2026-12-30)
+
+- **Befund:** Zwei Notenscans aus Mails (`crnnybxb8jr6`, `l1gu7aig9bpx`) scheiterten in `extract` mit `FzErrorLimit: code=5: Overly large image`. Die Scans (5100 × 7015 Pixel) sind im PDF mit 72 statt 600 dpi eingetragen, die Seite ist dadurch 180 × 247 cm groß; bei 300 dpi wären das rund 620 Megapixel.
+- **Korrektur:** `app/formats/pdf.py` senkt die Auflösung je Seite so, dass das OCR-Bild höchstens etwa 40 Megapixel hat (`MAX_OCR_PIXELS`, etwas mehr als A2 bei 300 dpi). Seiten bis A2 werden unverändert mit `EXTRACT_OCR_DPI` gerendert, größere (z. B. A1- und A0-Pläne) mit weniger dpi. Originale bleiben unverändert. Test `test_pdf_oversized_page_rendered_smaller`.
+- **Deploy 2026-12-30:** Container neu gebaut, `extract` für beide Quellen neu angestoßen; beide extrahiert und als Notenblatt erkannt.
