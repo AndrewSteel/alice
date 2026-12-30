@@ -119,7 +119,7 @@ Each spec = ONE testable, deployable unit. Split when it can be tested or deploy
 
 ## Handoff
 
-> "Die Spec steht. Commit und Push auf main, dann `/to-factory PROJ-X`, um sie an die Software Factory zu übergeben."
+> "Die Spec steht. Commit und Push auf dev, dann `/to-factory PROJ-X`, um sie an die Software Factory zu übergeben."
 
 ## Git Commit
 
