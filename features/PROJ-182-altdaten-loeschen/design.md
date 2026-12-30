@@ -59,6 +59,7 @@ Deployt am 2026-12-30 (PR #137). Dienste aktualisiert, Sicherung angelegt und ge
 
 **Live-Tests**
 - **AK-25 bestanden:** Der Probelauf nannte nur die Bestände aus „Umfang der Löschung“, nichts Unbekanntes.
-- **AK-26 teilweise:** 85 neue Fotos bekamen ihren Ort vom neuen Code direkt über Geoapify (kurz vor dem Löschen der Collection, der Code fragt sie nicht mehr ab). Die Suche im Chat ist noch zu prüfen.
-- **AK-27 teilweise:** Nach dem Löschen sind alle Dienste ohne Fehler im Log, die Suche in Dokumenten, Mails und Bildern liefert Treffer, eine neue Mail durchlief den ETL. Offen: Prüfung in der WebApp und eine neue NAS-Datei nach dem Löschen.
+- **AK-26 bestanden:** Neue Fotos bekommen ihren Ort direkt von Geoapify, vor dem Löschen (85) und danach (242 neue Fotos am selben Tag, bei der Prüfung noch in Arbeit, ohne Fehler). Im Index sind sie auffindbar.
+- **AK-27 bestanden** (Test durch den Nutzer): Chat, Finanzen, DMS-Ordner, ETL-Status und Vorschaubilder funktionieren; neue NAS-Dateien und eine neue Mail durchlaufen den ETL.
+- **Befund, nicht durch PROJ-182 verursacht:** Die Bildsuche findet „Mogán“, aber nicht „Mogan“ als Ort. `word_forms` in `alice-search-tools` bildet nur Umlaute, ß und é/è zurück, keine anderen Akzente (á, ó, ñ …).
 - **AK-28 offen:** Am 2026-12-31 prüfen, dass keine alten Collections und keine `alice:dms:`-Schlüssel neu entstanden sind. Am Löschtag: fünf Collections, 0 Schlüssel.
