@@ -1,6 +1,6 @@
 """End to end: the real register code (alice-source-registry, loaded in-process) with a throwaway
 PostgreSQL (incl. the PROJ-125 migration) and a temporary git repo; the image worker talks to it over its
-HTTP interface, to the fake gateway, fake Geoapify and fake old Weaviate, and keeps its own state in the
+HTTP interface, to the fake gateway, fake Geoapify and keeps its own state in the
 same PostgreSQL. Skipped without TEST_POSTGRES_DSN (scripts/test-services.sh sets it)."""
 import asyncio
 import importlib.util
@@ -27,7 +27,6 @@ REGISTRY_DIR = ROOT / "docker" / "compose" / "etl" / "alice-source-registry" / "
 MIGRATION = ROOT / "sql" / "migrations" / "2026-11-27_PROJ-125_images.sql"
 OCT = datetime(2026, 10, 14, 7, 32, 11, tzinfo=timezone.utc)  # 09.32.11 in Berlin
 RIMINI = (44.0596, 12.5683, 3.5)
-AT_RIMINI = {"latitude": 44.0596, "longitude": 12.5683}  # old Weaviate object at the same position
 
 
 def _load_registry():
@@ -53,7 +52,7 @@ class Env:
 
 
 @pytest.fixture
-async def env(tmp_path, settings, vision, geoapify, weaviate, nas):
+async def env(tmp_path, settings, vision, geoapify, nas):
     if not DSN:
         pytest.skip("TEST_POSTGRES_DSN not set")
     import asyncpg
@@ -82,9 +81,7 @@ async def env(tmp_path, settings, vision, geoapify, weaviate, nas):
         for k, v in overrides.items():
             setattr(settings, k, v)
         e.describer = Describer(settings, client, e.store, vision)
-        e.locator = Locator(settings, client, e.store, weaviate, geoapify, e.describer)
-        if not settings.location_takeover:
-            e.locator.weaviate = None
+        e.locator = Locator(settings, client, e.store, geoapify, e.describer)
         return e.describer, e.locator
 
     async def register(name=None, kind="image", modified=OCT, **img):
@@ -324,69 +321,12 @@ async def test_without_exif(env):  # AK-7
     assert fm["title"] == "2026-10-14 09.32.11 Strand bei Sonnenuntergang"  # AK-28
 
 
-async def test_exif_from_original_not_from_weaviate(env, weaviate_mock):  # AK-9
-    await backlog_boundary_now(env)
-    sid = await env.register(gps=RIMINI)
-    weaviate_mock.objects[f"sha256:{env.counter:064x}"] = [{**AT_RIMINI, "country": "Italien", "country_code": "IT", "city": "Rimini",
-                                                     "district": None, "camera_make": "Nikon",
-                                                     "exif_datetime": "1999-01-01T00:00:00Z"}]
-    await locate_all(env)
-    await describe_all(env)
-    fm = (await doc(env, sid))["frontmatter"]
-    assert fm["camera"]["make"] == "Canon" and fm["taken"] == "2024-07-12T14:03:22"
-
-
 # ---------------------------------------------------------------- place
-async def test_takeover_without_geoapify(env, weaviate_mock, geoapify_mock):  # AK-10
+async def test_place_directly_from_geoapify(env, geoapify_mock):  # PROJ-182 AK-1
     await backlog_boundary_now(env)
     sid = await env.register(gps=RIMINI)
-    weaviate_mock.objects[f"sha256:{env.counter:064x}"] = [{**AT_RIMINI, "country": "Deutschland", "country_code": "de",
-                                                     "city": "Köln", "district": "Ehrenfeld"}]
-    await locate_all(env)
-    assert (await doc(env, sid))["frontmatter"]["location"] == {"country": "Deutschland", "country_code": "DE",
-                                                                 "city": "Köln", "district": "Ehrenfeld"}
-    assert geoapify_mock.requests == []
-
-
-async def test_no_takeover_when_old_coordinates_differ(env, weaviate_mock, geoapify_mock):
-    # the old system dropped the sign of western/southern coordinates: its place there is wrong
-    await backlog_boundary_now(env)
-    sid = await env.register(gps=(40.7357, -73.9897, 4.0))
-    weaviate_mock.objects[f"sha256:{env.counter:064x}"] = [{"latitude": 40.7357, "longitude": 73.9897,
-                                                            "country": "Kyrgyzstan", "country_code": "KG",
-                                                            "city": None, "district": None}]
     await locate_all(env)
     assert len(geoapify_mock.requests) == 1
-    assert (await doc(env, sid))["frontmatter"]["location"]["country"] != "Kirgisistan"
-
-
-async def test_weaviate_down_waits_then_takes_over(env, weaviate_mock, geoapify_mock):  # AK-12
-    await backlog_boundary_now(env)
-    sid = await env.register(gps=RIMINI)
-    weaviate_mock.down = True
-    await env.locator.step()
-    st = await stage(env, sid, "locate")
-    assert st["state"] == "pending" and st["attempts"] == 0 and geoapify_mock.requests == []
-    assert any("Altes Weaviate nicht erreichbar" in w for w in env.locator.health()[1])
-    # Weaviate is back: due again after the wait
-    weaviate_mock.down = False
-    weaviate_mock.objects[f"sha256:{env.counter:064x}"] = [{**AT_RIMINI, "country": "Italien", "country_code": "IT", "city": "Rimini",
-                                                     "district": None}]
-    env.locator.weaviate_paused_until = 0
-    async with env.pool.acquire() as con:
-        await con.execute("UPDATE alice.source_stages SET next_retry_at = NOW() WHERE stage = 'locate'")
-    await locate_all(env)
-    assert (await doc(env, sid))["frontmatter"]["location"]["city"] == "Rimini"
-    assert geoapify_mock.requests == []
-
-
-async def test_takeover_switched_off(env, weaviate_mock, geoapify_mock):  # AK-13
-    env.workers(location_takeover=False)
-    await backlog_boundary_now(env)
-    sid = await env.register(gps=RIMINI)
-    weaviate_mock.objects[f"sha256:{env.counter:064x}"] = [{**AT_RIMINI, "country": "X", "city": "Y"}]
-    await locate_all(env)
-    assert weaviate_mock.methods == [] and len(geoapify_mock.requests) == 1
     assert (await doc(env, sid))["frontmatter"]["location"]["city"] == "Rimini"
 
 

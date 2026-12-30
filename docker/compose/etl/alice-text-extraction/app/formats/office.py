@@ -176,7 +176,11 @@ def precheck(path: str, ext: str) -> None:
     instead of a converter that hangs on a repair dialog or silently produces nothing."""
     with open(path, "rb") as f:
         head = f.read(8)
-    if ext in ZIP_EXTS:
+    zipped = ext in ZIP_EXTS
+    # e.g. an OpenDocument text saved as .doc: a readable marker in the content wins over the extension
+    if (zipped and head == OLE_MAGIC or ext in OLE_EXTS and head.startswith(b"PK")) and content_group(path):
+        zipped = not zipped
+    if zipped:
         if head == OLE_MAGIC:
             with open(path, "rb") as f:
                 if ENCRYPTED_PACKAGE in f.read(4 * 1024 * 1024):
@@ -193,7 +197,7 @@ def precheck(path: str, ext: str) -> None:
             raise PermanentError("Datei ist beschädigt und kann nicht geöffnet werden") from None
         except zipfile.LargeZipFile:
             pass
-    elif ext in OLE_EXTS:
+    elif ext in OLE_EXTS or ext in ZIP_EXTS:
         if head != OLE_MAGIC:
             raise PermanentError(f"Datei ist beschädigt oder keine gültige .{ext}-Datei")
     elif ext == "rtf":

@@ -122,15 +122,7 @@ echo "------------------------------------------------------------"
 # List of schema files
 SCHEMAS=(
     "alice-memory.json"
-    "invoice.json"
-    "bank-statement.json"
-    "bank-transaction.json"
-    "security-settlement.json"
-    "document.json"
-    "email.json"
-    "contract.json"
     "ha-intent.json"
-    "image.json"
     # PROJ-127: RAG index from the source markdown (alice-rag-index)
     "document-chunk.json"
     "email-chunk.json"

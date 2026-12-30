@@ -5,8 +5,7 @@ Two work loops on the source register (alice-source-registry, PROJ-115), only fo
 `image` (watched folders and mail attachments):
 - stage `extract`: EXIF from the original, a German description, a short title and the text in the
   image by the vision model through alice-llm-gateway (background key, no thinking);
-- stage `locate`: place from GPS, taken over from the old Weaviate collection `Image` (read only)
-  or reverse geocoded at Geoapify (daily limit, max. calls per second).
+- stage `locate`: place from GPS, reverse geocoded at Geoapify (daily limit, max. calls per second).
 New images before the backlog; the backlog description stays locked until IMAGE_BACKLOG_RELEASED.
 Markdowns are written only through the register. No Redis, no MQTT.
 
@@ -31,7 +30,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from .config import Settings
-from .geo import Geoapify, OldWeaviate
+from .geo import Geoapify
 from .registry import DESCRIBE, RegistryClient, RegistryConflict, RegistryNotFound, RegistryUnavailable
 from .store import Store
 from .vision import VisionClient
@@ -76,9 +75,9 @@ class _Acquire:
         return await self.cm.__aexit__(*exc)
 
 
-def build(settings: Settings, registry: RegistryClient, store, vision: VisionClient, weaviate, geoapify):
+def build(settings: Settings, registry: RegistryClient, store, vision: VisionClient, geoapify):
     describer = Describer(settings, registry, store, vision)
-    locator = Locator(settings, registry, store, weaviate, geoapify, describer)
+    locator = Locator(settings, registry, store, geoapify, describer)
     return describer, locator
 
 
@@ -88,14 +87,12 @@ async def lifespan(app: FastAPI):
     pool = LazyPool(s.postgres_dsn)
     registry = RegistryClient(s.registry_url, s.registry_timeout_seconds)
     vision = VisionClient(s.gateway_url, s.gateway_key, s.model, s.llm_timeout_seconds, s.max_tokens)
-    weaviate = OldWeaviate(s.weaviate_url, s.weaviate_timeout_seconds) if s.location_takeover else None
     geoapify = Geoapify(s.geoapify_url, s.geoapify_key, s.geoapify_timeout_seconds, s.geoapify_rate)
     store = Store(pool)
-    describer, locator = build(s, registry, store, vision, weaviate, geoapify)
+    describer, locator = build(s, registry, store, vision, geoapify)
     app.state.describer, app.state.locator, app.state.store, app.state.registry = describer, locator, store, registry
-    logger.info("Image processing started (concurrency %d, backlog released: %s, location takeover: %s, "
-                "Geoapify limit %d/day)", s.concurrency, s.backlog_released, s.location_takeover,
-                s.geoapify_daily_limit)
+    logger.info("Image processing started (concurrency %d, backlog released: %s, "
+                "Geoapify limit %d/day)", s.concurrency, s.backlog_released, s.geoapify_daily_limit)
     loops = [asyncio.create_task(describer.run()), asyncio.create_task(locator.run())]
     try:
         yield
@@ -104,7 +101,7 @@ async def lifespan(app: FastAPI):
             t.cancel()
         await describer.stop()  # unfinished work is not written; the register takes it back
         await asyncio.gather(*loops, return_exceptions=True)
-        for c in (registry, vision, geoapify, *([weaviate] if weaviate else [])):
+        for c in (registry, vision, geoapify):
             await c.close()
         await pool.close()
 
@@ -141,7 +138,7 @@ async def status(request: Request):
         calls = None
     return {"concurrency": d.s.concurrency, "backlog_released": d.s.backlog_released,
             "backlog_before": d.cutoff.isoformat() if d.cutoff else None,
-            "location_takeover": d.s.location_takeover, "active": active,
+            "active": active,
             "locating": loc.current["source_id"] if loc.current else None,
             "geoapify": {"calls_today": calls, "daily_limit": d.s.geoapify_daily_limit},
             "counts": {"describe": d.stats, "locate": loc.stats}}

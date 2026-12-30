@@ -20,7 +20,7 @@ PROJ-123 holt die Mails aller konfigurierten IMAP-Postfächer in den neuen ETL:
 1. **Import:** Neue Mails aus `INBOX` und dem Gesendet-Ordner werden ab dem Startdatum des Postfachs nur lesend vom Server geholt. Jede Mail wird als `*.eml` im **Mail-Archiv** abgelegt, also auf dem NAS, nicht im Git-Repo. Die echten Anhänge sind dabei aus der `.eml` ausgelagert: Sie liegen als einzelne Dateien daneben, und die `.eml` verweist per Link auf sie. Die Mail wird als Quelle `kind: email` im Register angelegt.
 2. **Mail-Markdown:** Aus der archivierten `.eml` entsteht die Quell-Markdown. Das Frontmatter enthält die Mail-Felder, der Inhaltsteil den Mailtext als Markdown und die Links auf die Anhänge. Dafür ist kein LLM nötig.
 3. **Kategorie und Zusammenfassung:** Eine LLM-Stufe setzt `category` (Wichtig/Benachrichtigung/Werbung/Social/Spam) und eine kurze deutsche `summary`. Sie läuft als Hintergrundlast.
-4. **Abgleich:** Jede Nacht wird je Postfach und Ordner mit dem Server abgeglichen. Mails, die dort verschwunden sind, werden `deleted`. Das Archiv bleibt dabei erhalten.
+4. **Abgleich:** Jede Nacht wird je Postfach mit dem Server abgeglichen. Mails, die dort gelöscht sind (Papierkorb, Spam oder nirgends mehr zu finden), werden `deleted`; archivierte und verschobene Mails bleiben aktiv. Das Mail-Archiv bleibt dabei erhalten.
 
 PROJ-123 **ersetzt** die n8n-Workflows `alice-mail-sync`, `alice-mail-attachment-processor`, `alice-mail-attachment-backfill` und `alice-mail-reconcile`. Sie werden mit dem Deploy deaktiviert, es gibt keinen Parallelbetrieb. Bis PROJ-127/128 gibt es keine Mail-Suche über neue Mails im Chat. Das ist bewusst in Kauf genommen.
 
@@ -30,7 +30,8 @@ Das Feature hat keine neue Oberfläche. Der bestehende Settings-Tab „E-Mail-Po
 
 ## User Stories
 - Als Haushaltsmitglied möchte ich jede Mail aus Posteingang und Gesendet als lesbare Markdown-Datei in der Quelle der Wahrheit finden, damit Alice später Fragen zu Mails mit Quellenangabe beantworten kann.
-- Als Haushaltsmitglied möchte ich, dass Mails auch dann in Alice erhalten bleiben, wenn ich sie im Postfach lösche, damit ich Speicherplatz beim Mailanbieter sparen kann, ohne Wissen zu verlieren.
+- Als Haushaltsmitglied möchte ich eine Mail allein durch das Löschen im Mailprogramm auch aus Alice entfernen, damit nicht mehr relevante Mails nicht in Antworten auftauchen.
+- Als Haushaltsmitglied möchte ich, dass archivierte oder in einen anderen Ordner verschobene Mails in Alice erhalten bleiben, damit Aufräumen im Postfach kein Wissen entfernt.
 - Als Haushaltsmitglied möchte ich die Anhänge einer Mail als eigene Dateien neben der Mail finden, damit sie später wie jedes andere Dokument verarbeitet werden können (PROJ-124).
 - Als Haushaltsmitglied möchte ich an jeder Mail eine Kategorie (Wichtig/Benachrichtigung/Werbung/Social/Spam) und eine kurze Zusammenfassung sehen, damit ich und Alice Wichtiges von Werbung unterscheiden können.
 - Als Admin möchte ich im Settings-Tab sehen, ob ein Postfach erreichbar ist und wann zuletzt importiert wurde, damit ich Zugangsprobleme schnell bemerke.
@@ -121,7 +122,14 @@ Das Feature hat keine neue Oberfläche. Der bestehende Settings-Tab „E-Mail-Po
 
 ### Abgleich mit dem Server (Nachtlauf)
 - Jede Nacht werden je Postfach und Ordner alle UIDs auf dem Server mit den Fundorten im Register verglichen.
-- **Verschwundene Fundorte** (gelöscht, in Papierkorb/Archiv/anderen Ordner verschoben) werden entfernt. Eine Mail ohne Fundort wird `deleted`: Die Markdown wandert nach `deleted/emails/…` und bekommt `deleted: <Zeitpunkt>`, wie bei PROJ-116.
+- **Mail nicht mehr in `INBOX`/Gesendet:** Vor dem Entfernen wird geprüft, ob die Mail (gleiche Message-ID bzw. gleicher Fingerabdruck) noch in einem anderen Ordner desselben Postfachs liegt.
+  - **Noch in einem anderen Ordner** (archiviert, z. B. bei Gmail „Alle Nachrichten“, oder verschoben): Die Mail bleibt aktiv, nichts wird entfernt oder neu verarbeitet.
+  - **Nur noch im Papierkorb oder Spam-Ordner oder in keinem Ordner:** Die Mail gilt als gelöscht, der Fundort wird entfernt. Eine Mail ohne Fundort wird `deleted`: Die Markdown wandert nach `deleted/emails/…` und bekommt `deleted: <Zeitpunkt>`, wie bei PROJ-116.
+  - Papierkorb und Spam-Ordner werden über ihre IMAP-Kennzeichnung erkannt; fehlt sie, gelten konfigurierbare Ordnernamen.
+  - Lässt sich die Prüfung nicht vollständig durchführen (Ordner nicht lesbar, Verbindung bricht ab), wird für dieses Postfach nichts entfernt.
+  - Eine archivierte Mail wird in jedem Nachtlauf weiter geprüft: Wird sie später gelöscht, wird sie `deleted`.
+- Neu importiert wird weiterhin nur aus `INBOX` und Gesendet; die anderen Ordner dienen nur der Prüfung bereits bekannter Mails.
+- **Bestand:** Im ersten Nachtlauf nach dem Deploy werden Mails, die bereits `deleted` sind, aber noch in einem Ordner außer Papierkorb/Spam liegen, wieder aktiv.
 - **Das Archiv bleibt:** `.eml` und Anhänge einer `deleted`-Mail werden nicht gelöscht.
 - **Wieder aufgetaucht** (gleiche Message-ID, beliebiges Postfach/Ordner): Die Quelle wird mit derselben `id` reaktiviert, die Markdown wandert zurück, erledigte Stufen laufen nicht erneut.
 - **Fehlende Mails** (auf dem Server ab Startdatum vorhanden, aber nicht im Register) werden nachgeholt.
@@ -235,6 +243,13 @@ Das Feature hat keine neue Oberfläche. Der bestehende Settings-Tab „E-Mail-Po
 - [ ] AK-36: Angenommen in einem Postfach fehlen auf dem Server mehr als 20 % der bekannten Fundorte, wenn der Nachtlauf läuft, dann wird für dieses Postfach nichts entfernt, und die Zusammenfassung meldet es als blockiert.
 - [ ] AK-37: Angenommen ein Postfach ist beim Nachtlauf nicht erreichbar, wenn der Abgleich läuft, dann wird für dieses Postfach nichts entfernt.
 - [ ] AK-38: Angenommen ein Postfach wird in den Settings gelöscht, wenn der Nachtlauf läuft, dann werden alle seine Fundorte entfernt (ohne 20-%-Grenze), Mails ohne weiteren Fundort sind `deleted`, und das Archiv bleibt unverändert.
+- [ ] AK-66: Angenommen eine importierte Mail wird im Mailprogramm archiviert oder in einen anderen Ordner verschoben, wenn der Nachtlauf läuft, dann bleibt die Quelle aktiv, die Markdown bleibt an ihrem Platz, und keine Stufe läuft erneut.
+- [ ] AK-67: Angenommen eine importierte Mail liegt nur noch im Papierkorb oder nur noch im Spam-Ordner, wenn der Nachtlauf läuft, dann ist die Quelle `deleted`.
+- [ ] AK-68: Angenommen eine archivierte, aktive Mail wird später gelöscht (Papierkorb oder endgültig), wenn der nächste Nachtlauf läuft, dann ist die Quelle `deleted`.
+- [ ] AK-69: Angenommen eine Mail fehlt in `INBOX` und Gesendet und einer der übrigen Ordner ist nicht lesbar, wenn der Nachtlauf läuft, dann wird für dieses Postfach nichts entfernt, und die Zusammenfassung nennt den Grund.
+- [ ] AK-70: Angenommen eine vor dieser Änderung `deleted` gesetzte Mail liegt noch im Archiv-Ordner des Mailservers, wenn der erste Nachtlauf nach dem Deploy läuft, dann ist sie mit derselben `id` wieder aktiv; eine Mail, die nirgends oder nur im Papierkorb liegt, bleibt `deleted`.
+- [ ] AK-71: Angenommen Mails liegen nur in Ordnern außerhalb von `INBOX` und Gesendet und waren nie importiert, wenn Takt und Nachtlauf laufen, dann werden sie nicht importiert und nicht als Lücke gemeldet.
+- [ ] AK-72 (Live-Test nach Deploy): Angenommen zwei Testmails im produktiven Postfach, wenn die eine archiviert und die andere gelöscht wird, dann ist nach dem nächsten Nachtlauf die archivierte aktiv und die gelöschte `deleted`; aus dem Papierkorb zurückgeholt, ist die zweite nach dem nächsten Takt wieder aktiv.
 - [ ] AK-39: Angenommen eine Mail ab Startdatum ist auf dem Server, aber nicht im Register (z. B. nach einem Ausfall), wenn der Nachtlauf läuft, dann wird sie nachgeholt.
 - [ ] AK-40: Angenommen das Startdatum eines Postfachs wird früher gesetzt, wenn der nächste Takt läuft, dann werden die älteren Mails nachgeholt. Wird es später gesetzt, bleiben bereits importierte Mails erhalten.
 
@@ -269,7 +284,7 @@ Das Feature hat keine neue Oberfläche. Der bestehende Settings-Tab „E-Mail-Po
 
 ## Edge Cases
 - EC-1: Mail an sich selbst → liegt in `INBOX` und Gesendet → eine Quelle, zwei Fundorte (AK-7).
-- EC-2: Gmail-Mail wird archiviert (verlässt `INBOX`, bleibt in „Alle Nachrichten“) → zählt als verschwunden, Quelle `deleted`, Archiv bleibt. Die Mail bleibt über die Quelle der Wahrheit auffindbar.
+- EC-2: Gmail-Mail wird archiviert (verlässt `INBOX`, bleibt in „Alle Nachrichten“) → die Quelle bleibt aktiv (AK-66). Erst wenn die Mail im Papierkorb oder Spam-Ordner liegt oder nirgends mehr zu finden ist, wird sie `deleted`.
 - EC-3: Gleiche Message-ID mit abweichendem Inhalt (seltene Fehlkonfiguration bei Absendern) → gilt als dieselbe Mail. Die erste archivierte Fassung bleibt maßgeblich, der Fall wird im Log vermerkt.
 - EC-4: IMAP-UIDs eines Ordners werden vom Server neu vergeben (UIDVALIDITY ändert sich) → Fundorte werden über die Message-ID neu zugeordnet, ohne Massen-`deleted` und ohne Duplikate.
 - EC-5: Mail mit Datum in der Zukunft oder ohne Datum → Ablage nach Empfangszeitpunkt auf dem Server, kein Fehler.
@@ -303,7 +318,11 @@ Das Feature hat keine neue Oberfläche. Der bestehende Settings-Tab „E-Mail-Po
 - Mail-Archiv unter `/mnt/nas/ai/mail/` statt im Git-Repo: `.eml` und Anhänge sind Originale (wie PDFs) und gehören nicht ins Markdown-Repo. `/mnt/nas/ai` wird mit der Abschaltung des alten Anhang-Imports frei und wird von der Datei-Erkennung nicht überwacht. Der Unterordner `mail/` vermeidet Kollisionen mit den alten Typ-Ordnern, die PROJ-142 löscht (2026-11-26)
 - Nur `INBOX` und Gesendet: Gesendete Mails sind für Fragen wie „Was habe ich geschrieben?“ wertvoll. Spam, Papierkorb, Entwürfe und „Alle Nachrichten“ bringen Duplikate oder Müll. Eine frei wählbare Ordnerliste ist nicht nötig (2026-11-26)
 - Mail-Identität über die Message-ID, eine Quelle je Mail mit Fundorten je Postfach/Ordner: entspricht dem Quelle-/Fundort-Modell aus PROJ-115 (2026-11-26)
-- Auf dem Server gelöschte Mails werden `deleted`, das Archiv bleibt: Löschen im Postfach (z. B. aus Platzgründen) darf in Alice kein Wissen vernichten. Gleiche Schutzregeln wie PROJ-116 (20-%-Grenze, Reaktivierung) (2026-11-26)
+- Auf dem Server gelöschte Mails werden `deleted`, das Archiv bleibt: Löschen im Postfach (z. B. aus Platzgründen) darf in Alice kein Wissen vernichten. Gleiche Schutzregeln wie PROJ-116 (20-%-Grenze, Reaktivierung) (2026-11-26; Begründung überholt durch die Entscheidungen vom 2026-12-30, die Regel selbst und das bleibende Archiv gelten weiter)
+- **Löschen im Mailprogramm heißt „nicht mehr relevant“**: Eine gelöschte Mail soll auch in Alice nicht mehr auftauchen. Gelöscht wird ausschließlich über das Mailprogramm; ein Lösch-Werkzeug im Chat ist derzeit nicht gewünscht (2026-12-30)
+- **Archivieren und Verschieben ist kein Löschen**: Bisher galt jede Mail außerhalb von `INBOX`/Gesendet als gelöscht. Seit die Anhänge der Mail folgen (PROJ-124, AK-47), würde sonst das Archivieren einer Rechnungsmail die Rechnung entfernen (2026-12-30)
+- **Papierkorb und Spam zählen als gelöscht**: Eine zurückgeholte Mail wird mit derselben `id` wieder aktiv, deshalb muss nicht auf das Leeren des Papierkorbs gewartet werden (2026-12-30)
+- **`.eml` und Anhangsdateien bleiben auf dem NAS, auch wenn die Mail gelöscht ist**: Rettungsweg für vergessene Anhänge. Wird neu bewertet, falls der Speicherplatz auf dem NAS knapp wird (2026-12-30)
 - Aufbau der Mail-Markdown: Mail-Felder im Frontmatter, Text-Teil bevorzugt, HTML zu Markdown, zitierter Verlauf ohne Kürzung, Anhänge als Links (2026-11-26)
 - Import und Markdown ohne LLM, `category`/`summary` in eigener LLM-Stufe als Hintergrundlast: Die Quelle der Wahrheit spiegelt das Postfach schnell und unabhängig vom LLM, der Chat bleibt flüssig (2026-11-26)
 - Kategorie-Werte englisch (`important`/`promotion`/`social`/`spam`) wegen der Konvention „produktintern Englisch“; die Anzeige übersetzt. Zusammenfassung immer deutsch, wie bei Dokumenten (PROJ-118) (2026-11-26)

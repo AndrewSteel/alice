@@ -237,7 +237,8 @@ alice/
 ├── scripts/                 # Setup and operational scripts
 │   ├── setup-database.sh         # Create DB + apply init-schema.sql
 │   ├── set-initial-passwords.sh  # Interactive bcrypt password setup
-│   ├── init-weaviate-schema.sh   # Initialize Weaviate collections
+│   ├── init-weaviate-schema.sh   # Initialize Weaviate collections (DocumentChunk, EmailChunk, ImageChunk, HAIntent, AliceMemory)
+│   ├── cleanup-legacy-data.py    # One-time backup + dry-run/delete of the old system's data (PROJ-182)
 │   ├── seed-timer-intents.sh     # Seed timer intents into Weaviate
 │   ├── deploy-frontend.sh        # Build + copy to nginx html/
 │   └── sync-compose.example.sh   # Template for sync-compose.sh (set your host)
