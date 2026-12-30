@@ -165,3 +165,5 @@ Deploy-Schritte für den Menschen:
 **2026-12-30** (PR #134, vom Menschen deployt): Compose-Sync, `alice-etl-status` neu gebaut, Frontend neu gebaut. Keine Migration. Geprüft: `alice-etl-status` und nginx `healthy`, keine Fehler im Log.
 
 **Live-Test AK-63 bestanden:** Die Spalte „blockiert“ ist vorhanden. Dort stehen nur noch die Quellen mit endgültig fehlgeschlagenem `extract`. „Wartend“ enthält nur laufende Arbeit (zum Prüfzeitpunkt neu erfasste Dokumente).
+
+Im Browser bestätigt: Der Klick auf eine Zahl unter „blockiert“ zeigt die Liste mit Grund, und im Quellen-Detail steht an den folgenden Stufen „blockiert durch extract“.
