@@ -144,6 +144,8 @@ class ImapSession:
             raise ImapError(IMAP_ERROR, "command rejected") from None
         except (OSError, EOFError) as exc:
             raise ConnectionLost(CONNECTION_LOST, _cause(exc)[1]) from None
+        except UnicodeError:  # folder name that cannot be sent (servers spell names in modified UTF-7)
+            raise ImapError(IMAP_ERROR, "folder name not encodable") from None
         if typ != "OK":
             raise ImapError(IMAP_ERROR, f"server answered {typ}")
         return data

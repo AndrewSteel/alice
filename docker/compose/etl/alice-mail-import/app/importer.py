@@ -256,6 +256,10 @@ class Importer:
                    "failed": result.failed,
                    "more": result.more, "folders": result.folders}
             if nightly:
+                try:
+                    out["reactivation"] = await self._reactivate_archived(key, session, result.folders)
+                except ImapError as exc:  # next nightly run tries again
+                    out["reactivation"] = {"error": getattr(exc, "reason", None) or str(exc)}
                 out["removal"] = await self._remove_gone(mb, key, session, result.folders)
         except Paused as exc:
             await self._status(mb, "active", next_in=self.s.tick_seconds)
@@ -682,6 +686,14 @@ class Importer:
             async with self.pool.acquire() as con:
                 await con.execute("DELETE FROM alice.mail_import_extra_uids WHERE archive_key = $1 AND folder = $2 "
                                   "AND uid = $3", key, r["folder"], uid)
+        kept = 0
+        if gone:
+            # AK-66–69: a mail that left INBOX/sent is only deleted if it is in no other folder (except trash/spam)
+            try:
+                gone, kept = await self._not_elsewhere(session, gone, folders)
+            except ImapError as exc:
+                logger.warning("Mailbox %s: folder check failed, nothing removed: %s (%s)", key, exc, exc.detail)
+                return {"blocked": True, "reason": getattr(exc, "reason", None) or f"Ordnerprüfung nicht möglich ({exc})"}
         known = len(rows)
         if gone and known and len(gone) * 100.0 / known > self.s.delete_limit_percent:
             logger.warning("Mailbox %s: %d of %d locations missing on the server (> %s %%), nothing removed",
@@ -689,7 +701,88 @@ class Importer:
             return {"blocked": True, "missing": len(gone), "known": known,
                     "reason": f"{len(gone)} von {known} Fundorten fehlen (> {self.s.delete_limit_percent:g} %)"}
         removed, deleted = await self._remove(key, gone)
-        return {"blocked": False, "removed": removed, "deleted": deleted, "known": known}
+        return {"blocked": False, "removed": removed, "deleted": deleted, "known": known, "kept": kept}
+
+    # ---------------------------------------------------------------- PROJ-123 AK-66–70: other folders
+    def _special_folders(self, listed: list[tuple[set[str], str]], synced: list[str]) -> tuple[list[str], list[str]]:
+        """(folders where a mail counts as alive, trash/spam folders) among the folders that are not synced."""
+        names = {n.strip().lower() for n in (self.s.trash_folder_names + "," + self.s.spam_folder_names).split(",")
+                 if n.strip()}
+        other = {"\\sent", "\\drafts", "\\all", "\\archive", "\\flagged", "\\important"}
+        alive, dead = [], []
+        for flags, name in listed:
+            if name in synced or name.upper() == "INBOX" or flags & {"\\noselect", "\\nonexistent"}:
+                continue
+            leaf = re.split(r"[/.]", name)[-1].strip().lower()
+            if flags & {"\\trash", "\\junk"} or (not (flags & other) and leaf in names):
+                dead.append(name)
+            else:
+                alive.append(name)
+        return alive, dead
+
+    async def _index_other_folders(self, session: ImapSession, wanted: set[str],
+                                   synced: list[str]) -> dict[str, tuple[str, int]]:
+        """Location key (lower case) → (folder, UID) for the wanted keys that lie in a folder other than
+        INBOX/sent, trash and spam. ImapError if a folder cannot be read (nothing may be removed then)."""
+        listed = await asyncio.to_thread(session.folders)
+        alive, _ = self._special_folders(listed, synced)
+        need_fp = any(w.startswith("fp:") for w in wanted)
+        found: dict[str, tuple[str, int]] = {}
+        for folder in alive:
+            try:
+                await asyncio.to_thread(session.examine, folder)
+                uids = await asyncio.to_thread(session.all_uids)
+                ids = await asyncio.to_thread(session.message_ids, uids)
+                for uid in uids:
+                    mid = ids.get(uid)
+                    if mid:
+                        if mid.lower() in wanted:
+                            found.setdefault(mid.lower(), (folder, uid))
+                    elif need_fp:  # no Message-ID: identified by the fingerprint of the whole mail
+                        fetched = await asyncio.to_thread(session.fetch, uid)
+                        if fetched:
+                            k = mime.prepare(fetched[0]).location_key.lower()
+                            if k in wanted:
+                                found.setdefault(k, (folder, uid))
+            except ImapError as exc:
+                exc.reason = f"Ordner {folder} nicht lesbar ({exc})"
+                raise
+        return found
+
+    async def _not_elsewhere(self, session: ImapSession, gone: list[dict],
+                             synced: list[str]) -> tuple[list[dict], int]:
+        """(locations whose mail is in no other folder, number of kept ones)."""
+        index = await self._index_other_folders(session, {g["message_id"].lower() for g in gone}, synced)
+        left = [g for g in gone if g["message_id"].lower() not in index]
+        return left, len(gone) - len(left)
+
+    async def _reactivate_archived(self, key: str, session: ImapSession, synced: list[str]) -> dict:
+        """AK-70: once per mailbox, mails deleted before this change that still lie in a folder other than
+        trash/spam become active again (same `id`, with a location in that folder)."""
+        name = f"reactivate-archived:{key}"
+        async with self.pool.acquire() as con:
+            if await con.fetchval("SELECT done_at FROM alice.mail_import_state WHERE name = $1", name):
+                return {}
+            rows = await con.fetch(
+                "SELECT s.id AS source_id, min(l.message_id) AS message_id FROM alice.sources s "
+                "JOIN alice.mail_archive a ON a.source_id = s.id AND a.archive_key = $1 "
+                "JOIN alice.source_locations l ON l.source_id = s.id AND l.mailbox = $1 "
+                "WHERE s.deleted AND s.kind = 'email' GROUP BY s.id", key)
+        wanted = {r["message_id"].lower() for r in rows if r["message_id"]}
+        index = await self._index_other_folders(session, wanted, synced) if wanted else {}
+        reactivated = 0
+        for r in rows:
+            hit = index.get((r["message_id"] or "").lower())
+            if not hit:
+                continue
+            await self.registry.add_location(r["source_id"], {"mailbox": key, "folder": hit[0], "uid": hit[1],
+                                                              "message_id": r["message_id"]})
+            reactivated += 1
+        async with self.pool.acquire() as con:
+            await con.execute("INSERT INTO alice.mail_import_state (name, done_at) VALUES ($1, NOW()) "
+                              "ON CONFLICT (name) DO UPDATE SET done_at = NOW()", name)
+        logger.info("Mailbox %s: %d deleted mails found again in other folders, reactivated", key, reactivated)
+        return {"reactivated": reactivated}
 
     # ================================================================ PROJ-120 levels 5 / 6
     async def _with_mailbox(self, mb: dict, fn, wait_seconds: float = 600):

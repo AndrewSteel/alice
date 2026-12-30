@@ -124,3 +124,20 @@
 | EC-16 | ✅ | Cursor im Marker, zweiter Start gibt nichts frei (`test_recategorize_once`) |
 
 Suiten `alice-mail-import` (95), `alice-chat-stream` (429), `alice-wiki-ingest` (51) grün.
+
+## Erweiterung 2026-12-30: archivierte Mails bleiben aktiv (#139)
+
+**Ergebnis:** Produktionsreif: Ja (mit Live-Test AK-72 nach dem Deploy). Bugs: Critical 0 · High 0 · Medium 0 · Low 0. Suite `alice-mail-import`: 114 Tests grün (Fake-IMAP-Server, echtes Register, Wegwerf-Postgres). Sicherheit: nur lesende IMAP-Befehle (`violations` im Test leer), keine neuen Endpunkte, keine Zugangsdaten in Logs.
+
+| AK | Ergebnis | Beleg |
+|---|---|---|
+| AK-66 | ✅ | `test_archived_mail_stays_active` (zwei Nachtläufe: Quelle aktiv, Stufen, Dateien, Commits unverändert) |
+| AK-67 | ✅ | `test_only_in_trash_or_spam_is_deleted`, `test_trash_by_name_without_flag` |
+| AK-68 | ✅ | `test_archived_then_deleted`, `test_deleted_from_archive_directly` |
+| AK-69 | ✅ | `test_unreadable_folder_removes_nothing` (Grund nennt den Ordner) |
+| AK-70 | ✅ | `test_existing_deleted_mails_are_reactivated_once` (archivierte Mail wieder aktiv mit gleicher `id`, Papierkorb-Mail und verschwundene Mail bleiben `deleted`, zweiter Lauf tut nichts) |
+| AK-71 | ✅ | `test_never_imported_mails_in_other_folders_are_ignored` (nichts importiert, keine Lücke in Ebene 5) |
+| AK-72 | nicht live geprüft | Live-Test nach Deploy durch den Menschen |
+| EC-2 | ✅ | wie AK-66 |
+
+Bestehende Nachtlauf-Tests (AK-33–38) unverändert grün. Die Fake-Ordner „Entwürfe“ heißt jetzt `Entwuerfe` (echte Server senden Ordnernamen als ASCII in modified UTF-7); ein nicht sendbarer Ordnername wird als nicht lesbarer Ordner behandelt (nichts wird entfernt).

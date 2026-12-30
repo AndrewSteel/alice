@@ -345,3 +345,122 @@ async def test_no_passwords_or_mail_texts_in_logs(env, caplog):  # AK-55
     assert IMAP_LOGIN not in logs and secret_text not in logs
     row = await env.mailbox(mb["id"])
     assert IMAP_LOGIN not in row["last_error"] and row["password_enc"] not in logs
+
+
+# ---------------------------------------------------------------- PROJ-123 extension: archived mails stay active
+async def _archive_setup(env, n=10):
+    mb, uids = await _setup(env, n)
+    return mb, uids, (await _by_title(env))["Mail 0"]["id"]
+
+
+async def test_archived_mail_stays_active(env):  # AK-66
+    mb, uids, sid = await _archive_setup(env)
+    files, stages = env.files(), await env.stages(sid)
+    env.imap.move("INBOX", uids[0], "Archiv")
+    await env.reg.flush_due(force=True)
+    commits = env.commits()
+    for _ in range(2):  # stays active in every nightly run
+        out = await env.importer.nightly()
+        removal = next(iter(out["mailboxes"].values()))["removal"]
+        assert removal["removed"] == 0 and removal["kept"] == 1 and not removal["blocked"]
+    await env.reg.flush_due(force=True)
+    src = await env.reg.get_source(sid)
+    assert not src["deleted"] and src["path"].startswith("emails/2026/11/")
+    assert await env.stages(sid) == stages and env.files() == files and env.commits() == commits
+    assert not env.imap.violations
+
+
+async def test_only_in_trash_or_spam_is_deleted(env):  # AK-67
+    mb, uids, sid = await _archive_setup(env)
+    other = (await _by_title(env))["Mail 1"]["id"]
+    env.imap.move("INBOX", uids[0], "Papierkorb")
+    env.imap.move("INBOX", uids[1], "Spam")
+    await env.importer.nightly()
+    assert (await env.reg.get_source(sid))["deleted"] and (await env.reg.get_source(other))["deleted"]
+
+
+async def test_trash_by_name_without_flag(env):  # AK-67 (no IMAP flag: configured names)
+    mb, uids, sid = await _archive_setup(env)
+    env.imap.folders["Papierkorb"].special = ""
+    env.imap.move("INBOX", uids[0], "Papierkorb")
+    await env.importer.nightly()
+    assert (await env.reg.get_source(sid))["deleted"]
+
+
+async def test_archived_then_deleted(env):  # AK-68
+    mb, uids, sid = await _archive_setup(env)
+    new = env.imap.move("INBOX", uids[0], "Archiv")
+    await env.importer.nightly()
+    assert not (await env.reg.get_source(sid))["deleted"]
+    trashed = env.imap.move("Archiv", new, "Papierkorb")
+    out = await env.importer.nightly()
+    removal = next(iter(out["mailboxes"].values()))["removal"]
+    assert removal["removed"] == 1 and removal["deleted"] == 1
+    assert (await env.reg.get_source(sid))["deleted"]
+    env.imap.remove("Papierkorb", trashed)  # also gone for good stays deleted
+    await env.importer.nightly()
+    assert (await env.reg.get_source(sid))["deleted"]
+
+
+async def test_deleted_from_archive_directly(env):  # AK-68 (archived, then deleted for good)
+    mb, uids, sid = await _archive_setup(env)
+    new = env.imap.move("INBOX", uids[0], "Archiv")
+    await env.importer.nightly()
+    env.imap.remove("Archiv", new)
+    await env.importer.nightly()
+    assert (await env.reg.get_source(sid))["deleted"]
+
+
+async def test_unreadable_folder_removes_nothing(env):  # AK-69
+    mb, uids, sid = await _archive_setup(env)
+    env.imap.remove("INBOX", uids[0])
+    from .fakeimap import Folder
+    env.imap.folders["Kaputt"] = Folder("Kaputt")
+    env.imap.unreadable = {"Kaputt"}
+    out = await env.importer.nightly()
+    removal = next(iter(out["mailboxes"].values()))["removal"]
+    assert removal["blocked"] and "Kaputt" in removal["reason"]
+    assert not (await env.reg.get_source(sid))["deleted"]
+
+
+async def test_never_imported_mails_in_other_folders_are_ignored(env):  # AK-71
+    mb, uids, sid = await _archive_setup(env, 3)
+    for i in range(3):
+        env.imap.add("Archiv", _mail(i, "Archiv"), NOV1)
+    env.imap.add("Papierkorb", _mail(9, "Papierkorb"), NOV1)
+    before = len(await env.sources())
+    await env.sync(mb)
+    out = await env.importer.nightly()
+    assert len(await env.sources()) == before
+    assert not (await env.importer.reconcile_check())["imap"]["missing"]
+    assert next(iter(out["mailboxes"].values()))["imported"] == 0
+
+
+async def test_existing_deleted_mails_are_reactivated_once(env):  # AK-70
+    mb, uids, sid = await _archive_setup(env)
+    gone_for_good = (await _by_title(env))["Mail 1"]["id"]
+    trashed = (await _by_title(env))["Mail 2"]["id"]
+    # state before the change: deleted although archived
+    mail = env.imap.remove("INBOX", uids[0])
+    env.imap.remove("INBOX", uids[1])
+    env.imap.remove("INBOX", uids[2])
+    env.settings.delete_limit_percent = 100
+    # old behaviour: remove the locations without looking at other folders
+    async with env.pool.acquire() as con:
+        locs = [dict(r) for r in await con.fetch(
+            "SELECT source_id, folder, message_id FROM alice.source_locations WHERE source_id = ANY($1)",
+            [sid, gone_for_good, trashed])]
+    await env.importer._remove((await env.locations())[0]["mailbox"], locs)
+    for i in (sid, gone_for_good, trashed):
+        assert (await env.reg.get_source(i))["deleted"]
+    env.imap.add("Archiv", mail.raw, NOV1)
+    env.imap.add("Papierkorb", _mail(2), NOV1)
+    out = await env.importer.nightly()
+    assert next(iter(out["mailboxes"].values()))["reactivation"]["reactivated"] == 1
+    src = await env.reg.get_source(sid)
+    assert not src["deleted"] and src["path"].startswith("emails/2026/11/") and src["id"] == sid
+    assert (await env.reg.get_source(gone_for_good))["deleted"] and (await env.reg.get_source(trashed))["deleted"]
+    assert (await env.stages(sid))["extract"] == "done"
+    # only once: the marker is set
+    out = await env.importer.nightly()
+    assert "reactivation" not in next(iter(out["mailboxes"].values())) or not next(iter(out["mailboxes"].values()))["reactivation"]

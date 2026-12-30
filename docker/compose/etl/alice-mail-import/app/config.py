@@ -23,6 +23,9 @@ class Settings:
     batch_threshold: int = 20            # more new mails than this in one tick → batch commits
     history_pause_seconds: float = 5     # history left: mailbox due again after this pause
     delete_limit_percent: float = 20
+    # nightly: folders without IMAP flag that count as trash / spam (PROJ-123 AK-67); comma separated, case-insensitive
+    trash_folder_names: str = "Trash,Papierkorb,Deleted Items,Deleted Messages,Gelöschte Elemente,Gelöschte Objekte"
+    spam_folder_names: str = "Spam,Junk,Junk E-Mail,Junk-E-Mail,Junk Email,Bulk Mail"
     tick_seconds: float = 5
     imap_timeout_seconds: float = 120
     max_parallel_mailboxes: int = 4
@@ -81,6 +84,8 @@ class Settings:
             batch_threshold=max(1, num("MAIL_BATCH_THRESHOLD", d.batch_threshold, int)),
             history_pause_seconds=num("MAIL_HISTORY_PAUSE_SECONDS", d.history_pause_seconds),
             delete_limit_percent=num("MAIL_DELETE_LIMIT_PERCENT", d.delete_limit_percent),
+            trash_folder_names=env.get("MAIL_TRASH_FOLDER_NAMES") or d.trash_folder_names,
+            spam_folder_names=env.get("MAIL_SPAM_FOLDER_NAMES") or d.spam_folder_names,
             tick_seconds=num("MAIL_TICK_SECONDS", d.tick_seconds),
             imap_timeout_seconds=num("MAIL_IMAP_TIMEOUT_SECONDS", d.imap_timeout_seconds),
             max_parallel_mailboxes=max(1, num("MAIL_MAX_PARALLEL_MAILBOXES", d.max_parallel_mailboxes, int)),
