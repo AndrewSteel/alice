@@ -85,13 +85,14 @@ Ein vollständiger Neuaufbau aller Daten aus den Originalen ist ausdrücklich ak
 | P2 | Finanz-Seite in der WebApp (PROJ-175) | 4.5 | Deployed |
 | P2 | Prüfbedarf in der ETL-Status-Ansicht — inhaltliche Merker wie `balance_mismatch`, `amount_mismatch` (PROJ-176) | 4.5 | Deployed |
 | P2 | n8n-Abschaltung (PROJ-142) | 4.5 | Deployed |
-| P2 | Altdaten löschen — alte Collections, Redis-Keys, Spalten, Datenbanken (PROJ-182) | 4.5 | Roadmap |
+| P2 | Altdaten löschen — alte Collections, Redis-Keys, Spalten, Datenbanken (PROJ-182) | 4.5 | Planned |
 | P2 | Mail-Übersicht in der WebApp — Kategorie je Mail im Überblick (PROJ-145) | 4.6 | Roadmap |
 | P2 | Proaktive Mail-Benachrichtigungen bei „Wichtig“ (PROJ-143) | 4.6 | Roadmap |
 | P2 | Wiki-Nachlauf mit Bestand — Zuordnung gegen das gefüllte Wiki prüfen (PROJ-146) | 4.6 | Roadmap |
 | P3 | Fehlertexte der WebApp über i18n (PROJ-177) | 4.6 | Roadmap |
 | P2 | Zugänge im Depot nachtragen (PROJ-179) | 4.6 | Roadmap |
 | P2 | Notenblätter erkennen — Titel und Komponist über das Vision-Modell statt OCR (PROJ-181) | 4.6 | Deployed |
+| P2 | Falscher Hinweis „Antwort unvollständig“ bei Fragen zu Dokumenten und Wiki (PROJ-183) | 4.6 | Roadmap |
 | P2 | Depot und Kurse im Chat — Kurs, Bestand und Depotwert als Agent-Tools (PROJ-180) | 4.7 | Roadmap |
 | P2 | PDF-Passwörter — Passwortliste in den Einstellungen, geschützte PDFs werden entschlüsselt (PROJ-155) | 4.6 | Deployed |
 
