@@ -5,6 +5,7 @@ import re
 from datetime import date, datetime
 from decimal import Decimal
 
+from . import fit
 from . import params as P
 from .errors import Deleted, InvalidParameter, NotFound, ToolError, Unavailable
 from .register import RegistryDown, RegistryLocked, RegistryNotFound
@@ -175,11 +176,45 @@ class Details:
                 notes.append("Die strukturierten Daten sind gerade nicht verfügbar (Datenbank); Kopf und Text "
                              "stammen aus der Quell-Markdown.")
 
-        if doc is not None:
-            self._text(out, kind, doc.get("content") or "", args)
         if notes:
             out["notes"] = notes
+        if doc is not None:
+            self._fit_text(out, kind, doc.get("content") or "", args)
         return out
+
+    def _fit_text(self, out: dict, kind: str, content: str, args: dict) -> None:
+        """PROJ-183: the text keeps its usual part (detail_max_chars); invoice positions are cut first, only then
+        the text part gets smaller (and offers the rest via next_offset / pages as before)."""
+        limit = self.s.result_max_chars
+        text_limit = self.s.detail_max_chars
+        part: dict = {}
+        self._text(part, kind, content, args, text_limit)
+        inv = ((out.get("structured") or {}).get("invoice") or {})
+        items = inv.get("line_items") or []
+        if items and fit.size({**out, **part}) > limit:
+            full = list(items)
+
+            def total(n):
+                inv["line_items"] = full[:n]
+                return fit.size({**out, **part})
+            lo, hi = 0, len(full)
+            while lo < hi:
+                mid = (lo + hi + 1) // 2
+                if total(mid) <= limit:
+                    lo = mid
+                else:
+                    hi = mid - 1
+            total(lo)
+            if lo < len(full):
+                inv["line_items_shown"], inv["line_items_total"] = lo, len(full)
+        for _ in range(8):
+            over = fit.size({**out, **part}) - limit
+            if over <= 0:
+                break
+            text_limit = max(200, text_limit - over - 60)
+            part = {}
+            self._text(part, kind, content, args, text_limit)
+        out.update(part)
 
     async def _head(self, kind: str, sid: str) -> dict | None:
         try:
@@ -210,7 +245,7 @@ class Details:
             raise InvalidParameter("offset", raw, f"zwischen 0 und {total} erwartet")
         return value
 
-    def _text(self, out: dict, kind: str, content: str, args: dict) -> None:
+    def _text(self, out: dict, kind: str, content: str, args: dict, limit: int) -> None:
         if kind == "email" and "\n## Anhänge" in "\n" + content:
             content = ("\n" + content).split("\n## Anhänge", 1)[0].lstrip("\n")
         content = content.replace("\r\n", "\n")
@@ -219,7 +254,6 @@ class Details:
             out["pages"] = [p["label"] for p in pages]
             out["page_type"] = pages[0]["type"]
         wanted = parse_pages(args, pages)
-        limit = self.s.detail_max_chars
         if wanted is None:
             full = content.strip("\n")
             offset = self._offset(args, len(full))

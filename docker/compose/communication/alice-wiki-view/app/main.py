@@ -49,7 +49,7 @@ class Service:
         self.search = search_tools
         self.auth = Auth(settings.jwt_public_key_path)
         self.cache = W.WikiCache(registry, settings.max_age_seconds)
-        self.tools = WikiTools(self.cache, pool, settings.tool_max_chars)
+        self.tools = WikiTools(self.cache, pool, settings.tool_max_chars, settings.result_max_chars)
 
     async def source_meta(self, ids: list[str]) -> dict | None:
         """{id: {kind, title, date, deleted}} for known sources; None if the database cannot be reached."""

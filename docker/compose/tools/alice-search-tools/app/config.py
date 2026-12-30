@@ -17,6 +17,7 @@ class Settings:
     search_limit: int = 5
     list_limit: int = 20
     detail_max_chars: int = 8000
+    result_max_chars: int = 12000  # PROJ-183: same variable as alice-agent
     weaviate_timeout: float = 5.0
     db_timeout: float = 5.0
     registry_timeout: float = 5.0
@@ -46,6 +47,7 @@ class Settings:
             search_limit=min(100, max(1, num("SEARCH_LIMIT_DEFAULT", d.search_limit, int))),
             list_limit=min(100, max(1, num("LIST_LIMIT_DEFAULT", d.list_limit, int))),
             detail_max_chars=max(200, num("DETAIL_MAX_CHARS", d.detail_max_chars, int)),
+            result_max_chars=max(500, num("TOOL_RESULT_MAX_CHARS", d.result_max_chars, int)),
             weaviate_timeout=max(0.1, num("SEARCH_WEAVIATE_TIMEOUT_SECONDS", d.weaviate_timeout)),
             db_timeout=max(0.1, num("SEARCH_DB_TIMEOUT_SECONDS", d.db_timeout)),
             registry_timeout=max(0.1, num("SEARCH_REGISTRY_TIMEOUT_SECONDS", d.registry_timeout)),

@@ -16,6 +16,7 @@ class Settings:
     max_age_seconds: float = 55  # nothing older is served: new commits are visible within 1 minute
     search_limit: int = 50
     lint_stale_hours: float = 36
+    result_max_chars: int = 12000  # PROJ-183: same variable as alice-agent
     tool_max_chars: int = 8000  # upper limit of wiki_read_page content (PROJ-132)
 
     @classmethod
@@ -36,5 +37,6 @@ class Settings:
             max_age_seconds=max(1, num("WIKI_VIEW_MAX_AGE_SECONDS", d.max_age_seconds)),
             search_limit=max(1, num("WIKI_VIEW_SEARCH_LIMIT", d.search_limit, int)),
             lint_stale_hours=num("WIKI_VIEW_LINT_STALE_HOURS", d.lint_stale_hours),
+            result_max_chars=max(500, num("TOOL_RESULT_MAX_CHARS", d.result_max_chars, int)),
             tool_max_chars=max(500, num("WIKI_TOOL_MAX_CHARS", d.tool_max_chars, int)),
         )

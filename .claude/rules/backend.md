@@ -16,6 +16,12 @@ paths:
 - Use 'docker/compose/scripts/Makefile' for common commands (build, up, down, logs)
 - Use 'scripts/sync-compose.sh' to sync compose files to project root
 
+## Agent tools (alice-agent)
+
+- Own agent tools keep the result limit (`TOOL_RESULT_MAX_CHARS`, 12000, same variable in every tool service) themselves: shorten secondary content first (text excerpts, then summaries/lists), leave out only whole entries, and report the shown and found count (`incomplete: {shown, found}`) when entries are left out. Never cut a result in the middle of an entry
+- The cut in alice-agent is only the fallback (with a notice without numbers and a log line naming tool and size)
+- A new tool needs a `test_limit_<tool>` test with worst-case data in its service and an entry in `LIMIT_PROOFS` in `alice-agent/tests/test_tool_limits.py` (or an entry with reason in `EXEMPT`); otherwise the tests fail
+
 ## Database (postgresql)
 
 - ALWAYS enable Row Level Security on every table

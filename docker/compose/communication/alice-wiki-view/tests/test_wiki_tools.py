@@ -290,3 +290,57 @@ async def test_iban_with_spaces_not_split(env):
     t, v = await both(env, IBAN)
     assert [x["id"] for x in t["results"]] == [ACCOUNT] and v["partial"] is False
 
+
+
+# ---------------------------------------------------------------- PROJ-183: the tools keep the result limit
+def _size(r) -> int:
+    import json
+    return len(json.dumps(r, ensure_ascii=False))
+
+
+async def test_limit_wiki_search(env):
+    """AK-6: 50 hits that are too large: snippets and aliases first, id/type/title stay on every hit"""
+    for i in range(50):
+        env.registry.files[f"wiki/topics/n{i:02d}-n{i:09d}.md"] = page(
+            "topic", f"p-n{i:09d}", f"Notenblatt {i:02d}",
+            "\n## A\n- Notenblatt " + "text " * 100 + f"<!-- s={i:08d} state=fact -->\n",
+            aliases=[f"Alias {j} " + "a" * 60 for j in range(5)])
+    await reload(env)
+    r = await call(env, "wiki_search", {"query": "Notenblatt", "limit": 50})
+    assert _size(r) + 16 * len(r["results"]) <= 12000
+    assert len(r["results"]) == 50 and "incomplete" not in r and r["texts_shortened"] is True
+    assert all(x["id"] and x["type"] and x["title"] for x in r["results"])
+    for i in range(50, 120):  # a bigger wiki: now whole hits must go, with numbers
+        env.registry.files[f"wiki/topics/m{i:03d}-m{i:09d}.md"] = page(
+            "topic", f"p-m{i:09d}", f"Notenblatt {i:03d} " + "u" * 200, "\n## A\n- kurz <!-- s=00000001 state=fact -->\n")
+    await reload(env)
+    r = await call(env, "wiki_search", {"query": "Notenblatt", "limit": 50})
+    assert _size(r) + 16 * len(r["results"]) <= 12000
+    assert r["incomplete"]["shown"] == len(r["results"]) and r["incomplete"]["found"] == r["total"] >= 120
+
+
+async def test_limit_wiki_read_page(env):
+    """AK-7: page text stays as complete as before, only the link lists are cut"""
+    stmts = "".join(f"- Aussage {i} " + "x" * 60 + f" <!-- s={i:08d} state=fact -->\n" for i in range(30))
+    links = "".join(f"- [Ziel {i} " + "z" * 60 + f"](page:p-l{i:09d}) <!-- s={1000 + i:08d} state=fact -->\n"
+                    for i in range(50))
+    env.registry.files["wiki/topics/hub-hhhhhhhhhh.md"] = page("topic", "p-hhhhhhhhhh", "Hub", "\n## S\n" + stmts + "\n## L\n" + links)
+    for i in range(50):
+        env.registry.files[f"wiki/topics/l{i:02d}-l{i:09d}.md"] = page("topic", f"p-l{i:09d}", f"Ziel {i} " + "z" * 60, "\n## L\n- x <!-- s=aaaaaaaa state=fact -->\n")
+        env.registry.files[f"wiki/topics/b{i:02d}-b{i:09d}.md"] = page(
+            "topic", f"p-b{i:09d}", f"Rück {i:02d} " + "r" * 80, "\n## L\n- [h](page:p-hhhhhhhhhh) <!-- s=aaaaaaaa state=fact -->\n")
+    await reload(env)
+    r = await call(env, "wiki_read_page", {"page_id": "p-hhhhhhhhhh"})
+    assert _size(r) <= 12000 and "incomplete" not in r and "truncated" not in r
+    assert sum(len(s["statements"]) for s in r["content"]) == 80  # 30 + 50: the whole text as before
+    assert r["page_links_total"] == 50 and len(r["page_links"]) < 50 and r["links_shortened"]
+    assert r["more_available"] is True
+
+
+async def test_limit_wiki_read_page_text_budget_shrinks_last(env):
+    """a page whose text alone exceeds the limit: cut at statement boundaries as before, no incomplete marker"""
+    stmts = "".join(f"- Aussage {i} " + "x" * 300 + f" <!-- s={i:08d} state=fact -->\n" for i in range(100))
+    env.registry.files["wiki/topics/gross-gggggggggg.md"] = page("topic", "p-gggggggggg", "Groß", "\n## Eins\n" + stmts)
+    await reload(env)
+    r = await call(env, "wiki_read_page", {"page_id": "p-gggggggggg"})
+    assert r["truncated"] is True and "incomplete" not in r and _size(r) <= 12000
