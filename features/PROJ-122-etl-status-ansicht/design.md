@@ -159,3 +159,9 @@ Deploy-Schritte für den Menschen:
 - **Frontend:** Spalte „blockiert“ nach „wartend“ in der Matrix und im Zustandsfilter, Badge mit Grund in Liste und Detail, i18n de/en.
 - **Leistung:** Der Grund wird nur für die Zeilen der aktuellen Seite nachgeschlagen; Matrix und Seitenabruf bleiben bei 60.000 Quellen < 1 s (Lasttest erweitert).
 - Abweichungen von der Spec: keine.
+
+### Deployment der Erweiterung „blockiert“
+
+**2026-12-30** (PR #134, vom Menschen deployt): Compose-Sync, `alice-etl-status` neu gebaut, Frontend neu gebaut. Keine Migration. Geprüft: `alice-etl-status` und nginx `healthy`, keine Fehler im Log.
+
+**Live-Test AK-63 bestanden:** Die Spalte „blockiert“ ist vorhanden. Dort stehen nur noch die Quellen mit endgültig fehlgeschlagenem `extract`. „Wartend“ enthält nur laufende Arbeit (zum Prüfzeitpunkt neu erfasste Dokumente).
