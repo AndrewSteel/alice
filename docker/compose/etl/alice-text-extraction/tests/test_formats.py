@@ -461,10 +461,32 @@ def test_group_matching_extension_unchanged(tmp_path, settings, ocr, caplog):
     assert not [rec for rec in caplog.records if rec.levelname == "WARNING"]
 
 
-def test_precheck_unchanged_for_wrong_family(tmp_path, extractor):
-    # a zip file named .doc is still rejected by the precheck, content detection does not bypass it
+@pytest.mark.parametrize("name, make, target", [
+    ("odt.doc", lambda p: make_ods_zip(p, "application/vnd.oasis.opendocument.text"), "html"),
+    ("xlsx.doc", make_xlsx, "xlsx"),
+    ("word.docx", lambda p: make_ole(p, ["WordDocument"]), "html"),
+])
+def test_precheck_accepts_wrong_family(tmp_path, settings, ocr, name, make, target):  # EC-6
+    # new format with an old extension and the other way round: the content decides
+    files = {"xlsx": make_xlsx(tmp_path / "conv.xlsx"), "html": write(tmp_path / "out.html", HTML)}
+    factory, calls = fake_converter(files)
+    Extractor(settings, ocr=ocr, converter_factory=factory).extract(make(tmp_path / name))
+    assert [c[1] for c in calls] == [target]
+
+
+def test_precheck_wrong_family_still_rejects(tmp_path, extractor):  # AK-21, AK-22
+    # zip without a known marker, cut off zip, encrypted OpenDocument: all named .doc
     with pytest.raises(PermanentError, match="keine gültige .doc-Datei"):
-        extractor.extract(make_xlsx(tmp_path / "x.doc"))
+        extractor.extract(make_docx_zip(tmp_path / "unknown.doc"))
+    data = open(make_xlsx(tmp_path / "full.xlsx"), "rb").read()
+    with pytest.raises(PermanentError, match="keine gültige .doc-Datei"):
+        extractor.extract(write(tmp_path / "cut.doc", data[:-30]))
+    enc = str(tmp_path / "enc.doc")
+    with zipfile.ZipFile(enc, "w") as z:
+        z.writestr("mimetype", "application/vnd.oasis.opendocument.text")
+        z.writestr("META-INF/manifest.xml", "<manifest:encryption-data/>")
+    with pytest.raises(PermanentError, match="passwortgeschützt"):
+        extractor.extract(enc)
 
 
 # ---------------------------------------------------------------- LibreOffice process handling

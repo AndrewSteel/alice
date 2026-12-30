@@ -242,3 +242,9 @@ Von `dev` (PR #123), durch den Nutzer: Compose-Sync, Rebuild `alice-text-extract
 - **Befund:** Zwei Notenscans aus Mails (`crnnybxb8jr6`, `l1gu7aig9bpx`) scheiterten in `extract` mit `FzErrorLimit: code=5: Overly large image`. Die Scans (5100 × 7015 Pixel) sind im PDF mit 72 statt 600 dpi eingetragen, die Seite ist dadurch 180 × 247 cm groß; bei 300 dpi wären das rund 620 Megapixel.
 - **Korrektur:** `app/formats/pdf.py` senkt die Auflösung je Seite so, dass das OCR-Bild höchstens etwa 40 Megapixel hat (`MAX_OCR_PIXELS`, etwas mehr als A2 bei 300 dpi). Seiten bis A2 werden unverändert mit `EXTRACT_OCR_DPI` gerendert, größere (z. B. A1- und A0-Pläne) mit weniger dpi. Originale bleiben unverändert. Test `test_pdf_oversized_page_rendered_smaller`.
 - **Deploy 2026-12-30:** Container neu gebaut, `extract` für beide Quellen neu angestoßen; beide extrahiert und als Notenblatt erkannt.
+
+### Fehlerbehebung: Office-Dateien mit Endung der anderen Formatfamilie (2026-12-30)
+
+- **Befund:** Zwei intakte OpenDocument-Texte mit der Endung `.doc` (`6whzjydfdrtd`, `uxfnnjwup5xr`) wurden von `precheck()` als „beschädigt oder keine gültige .doc-Datei“ endgültig abgelehnt.
+- **Korrektur:** `precheck()` in `app/formats/office.py` prüft nach dem Inhalt, wenn dieser ein lesbares Merkmal hat (`content_group`): ZIP-Formate mit alter Endung (`.doc`, `.xls`, `.ppt`, `.pps`) und alte OLE-Formate mit neuer Endung (z. B. `.docx`) werden angenommen (EC-6). Das ersetzt die Regel vom 2026-11-23, nach der eine ZIP-Datei mit Endung `.doc` abgelehnt wird. Ohne Merkmal, bei abgeschnittenen und bei passwortgeschützten Dateien bleibt der Fehler. Tests `test_precheck_accepts_wrong_family`, `test_precheck_wrong_family_still_rejects`.
+- **Deploy 2026-12-30:** Container neu gebaut, `extract` für beide Quellen neu angestoßen.
