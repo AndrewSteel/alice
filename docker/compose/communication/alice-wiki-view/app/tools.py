@@ -12,6 +12,7 @@ import re
 
 import asyncpg
 
+from . import fit
 from . import wiki as W
 
 logger = logging.getLogger("alice-wiki-view.tools")
@@ -90,7 +91,8 @@ def _url(pid: str) -> str:
 
 
 class WikiTools:
-    def __init__(self, cache, pool, max_chars: int = 8000):
+    def __init__(self, cache, pool, max_chars: int = 8000, result_max: int = 12000):
+        self.result_max = result_max
         self.cache = cache
         self.pool = pool
         self.max_chars = max_chars
@@ -191,7 +193,9 @@ class WikiTools:
             out["partial_matches"] = ("Keine Seite enthält alle Suchwörter. Die Treffer sind Teiltreffer "
                                       "(missing_words = fehlende Wörter); prüfe sie mit wiki_read_page, bevor du sie nutzt.")
         out.update(await self._status(snap))
-        return out
+        # PROJ-183: snippets and aliases first, then whole hits (id, type and title always stay)
+        return fit.fit_list(out, self.result_max, "results",
+                            [fit.field_step("snippet"), fit.count_step("aliases")], reserve=fit.REF_RESERVE)
 
     # ------------------------------------------------------------ wiki_read_page
     async def read_page(self, snap: W.Snapshot, args: dict) -> dict:
@@ -224,6 +228,22 @@ class WikiTools:
                           snap.backlinks(e.id), section)
 
     def _page(self, snap, pid, typ, title, body, aliases, idents, sources, merged_from, backlinks, section) -> dict:
+        """PROJ-183: the page text keeps its usual budget, the link lists are cut first; only if that is not enough
+        the text budget shrinks (cut at statement boundaries, offered via 'section' as before)."""
+        budget = self.max_chars
+        for _ in range(6):
+            out = self._page_once(snap, pid, typ, title, body, aliases, idents, sources, merged_from, backlinks,
+                                  section, budget)
+            if "error" in out:
+                return out
+            over = fit.size(out) - self.result_max
+            if over <= 0:
+                return out
+            budget = max(500, budget - over - 100)
+        return out
+
+    def _page_once(self, snap, pid, typ, title, body, aliases, idents, sources, merged_from, backlinks, section,
+                   budget) -> dict:
         sections = W.parse_body(body)
         blocks = []  # per section: {name, items}
         for sec in sections:
@@ -271,7 +291,7 @@ class WikiTools:
                 for i in b["items"]:
                     cost = (len(i["text"]) + sum(len(s) + 4 for s in i.get("sources", [])) + 30
                             + len(i.get("superseded_by") or ""))
-                    if used + cost > self.max_chars:
+                    if used + cost > budget:
                         cut = True
                         break
                     used += cost
@@ -307,7 +327,7 @@ class WikiTools:
         if left:
             out["truncated"] = True
             out["not_delivered"] = left
-            out["truncated_note"] = (f"Gekürzt auf {self.max_chars} Zeichen. Nicht (vollständig) geliefert: "
+            out["truncated_note"] = (f"Gekürzt auf {budget} Zeichen. Nicht (vollständig) geliefert: "
                                      + ", ".join(f"{l['section']} ({l['statements_missing']} Aussagen fehlen)"
                                                  for l in left)
                                      + ". Mit dem Parameter 'section' gezielt nachladen.")
@@ -316,4 +336,31 @@ class WikiTools:
         out["linked_from"] = back[:LIST_LIMIT]
         out["linked_from_more_available"] = len(back) > LIST_LIMIT
         out["more_available"] = out["page_links_more_available"] or out["linked_from_more_available"]
+        self._fit_links(out, links[:LIST_LIMIT], back[:LIST_LIMIT])
         return out
+
+    def _fit_links(self, out: dict, links: list, back: list) -> None:
+        """Cut the two link lists (equally) until the result fits; the page text is not touched."""
+        if fit.size(out) <= self.result_max:
+            return
+
+        more_links, more_back = out["page_links_more_available"], out["linked_from_more_available"]
+        out["page_links_more_available"] = out["linked_from_more_available"] = True  # room for the final values
+        out["page_links_total"], out["linked_from_total"] = len(links), len(back)
+        out["links_shortened"] = ("Die Listen page_links und linked_from sind gekürzt (Größenlimit). Der Seitentext "
+                                  "ist davon nicht betroffen.")
+
+        def apply(n: int) -> None:
+            out["page_links"], out["linked_from"] = links[:n], back[:n]
+        lo, hi = 0, max(len(links), len(back))
+        while lo < hi:
+            mid = (lo + hi + 1) // 2
+            apply(mid)
+            if fit.size(out) <= self.result_max:
+                lo = mid
+            else:
+                hi = mid - 1
+        apply(lo)
+        out["page_links_more_available"] = more_links or len(links) > len(out["page_links"])
+        out["linked_from_more_available"] = more_back or len(back) > len(out["linked_from"])
+        out["more_available"] = out["page_links_more_available"] or out["linked_from_more_available"]

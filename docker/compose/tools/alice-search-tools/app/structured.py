@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from datetime import date
 
+from . import fit
 from . import params as P
 from .details import plain
 from .errors import InvalidParameter
@@ -66,13 +67,28 @@ class Structured:
         self.store = store
         self.searcher = searcher
 
+    def _fit(self, out: dict, steps=()) -> dict:
+        """PROJ-183: keep the result within the limit; lists lose whole entries only, evaluations whole groups
+        (the totals are computed over all data before and stay correct)."""
+        limit = self.s.result_max_chars - 400  # room for notes added after the fit
+        if out.get("mode") == "summary":
+            by_time = out.get("group_by") in ("month", "year")
+            drop = (lambda g: 0) if by_time else (lambda g: min(range(len(g)), key=lambda i: g[i].get("count") or 0))
+            out["groups_total"] = len(out.get("groups") or [])
+            fit.fit_list(out, limit, "groups", drop_index=drop, reserve=0, use_total=False)
+            out["groups_shown"] = len(out.get("groups") or [])
+            if "incomplete" not in out:
+                out.pop("groups_total"), out.pop("groups_shown")
+            return out
+        return fit.fit_list(out, limit, "results", steps)
+
     async def _spam(self, args: dict) -> list[str]:
         if P.boolean(args, "include_spam_attachments", False):
             return []
         return sorted(await self.searcher.spam_ids())
 
     async def _run(self, tool: str, kind: str, args: dict, *, base: str, q: Q, list_cols: str, order: str,
-                   group_cols: dict[str, str], agg: str, agg_keys: list[str]) -> dict:
+                   group_cols: dict[str, str], agg: str, agg_keys: list[str], defer_fit: bool = False) -> dict:
         """Shared list/summary execution. `base` = FROM ... part, `agg` = aggregate select list."""
         mode = P.choice(args, "mode", MODES, "list")
         where = q.where()
@@ -105,7 +121,7 @@ class Structured:
         backlog = backlog_note(await self.store.backlog("database", ["document"]), "Datenbank unvollständig")
         if backlog:
             out["database_backlog"] = backlog
-        return out
+        return out if defer_fit else self._fit(out)
 
     async def _evidence(self, base: str, where: str, order: str, vals: list) -> dict:
         """PROJ-151: the documents behind a sum / count (title and source id, at most EVIDENCE_MAX) and their
@@ -205,7 +221,7 @@ class Structured:
             order="i.invoice_date DESC NULLS LAST, d.id",
             group_cols={"month": month("i.invoice_date"), "year": year("i.invoice_date"), "sender": "d.sender"},
             agg="i.currency AS currency, sum(i.amount_gross) AS sum, count(*) AS count, round(avg(i.amount_gross), 4) AS average",
-            agg_keys=["sum", "count"])
+            agg_keys=["sum", "count"], defer_fit=True)
         if out["mode"] == "list" and out["results"]:  # positions of the listed invoices
             ids = [r["source_id"] for r in out["results"]]
             rows = await self.store.fetch(
@@ -216,7 +232,16 @@ class Structured:
                 by.setdefault(r["document_id"], []).append(plain({k: r[k] for k in ("position", "description",
                                                                                     "quantity", "amount")}))
             for r in out["results"]:
-                r["line_items"] = by.get(r["source_id"], [])
+                items = by.get(r["source_id"], [])
+                if item:  # PROJ-183: positions that match the searched item stay in front when they are cut
+                    needle = item.lower()
+                    items = sorted(items, key=lambda x: needle not in (x.get("description") or "").lower())
+                r["line_items"] = items
+                r["line_items_total"] = len(items)
+        out = self._fit(out, [fit.count_step("line_items")])
+        for r in out.get("results") or []:
+            if "line_items_total" in r and len(r["line_items"]) == r["line_items_total"]:
+                del r["line_items_total"]
         return out
 
     # ------------------------------------------------------------ contracts
@@ -321,4 +346,4 @@ class Structured:
         backlog = backlog_note(await self.store.backlog("database", ["document"]), "Datenbank unvollständig")
         if backlog:
             out["database_backlog"] = backlog
-        return out
+        return self._fit(out)

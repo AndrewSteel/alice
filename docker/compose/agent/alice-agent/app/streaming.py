@@ -262,6 +262,17 @@ _INCOMPLETE_NOTICE = {
     "en": ("Note: This answer is incomplete because a query result was too large and was truncated.",
            "This answer is incomplete because a result was too large."),
 }
+# PROJ-183: notice with numbers when a tool reports that whole entries are missing ({shown} of {found}). Voice: one
+# short sentence without Markdown.
+_MISSING_NOTICE = {
+    "de": ("Hinweis: Es wurden nur {shown} von {found} Einträgen berücksichtigt. Mit einer genaueren Frage, "
+           "z. B. einem kürzeren Zeitraum, bekommst du den Rest.",
+           "Das waren {shown} von {found} Einträgen."),
+    "en": ("Note: Only {shown} of {found} entries were considered. With a more specific question, e.g. a shorter "
+           "period, you can get the rest.",
+           "That was {shown} of {found} entries."),
+}
+_MORE_THAN = {"de": "mehr als", "en": "more than"}
 _OVERFLOW_NOTICE = {
     "de": ("Ich konnte die Anfrage nicht vollständig auswerten, weil die Datenmenge für das Sprachmodell zu groß wurde.",
            "Das war zu viel Datenmenge für mich."),
@@ -277,6 +288,26 @@ _OVERFLOW_RE = re.compile(r"context|n_ctx|token|too (long|large|many)|exceed", r
 def _notice(table: dict, lang: str, voice: bool) -> str:
     texts = table.get(lang) or table["de"]
     return texts[1] if voice else texts[0]
+
+
+def _has_content(result: dict) -> bool:
+    """A result with entries (or a result without a list): a later empty answer does not repair an incomplete one."""
+    for key in ("results", "groups"):
+        if key in result:
+            return bool(result[key])
+    return True
+
+
+def _missing_notice(missing: dict[str, dict], lang: str, voice: bool) -> str:
+    """The fixed notice for the tools whose results lack entries; numbers only for exactly one such tool (AK-20)."""
+    if not missing:
+        return ""
+    info = next(iter(missing.values())) if len(missing) == 1 else {}
+    shown, found = info.get("shown"), info.get("found")
+    if isinstance(shown, int) and isinstance(found, int):
+        found_text = f"{_MORE_THAN.get(lang, _MORE_THAN['de'])} {found}" if info.get("found_at_least") else str(found)
+        return _notice(_MISSING_NOTICE, lang, voice).format(shown=shown, found=found_text)
+    return _notice(_INCOMPLETE_NOTICE, lang, voice)
 
 
 def _is_context_overflow(status: int, body: str) -> bool:
@@ -616,7 +647,8 @@ async def stream_chat(
     template_terminal = False
     stripper = LinkStripper() if strip_links else None
     voice = strip_links
-    truncated_any = False
+    # PROJ-183: tools whose latest result lacks whole entries: {tool: {shown, found, found_at_least} or {}}
+    missing: dict[str, dict] = {}
     overflow = False
     # PROJ-165: reason of the pending fallback round (set after a forced round without tool call); after one
     # fallback round no duty is set any more in this request.
@@ -1069,7 +1101,19 @@ async def stream_chat(
 
                 # Pass the result back to Ollama
                 llm_content, was_cut = _limit_result(json.dumps(result_for_llm, ensure_ascii=False))
-                truncated_any = truncated_any or was_cut
+                if was_cut:  # fallback: the tool did not keep the limit itself (own tool) or cannot (MCP)
+                    logger.warning("Tool result cut: tool=%s size=%d limit=%d origin=%s", tool_name,
+                                   len(json.dumps(result_for_llm, ensure_ascii=False)), TOOL_RESULT_MAX_CHARS,
+                                   "mcp" if is_mcp else "own")
+                    missing[tool_name] = {}
+                elif isinstance(result.get("incomplete"), dict):
+                    # image hits get cards for all of them in the WebApp, nothing is missing there (AK-22)
+                    if tool_name == "search_images" and not voice:
+                        missing.pop(tool_name, None)
+                    else:
+                        missing[tool_name] = result["incomplete"]
+                elif ok and _has_content(result):
+                    missing.pop(tool_name, None)  # the same tool delivered completely afterwards (AK-18)
                 tool_msg: dict[str, Any] = {
                     "role": "tool",
                     "name": tool_name,
@@ -1137,9 +1181,9 @@ async def stream_chat(
                              if found else _NOTHING_FOUND.get(lang, _NOTHING_FOUND["de"]))
             parts.append(_OVERFLOW_INCOMPLETE.get(lang, _OVERFLOW_INCOMPLETE["de"]))
             extra = sep + " ".join(parts)
-        elif truncated_any:
+        elif missing:
             sep = "\n\n" if accumulated_text.strip() else ""
-            extra = sep + _notice(_INCOMPLETE_NOTICE, lang, voice)
+            extra = sep + _missing_notice(missing, lang, voice)
         # PROJ-151: sources line made by the system (not for speech): the references the LLM marked, else
         # the strongest hits of the tools used
         if not voice and book.by_ref:
@@ -1194,7 +1238,9 @@ def _extract_vision_results(result: dict[str, Any]) -> list[dict] | None:
     Returns a list of VisionResult dicts, or None if the result has no such hits.
     """
     kind = result.get("kind")
-    hits = result.get("results")
+    # PROJ-183: a tool that shortened its result keeps the complete hit list here (the model never sees `_meta`)
+    full = (result.get("_meta") or {}).get("full_results") if isinstance(result.get("_meta"), dict) else None
+    hits = full if isinstance(full, list) and full else result.get("results")
     if kind not in ("document", "email", "image") or not isinstance(hits, list) or not hits:
         return None
 

@@ -9,6 +9,7 @@ import re
 import time
 from datetime import date
 
+from . import fit
 from . import params as P
 from .weaviate import all_of, fold, like_words, query_variants
 
@@ -330,14 +331,16 @@ class Searcher:
         return groups, len(groups) > limit, total
 
     # ------------------------------------------------------------ result
-    @staticmethod
-    def _result(kind: str, results: list[dict], more: bool, total: int | None, backlog: dict | None) -> dict:
+    def _result(self, kind: str, results: list[dict], more: bool, total: int | None, backlog: dict | None) -> dict:
         out = {"kind": kind, "results": results, "count": len(results), "more_available": bool(more)}
         if total is not None:
             out["total"] = total
         if backlog:
             out["index_backlog"] = backlog
-        return out
+        # PROJ-183: stay within the result limit; the full hit list stays available for the result cards (_meta)
+        secondary = "description" if kind == "image" else "summary"
+        return fit.fit_list(out, self.s.result_max_chars, "results",
+                            [fit.passage_step(), fit.field_step(secondary)], keep_full=True)
 
 
 FORWARD_WORDS = ("fwd", "fw", "wg", "weitergeleitet", "forwarded")

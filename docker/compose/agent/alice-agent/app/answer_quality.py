@@ -211,6 +211,9 @@ def merge_results(first: dict, extra: dict) -> dict:
     merged = dict(first)
     merged["results"] = list(first.get("results") or []) + added
     merged["count"] = len(merged["results"])
+    meta = first.get("_meta")
+    if isinstance(meta, dict) and isinstance(meta.get("full_results"), list):  # PROJ-183: cards of all hits
+        merged["_meta"] = {**meta, "full_results": meta["full_results"] + added}
     if isinstance(first.get("total"), int):
         merged["total"] = max(first["total"], len(merged["results"]))
     merged["also_searched_with_user_terms"] = True
