@@ -48,3 +48,17 @@ Keine. Annahmen: Der „n8n-Eingangsordner" ist `<warm>/n8n/inbox`; Hashes in `a
 
 ## Implementierungsnotizen
 Siehe `qa-report.md` für die Testergebnisse.
+
+## Deployment
+Deployt am 2026-12-30 (PR #137). Dienste aktualisiert, Sicherung angelegt und geprüft, alle sieben Bereiche gelöscht (Löschen durch den Nutzer). Der abschließende Probelauf meldet überall „nichts zu tun“.
+
+**Abweichungen vom Plan**
+- Die Spalten-Migration lief nicht einzeln, der Bereich `columns` hat sie ersetzt.
+- Skript nur mit `sudo` nutzbar: Viele Ordner gehören anderen Nutzern, und auch `backup` verlangt Schreibrechte auf die zu sichernden Ordner (`tree_stats` prüft R/W/X), obwohl Lesen genügen würde.
+- `/srv/warm/n8n` war ein eigenes ZFS-Dataset. `shutil.rmtree` leerte es und brach am Mountpunkt mit `Device or resource busy` ab, ohne verständliche Meldung. Das leere Dataset wurde von Hand entfernt, danach lief der Rest durch. Das Dataset `/srv/warm/documents` bleibt leer stehen (nicht im Umfang).
+
+**Live-Tests**
+- **AK-25 bestanden:** Der Probelauf nannte nur die Bestände aus „Umfang der Löschung“, nichts Unbekanntes.
+- **AK-26 teilweise:** 85 neue Fotos bekamen ihren Ort vom neuen Code direkt über Geoapify (kurz vor dem Löschen der Collection, der Code fragt sie nicht mehr ab). Die Suche im Chat ist noch zu prüfen.
+- **AK-27 teilweise:** Nach dem Löschen sind alle Dienste ohne Fehler im Log, die Suche in Dokumenten, Mails und Bildern liefert Treffer, eine neue Mail durchlief den ETL. Offen: Prüfung in der WebApp und eine neue NAS-Datei nach dem Löschen.
+- **AK-28 offen:** Am 2026-12-31 prüfen, dass keine alten Collections und keine `alice:dms:`-Schlüssel neu entstanden sind. Am Löschtag: fünf Collections, 0 Schlüssel.
