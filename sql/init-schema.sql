@@ -461,22 +461,14 @@ CREATE TABLE IF NOT EXISTS alice.user_profiles (
 CREATE TABLE IF NOT EXISTS alice.dms_watched_folders (
     id             SERIAL PRIMARY KEY,
     path           TEXT NOT NULL UNIQUE CHECK (char_length(path) <= 500),
-    suggested_type TEXT CHECK (suggested_type IN (
-                       'Invoice', 'BankStatement', 'Document', 'Email',
-                       'SecuritySettlement', 'Contract', 'Image'
-                   )),
     description    TEXT,
     enabled        BOOLEAN NOT NULL DEFAULT true,
-    sort_order     INTEGER NOT NULL DEFAULT 0,
     created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE INDEX IF NOT EXISTS idx_dms_watched_folders_enabled
     ON alice.dms_watched_folders(enabled);
-
-CREATE INDEX IF NOT EXISTS idx_dms_watched_folders_sort_order
-    ON alice.dms_watched_folders(sort_order ASC);
 
 DROP TRIGGER IF EXISTS trg_dms_watched_folders_updated_at ON alice.dms_watched_folders;
 CREATE TRIGGER trg_dms_watched_folders_updated_at

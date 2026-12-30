@@ -18,7 +18,7 @@ Verbindlich für die Software Factory und für die lokale Entwicklung. Details z
 | Frontend | Next.js 15, statischer Export (`output: "export"`), Tailwind, Radix/shadcn, react-i18next | `frontend/` |
 | Relationale Daten | PostgreSQL 16, Schema `alice` | `sql/init-schema.sql` |
 | Kurzlebiger Zustand | Redis 7 | – |
-| Vektoren / Suche | Weaviate 1.33 (multi2vec-clip, text2vec-transformers) | `schemas/`, `scripts/init-weaviate-schema.sh` |
+| Vektoren / Suche | Weaviate 1.33 (multi2vec-clip, text2vec-transformers) | `schemas/`, `scripts/init-weaviate-schema.sh` (Collections: `DocumentChunk`, `EmailChunk`, `ImageChunk`, `HAIntent`, `AliceMemory`) |
 | Inferenz | lokal (llama.cpp/Ollama hinter `alice-llm-gateway`) | `docker/compose/ai/` |
 | Routing | nginx | `docker/compose/infra/nginx/` |
 
@@ -41,6 +41,7 @@ Beschlossen in der Phasenplanung 2026-11-20 (`docs/PRD.md`). Was noch nicht geba
   - `alice-speech-gateway` ist vom Container-Test ausgenommen (`SKIP` in `.factory/setup.json`): CUDA-Image und Whisper-/Speaker-ID-Modelle beim Start brauchen GPU und Modell-Volume. Seine pytest-Suite läuft in `scripts/test-services.sh` mit CPU-torch (`tests/install-test-deps.sh`)
   - `tests/container-smoke.sh` und `tests/install-test-deps.sh` müssen in git ausführbar sein (`git update-index --chmod=+x`): Die Skripte starten sie nur mit `-x`, ein frischer Clone übernimmt den Modus aus git
 - Kein Staging (entschieden 2026-11-24): nach dem Merge wird direkt deployt, Live-Tests laufen in Produktion. Was live zu prüfen ist, steht in den „Deploy-Schritte“ des PRs unter den Live-Tests
+- `scripts/cleanup-legacy-data.py` (PROJ-182, Sicherung und Löschen der Altdaten): Tests in `scripts/tests/` gegen Wegwerf-Postgres/Redis/Weaviate (`TEST_POSTGRES_DSN`, `TEST_REDIS_URL`, `TEST_WEAVIATE_URL`, Docker als Attrappe); nicht Teil von `scripts/test-services.sh`, ohne die Variablen übersprungen
 - `scripts/check-workflows.sh`: stellt sicher, dass keine n8n-Workflow-Exporte zurückkommen (n8n ist abgeschaltet)
 - Frontend: `npx tsc --noEmit`, `npm run build`
 

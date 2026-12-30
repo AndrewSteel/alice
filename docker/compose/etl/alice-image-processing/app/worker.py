@@ -3,7 +3,7 @@
 - Describer (stage `extract` of images): claim → original → EXIF + vision → one write → done.
   At most `concurrency` images at the same time (AK-34). Order per round: images triggered one by one,
   new images, then the backlog (only when released, AK-31/32/33).
-- Locator (stage `locate`): claim → GPS → place from the old Weaviate or Geoapify → write → done.
+- Locator (stage `locate`): claim → GPS → place from Geoapify → write → done.
   One image after the other; new images before the backlog, regardless of the backlog release.
 
 Both write the title: after its own write each one reads the markdown again and adds the place to the
@@ -21,7 +21,7 @@ from zoneinfo import ZoneInfo
 from . import document
 from .config import Settings
 from .errors import PermanentError, Preempted, TransientError
-from .geo import Geoapify, OldWeaviate, WeaviateUnavailable
+from .geo import Geoapify
 from .imaging import prepare, read_exif
 from .registry import (DESCRIBE, LOCATE, RegistryClient, RegistryConflict, RegistryError, RegistryNotFound,
                        RegistryUnavailable)
@@ -486,22 +486,16 @@ class Locator(Base):
     name = "Ort"
     stage = LOCATE
 
-    def __init__(self, settings: Settings, registry: RegistryClient, store, weaviate: OldWeaviate | None,
-                 geoapify: Geoapify, describer: Describer, clock=None):
+    def __init__(self, settings: Settings, registry: RegistryClient, store, geoapify: Geoapify, describer: Describer, clock=None):
         super().__init__(settings, registry, store)
-        self.weaviate = weaviate if settings.location_takeover else None
         self.geoapify = geoapify
         self.describer = describer  # shares the backlog boundary
         self.clock = clock or (lambda: datetime.now(ZoneInfo(settings.timezone)))
-        self.weaviate_paused_until = 0.0
-        self.weaviate_reason = ""
         self.limit_day: date | None = None
         self.current: dict | None = None
 
     def health(self):
         errors, warnings = super().health()
-        if self.weaviate_paused_until > time.monotonic():
-            warnings.append(f"Altes Weaviate nicht erreichbar, Ort wartet: {self.weaviate_reason}")
         if self.limit_day is not None and self.limit_day == self.today():
             warnings.append("Geoapify-Tageslimit erreicht, Orte warten bis morgen")
         return errors, warnings
@@ -510,10 +504,9 @@ class Locator(Base):
         return self.clock().astimezone(ZoneInfo(self.s.timezone)).date()
 
     async def step(self) -> int:
-        for until in (self.weaviate_paused_until, self.nas_paused_until):
-            if until > time.monotonic():
-                await asyncio.sleep(min(self.s.poll_seconds, until - time.monotonic()))
-                return 0
+        if self.nas_paused_until > time.monotonic():
+            await asyncio.sleep(min(self.s.poll_seconds, self.nas_paused_until - time.monotonic()))
+            return 0
         cutoff = await self.describer.boundary()
         items = None
         if cutoff is not None:
@@ -557,38 +550,25 @@ class Locator(Base):
 
         loc = None
         if info.gps:
-            if self.weaviate is not None:
-                try:
-                    loc = await self.weaviate.lookup(src.get("hash") or item.get("hash") or "",
-                                                     info.gps["latitude"], info.gps["longitude"])
-                    self.weaviate_reason = ""
-                except WeaviateUnavailable as exc:  # no Geoapify, no failed attempt (AK-12)
-                    self.weaviate_reason = str(exc)
-                    if self.weaviate_paused_until <= time.monotonic():
-                        logger.warning("Old Weaviate unavailable (%s); places wait %ss", exc,
-                                       self.s.weaviate_retry_seconds)
-                    self.weaviate_paused_until = time.monotonic() + self.s.weaviate_retry_seconds
-                    return await self.release(sid, token, self.s.weaviate_retry_seconds)
-            if loc is None:
-                day = self.today()
-                try:
-                    reserved = await self.store.reserve_geocode(day, self.s.geoapify_daily_limit)
-                    self._db_up()
-                except Exception as exc:
-                    self._db_down(exc)
-                    return await self.release(sid, token, 60)
-                if not reserved:  # daily limit: wait until tomorrow without a failed attempt (AK-14, EC-15)
-                    if self.limit_day != day:
-                        logger.info("Geoapify daily limit (%d) reached; places wait until tomorrow",
-                                    self.s.geoapify_daily_limit)
-                    self.limit_day = day
-                    now = self.clock()
-                    wait = (next_midnight(now, self.s.timezone) - now).total_seconds() + 5
-                    return await self.release(sid, token, max(60, min(86400, wait)))
-                try:
-                    loc = await self.geoapify.reverse(info.gps["latitude"], info.gps["longitude"])
-                except TransientError as exc:
-                    return await self.failed(sid, token, str(exc))
+            day = self.today()
+            try:
+                reserved = await self.store.reserve_geocode(day, self.s.geoapify_daily_limit)
+                self._db_up()
+            except Exception as exc:
+                self._db_down(exc)
+                return await self.release(sid, token, 60)
+            if not reserved:  # daily limit: wait until tomorrow without a failed attempt (AK-14, EC-15)
+                if self.limit_day != day:
+                    logger.info("Geoapify daily limit (%d) reached; places wait until tomorrow",
+                                self.s.geoapify_daily_limit)
+                self.limit_day = day
+                now = self.clock()
+                wait = (next_midnight(now, self.s.timezone) - now).total_seconds() + 5
+                return await self.release(sid, token, max(60, min(86400, wait)))
+            try:
+                loc = await self.geoapify.reverse(info.gps["latitude"], info.gps["longitude"])
+            except TransientError as exc:
+                return await self.failed(sid, token, str(exc))
         try:
             if not await self.write(sid, token, {"location": loc}):
                 self.stats["discarded"] += 1

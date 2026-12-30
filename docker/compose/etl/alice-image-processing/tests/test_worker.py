@@ -14,10 +14,10 @@ def down_registry() -> RegistryClient:
                                                                       transport=httpx.MockTransport(handler)))
 
 
-async def test_register_unreachable_pauses_and_reports(settings, vision, geoapify, weaviate):  # AK-37
+async def test_register_unreachable_pauses_and_reports(settings, vision, geoapify):  # AK-37
     reg = down_registry()
     d = Describer(settings, reg, FakeStore(), vision)
-    loc = Locator(settings, reg, FakeStore(), weaviate, geoapify, d)
+    loc = Locator(settings, reg, FakeStore(), geoapify, d)
     assert await d.step() == 0 and await loc.step() == 0
     errors, _ = d.health()
     assert any("Register nicht erreichbar" in e for e in errors)  # grace 0 in the test settings
