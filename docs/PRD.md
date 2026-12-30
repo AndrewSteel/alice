@@ -40,8 +40,8 @@ Ein vollständiger Neuaufbau aller Daten aus den Originalen ist ausdrücklich ak
 | P0 | Strukturierte Dokumentdaten in PostgreSQL, abgeleitet aus der Quell-Markdown (PROJ-119) | 4.1 | Deployed |
 | P0 | Neuaufbau + Vollständigkeitsabgleich (PROJ-120) | 4.1 | Deployed |
 | P1 | ETL-Status-Ansicht (Admin, WebApp) (PROJ-122) | 4.1 | Deployed |
-| P1 | Mail-Import in den ETL — `.eml` ohne Anhänge + Links, Mail-Markdown, Kategorie (PROJ-123) | 4.2 | Deployed |
-| P1 | Mail-Anhänge als Quelldokumente (PROJ-124) | 4.2 | Deployed |
+| P1 | Mail-Import in den ETL — `.eml` ohne Anhänge + Links, Mail-Markdown, Kategorie (PROJ-123) | 4.2 | Planned (Erweiterung Löschen) |
+| P1 | Mail-Anhänge als Quelldokumente (PROJ-124) | 4.2 | Planned (Erweiterung Löschen) |
 | P1 | Bilder in der Quelle der Wahrheit — Neubeschreibung aller Bilder, Ort aus Altbestand (PROJ-125) | 4.2 | Deployed |
 | P1 | Vorschaubilder aus dem neuen ETL (PROJ-126) | 4.2 | Deployed |
 | P1 | RAG-Index aus der Quell-Markdown (PROJ-127) | 4.3 | Deployed |
@@ -92,7 +92,8 @@ Ein vollständiger Neuaufbau aller Daten aus den Originalen ist ausdrücklich ak
 | P3 | Fehlertexte der WebApp über i18n (PROJ-177) | 4.6 | Roadmap |
 | P2 | Zugänge im Depot nachtragen (PROJ-179) | 4.6 | Roadmap |
 | P2 | Notenblätter erkennen — Titel und Komponist über das Vision-Modell statt OCR (PROJ-181) | 4.6 | Deployed |
-| P2 | Falscher Hinweis „Antwort unvollständig“ bei Fragen zu Dokumenten und Wiki (PROJ-183) | 4.6 | Roadmap |
+| P2 | Falscher Hinweis „Antwort unvollständig“ bei Fragen zu Dokumenten und Wiki (PROJ-183) | 4.6 | Planned |
+| P2 | Trefferkacheln erst zum Ergebnis — nur passende Treffer, bei Dokumenten und Mails nur auf Wunsch (PROJ-184) | 4.6 | Roadmap |
 | P2 | Depot und Kurse im Chat — Kurs, Bestand und Depotwert als Agent-Tools (PROJ-180) | 4.7 | Roadmap |
 | P2 | PDF-Passwörter — Passwortliste in den Einstellungen, geschützte PDFs werden entschlüsselt (PROJ-155) | 4.6 | Deployed |
 

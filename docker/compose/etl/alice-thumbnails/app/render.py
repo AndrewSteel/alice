@@ -53,6 +53,8 @@ ZIP_EXTS = {"docx", "docm", "dotx", "dotm", "odt", "ott", "xlsx", "xlsm", "xltx"
 OLE_EXTS = {"doc", "dot", "xls", "xlt", "ppt", "pps", "pot"}
 OLE_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
 ENCRYPTED_PACKAGE = "EncryptedPackage".encode("utf-16-le")  # encrypted OOXML = OLE file with this stream
+# main streams of Word, Excel and PowerPoint files (names in the OLE directory)
+OLE_STREAMS = tuple(n.encode("utf-16-le") for n in ("WordDocument", "Workbook", "PowerPoint Document"))
 REGISTRY_XCU = """<?xml version="1.0" encoding="UTF-8"?>
 <oor:items xmlns:oor="http://openoffice.org/2001/registry" xmlns:xs="http://www.w3.org/2001/XMLSchema"
            xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
@@ -204,16 +206,31 @@ def pdf_first_page(path: str, output: str, passwords: list | None = None) -> Non
 
 
 # =============================================================== Office
+def _is_office_zip(path: str) -> bool:
+    """OpenDocument or OOXML container, whatever the extension says."""
+    try:
+        with zipfile.ZipFile(path) as z:
+            names = z.namelist()
+            return "[Content_Types].xml" in names or (
+                "mimetype" in names and z.read("mimetype").startswith(b"application/vnd.oasis.opendocument."))
+    except Exception:  # broken container: the check of the extension reports it
+        return False
+
+
 def office_precheck(path: str, ext: str) -> None:
     """Clear permanent errors for password protection and broken containers (from PROJ-117) instead of a
     converter that hangs on a dialog or silently produces nothing."""
     with open(path, "rb") as f:
         head = f.read(8)
-    if ext in ZIP_EXTS:
+    # e.g. an OpenDocument text saved as .doc: the content wins over the extension (as in PROJ-117)
+    if ext in ZIP_EXTS or ext in OLE_EXTS and head.startswith(b"PK") and _is_office_zip(path):
         if head == OLE_MAGIC:
             with open(path, "rb") as f:
-                if ENCRYPTED_PACKAGE in f.read(4 * 1024 * 1024):
-                    raise PermanentError("Dokument ist passwortgeschützt")
+                data = f.read()
+            if ENCRYPTED_PACKAGE in data:
+                raise PermanentError("Dokument ist passwortgeschützt")
+            if any(name in data for name in OLE_STREAMS):
+                return
             raise PermanentError(f"Datei ist beschädigt oder keine gültige .{ext}-Datei")
         try:
             with zipfile.ZipFile(path) as z:

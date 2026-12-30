@@ -7,6 +7,7 @@
 
 ## Abhängigkeiten
 - Benötigt: PROJ-123 (Mail-Import in den ETL) — Mail-Archiv mit den Anhangsdateien, Mail-Markdown mit Feld `attachments` und Abschnitt „Anhänge“, Regeln für `deleted` bei Mails
+- Benötigt: PROJ-123 in der Fassung vom 2026-12-30 (AK-66 bis AK-71: archivierte und verschobene Mails bleiben aktiv) — muss vor der Lösch-Regel aus AK-47 ausgerollt sein, sonst entfernt schon das Archivieren einer Mail ihre Anhänge
 - Benötigt: PROJ-115 (Quelle-der-Wahrheit-Repo + Quellen-Register) — Quellen mit mehreren Fundorten, `parents`, Stufen/Zustände, Commits, `manual`-Schutz
 - Benötigt: PROJ-116 (Datei-Erkennung) — Erkennungsliste der Endungen je Art (`document`/`image`/`audio`/`video`), Hash `sha256`, Dedup-Regel „bekannter Hash = zusätzlicher Fundort“
 - Benötigt: PROJ-117 (Text-Extraktion), PROJ-118 (Klassifizierung), PROJ-119 (strukturierte Dokumentdaten) — verarbeiten Anhangs-Quellen der Art `document` unverändert wie jedes Dokument
@@ -30,7 +31,8 @@ Anhänge erreichen die Pipeline damit innerhalb von Minuten nach dem Mail-Import
 - Als Haushaltsmitglied möchte ich von einer Mail direkt zur Markdown ihres Anhangs springen können und vom Anhang zurück zur Mail, damit ich Zusammenhänge nachvollziehen kann.
 - Als Haushaltsmitglied möchte ich, dass ein Anhang, den ich schon als Datei im NAS habe, nicht doppelt verarbeitet wird, damit es keine doppelten Treffer und keine doppelte Arbeit gibt.
 - Als Haushaltsmitglied möchte ich, dass ein Anhang wie `scan0001.pdf` mit Hilfe von Betreff und Absender der Mail richtig eingeordnet wird, damit auch nichtssagende Dateinamen kein Problem sind.
-- Als Haushaltsmitglied möchte ich, dass Anhänge in Alice erhalten bleiben, auch wenn ich die Mail im Postfach lösche, damit ich Speicherplatz beim Mailanbieter sparen kann, ohne Wissen zu verlieren.
+- Als Haushaltsmitglied möchte ich, dass mit einer im Mailprogramm gelöschten Mail auch ihre Anhänge aus Alice verschwinden, damit nicht mehr relevante Dokumente nicht in Suche, Antworten und Wiki auftauchen.
+- Als Haushaltsmitglied möchte ich einen wichtigen Anhang behalten können, indem ich ihn vor dem Löschen der Mail in einem überwachten DMS-Ordner ablege.
 - Als Admin möchte ich sehen, welche Anhänge nicht verarbeitet werden (nicht erkannte Endungen, z. B. `zip`, `ics`, weitergeleitete Mails) mit Anzahl, damit ich entscheiden kann, ob weitere Endungen nötig sind.
 
 ## Fachliches Modell
@@ -65,19 +67,27 @@ Anhänge erreichen die Pipeline damit innerhalb von Minuten nach dem Mail-Import
 - Der Mailtext selbst wird nicht übergeben (Datenschutz, Länge). Quellen ohne `parents` werden unverändert klassifiziert.
 
 ### Löschen und Archiv
-- **Der Anhang bleibt aktiv, wenn seine Mail `deleted` wird.** Sein Fundort ist die Archivdatei, und das Archiv wird nie gelöscht (PROJ-123). `parents` enthält die `deleted`-Mail weiterhin. Das passt zu „Mails bleiben in Alice, auch wenn ich sie im Postfach lösche“.
-- Eine Anhangs-Quelle wird durch PROJ-124 **nie** automatisch `deleted`. Fehlt die Archivdatei, ist das kein Löschen, sondern eine Lücke: Sie wird über den Abgleich gemeldet (Ebene „Register ↔ Mail-Archiv“ aus PROJ-123). Hat die Quelle weitere Fundorte (z. B. eine DMS-Datei), bleibt sie dort erreichbar.
-- Wird eine Mail reaktiviert (wieder auf dem Server), ändert sich an den Anhangs-Quellen nichts.
-- Eine Quelle, die auch als DMS-Datei existiert und dort verschwindet, verliert nur diesen Fundort; der Archivpfad bleibt, die Quelle bleibt aktiv (Regeln PROJ-116).
+- **Anhänge folgen ihrer Mail.** Wird eine Mail `deleted`, weil sie auf dem Mailserver gelöscht ist (PROJ-123), werden ihre Anhangs-Quellen ebenfalls `deleted`: Die Markdown wandert nach `deleted/…`, und die Folgestufen entfernen sie aus Datenbank, Suche und Wiki wie bei jeder gelöschten Quelle.
+- **Aktiv bleibt eine Anhangs-Quelle**, solange mindestens eines davon gilt:
+  - Sie hängt an einer weiteren Mail, die aktiv ist.
+  - Sie hat einen vorhandenen Fundort außerhalb des Mail-Archivs (Datei in einem überwachten DMS-Ordner).
+- Fällt später auch der letzte dieser Gründe weg (weitere Mail gelöscht, DMS-Datei gelöscht), wird die Quelle `deleted`.
+- **Anhang behalten:** Der Nutzer lädt ihn herunter und legt ihn unverändert in einem überwachten DMS-Ordner ab. Die Datei-Erkennung erkennt den gleichen Inhalt und fügt den Fundort hinzu. Geschieht das erst nach dem Löschen der Mail, wird die `deleted`-Quelle mit derselben `id` wieder aktiv.
+- **Wieder aufgetauchte Mail:** Wird die Mail reaktiviert (z. B. aus dem Papierkorb zurückgeholt), werden auch ihre Anhangs-Quellen mit derselben `id` wieder aktiv; erledigte Stufen der Verarbeitung (Text, Klassifizierung, Bildbeschreibung) laufen nicht erneut.
+- **Postfach in den Settings entfernt:** Die Mails werden `deleted` (PROJ-123), ihre Anhangs-Quellen bleiben **aktiv**. Das Entfernen beendet nur den Abruf und ist kein Löschen der Mails. Anhänge, die schon vorher wegen einer gelöschten Mail `deleted` waren, bleiben es.
+- **Schutz gegen Massenverlust:** Blockiert die 20-%-Grenze aus PROJ-123 das Entfernen in einem Postfach, bleiben auch die Anhänge unverändert.
+- **Das Mail-Archiv bleibt.** `.eml` und Anhangsdateien werden nie gelöscht, auch nicht bei `deleted`. `parents` der Anhangs-Quelle enthält die `deleted`-Mail weiterhin.
+- **Fehlende Archivdatei** ist weiterhin kein Löschen, sondern eine Lücke: Sie wird über den Abgleich gemeldet (Ebene „Register ↔ Mail-Archiv“ aus PROJ-123) und führt nie zu `deleted`.
+- **Bestand:** Im ersten Nachtlauf nach dem Deploy gilt die Regel auch für Mails, die bereits `deleted` sind, aber erst nachdem PROJ-123 geprüft hat, ob sie wirklich gelöscht und nicht nur archiviert sind (PROJ-123, AK-70).
 
 ### Nicht verarbeitete Anhänge (Meldung)
 - Je Lauf (Takt und Abgleich) werden nicht registrierte Anhänge nach Endung gezählt. Eine gespeicherte Zusammenfassung (für PROJ-122) nennt die Endungen mit Anzahl, gesamt und je Postfach. Ältere Zusammenfassungen bleiben mindestens 30 Tage abrufbar (wie PROJ-116).
 - Die Meldung ist informativ. Sie erzeugt keinen Fehler und keine Warnung im Healthcheck.
 
 ### Bestand und Neuaufbau
-- **Bestand:** Beim ersten Lauf nach dem Deploy holt PROJ-124 die Registrierung für alle bereits importierten Mails von PROJ-123 nach (auch für `deleted`-Mails, deren Archiv noch vorhanden ist), in Paketen begrenzter Größe mit Sammel-Commits (PROJ-115) und fortsetzbar nach Neustart. Neue Mails haben Vorrang vor dem Bestand.
-- **Neuaufbau (PROJ-120):** Ein Neuaufbau ab `detect` oder `extract` mit Art `email` legt die Anhangs-Quellen aus Archiv und Mail-Markdown wieder an. Dank Hash-Dedup entstehen keine Duplikate; bestehende `id`s bleiben erhalten.
-- **Neue Abgleich-Ebene „Mail ↔ Anhangs-Quellen“:** Jeder Anhang mit erkannter Endung in `attachments` einer Mail hat eine Quelle (`id` gesetzt, `parents` enthält die Mail, Archivpfad ist Fundort). Fehlende Registrierungen werden nachgeholt (unter der Reparaturgrenze von PROJ-120), fehlende Archivdateien nur gemeldet. Die Ebene erscheint in der Zusammenfassung des Abgleichs (und damit in PROJ-122) mit Zahlen und Liste der Lücken.
+- **Bestand:** Beim ersten Lauf nach dem Deploy holt PROJ-124 die Registrierung für alle bereits importierten, aktiven Mails von PROJ-123 nach, in Paketen begrenzter Größe mit Sammel-Commits (PROJ-115) und fortsetzbar nach Neustart. Neue Mails haben Vorrang vor dem Bestand.
+- **Neuaufbau (PROJ-120):** Ein Neuaufbau ab `detect` oder `extract` mit Art `email` legt die Anhangs-Quellen aus Archiv und Mail-Markdown wieder an. Dank Hash-Dedup entstehen keine Duplikate; bestehende `id`s bleiben erhalten. `deleted`-Anhänge werden dabei nicht wieder aktiv.
+- **Neue Abgleich-Ebene „Mail ↔ Anhangs-Quellen“:** Jeder Anhang mit erkannter Endung in `attachments` einer Mail hat eine Quelle (`id` gesetzt, `parents` enthält die Mail, Archivpfad ist Fundort). Fehlende Registrierungen werden nachgeholt (unter der Reparaturgrenze von PROJ-120), fehlende Archivdateien nur gemeldet. Anhänge gelöschter Mails sind keine Lücke und werden nicht wieder angemeldet. Die Ebene erscheint in der Zusammenfassung des Abgleichs (und damit in PROJ-122) mit Zahlen und Liste der Lücken.
 
 ### Fehler
 - **Mail-Archiv nicht erreichbar / Anhangsdatei nicht lesbar:** Registrierung pausiert ohne Fehlversuche und ohne Register-Änderung für die betroffene Mail; die übrigen laufen weiter. Nach Rückkehr geht es selbstständig weiter.
@@ -97,6 +107,9 @@ Anhänge erreichen die Pipeline damit innerhalb von Minuten nach dem Mail-Import
 - Die komplette Mail als Kontext im LLM (nur Betreff, Absender, Datum)
 - Oberfläche für Anhänge oder nicht verarbeitete Endungen (PROJ-122)
 - Automatisches `deleted` einer Anhangs-Quelle wegen fehlender Archivdatei
+- Löschen von Mails oder Anhängen über Chat, Sprache oder WebApp; gelöscht wird nur im Mailprogramm
+- Löschen eines einzelnen Anhangs, während seine Mail aktiv bleibt
+- Endgültiges Löschen von `.eml` und Anhangsdateien im Mail-Archiv
 - Neue Zugriffsrechte; es gelten die Regeln aus PROJ-121 (`admin` und `haushalt` lesen alles, `guest` nichts)
 
 ## Akzeptanzkriterien
@@ -141,10 +154,22 @@ Anhänge erreichen die Pipeline damit innerhalb von Minuten nach dem Mail-Import
 - [ ] AK-29: Angenommen ein Bild-Anhang, wenn PROJ-124 gelaufen ist, dann ist er als Quelle `kind: image` registriert und `detect` ist `done`; andere Stufen bearbeitet PROJ-124 nicht (Verarbeitung PROJ-125).
 
 ### Löschen
-- [ ] AK-30: Angenommen eine Mail mit registriertem Anhang wird `deleted`, wenn der Nachtlauf von PROJ-123 läuft, dann bleibt die Anhangs-Quelle aktiv, ihre Markdown bleibt am regulären Platz, `parents` enthält die Mail weiterhin, und die Archivdatei ist unverändert.
-- [ ] AK-31: Angenommen eine `deleted`-Mail, deren Anhänge noch nicht registriert waren, wenn PROJ-124 läuft, dann werden die Anhänge registriert, weil das Archiv noch vorhanden ist.
+- [ ] AK-30: _entfällt, ersetzt durch AK-47 (2026-12-30)_
+- [ ] AK-31: Angenommen eine auf dem Server gelöschte (`deleted`) Mail, deren Anhänge noch nicht registriert waren, wenn PROJ-124 läuft, dann entsteht dafür keine Quelle; wird die Mail wieder aktiv, werden die Anhänge registriert.
 - [ ] AK-32: Angenommen eine Anhangs-Quelle, deren Archivdatei fehlt, wenn der Abgleich läuft, dann wird sie nicht `deleted`, sondern als Lücke gemeldet.
-- [ ] AK-33: Angenommen eine Anhangs-Quelle mit zusätzlichem Fundort in einem DMS-Ordner, dessen Datei dort gelöscht wird, wenn der Nachtlauf von PROJ-116 läuft, dann bleibt die Quelle aktiv (Archivpfad bleibt Fundort).
+- [ ] AK-33: Angenommen eine Anhangs-Quelle mit zusätzlichem Fundort in einem DMS-Ordner, dessen Datei dort gelöscht wird, wenn der Nachtlauf von PROJ-116 läuft und die Mail noch aktiv ist, dann bleibt die Quelle aktiv (Archivpfad bleibt Fundort).
+- [ ] AK-47: Angenommen eine Mail mit zwei registrierten Anhängen wird auf dem Server gelöscht, wenn der Nachtlauf von PROJ-123 läuft, dann sind die Mail und beide Anhangs-Quellen `deleted`, ihre Markdowns liegen unter `deleted/…`, `parents` enthält die Mail weiterhin, und `.eml` und Anhangsdateien liegen unverändert im Archiv.
+- [ ] AK-48: Angenommen die Anhangs-Quellen aus AK-47, wenn die Folgestufen gelaufen sind, dann liefern Dokument- und Bildsuche sie nicht mehr, ihre strukturierten Daten sind entfernt, und das Wiki enthält keine Aussage mehr, die nur auf ihnen beruht.
+- [ ] AK-49: Angenommen ein Anhang hängt an zwei Mails und nur eine wird gelöscht, wenn der Nachtlauf läuft, dann bleibt die Anhangs-Quelle aktiv; wird später auch die zweite gelöscht, ist die Quelle `deleted`.
+- [ ] AK-50: Angenommen ein Anhang liegt mit gleichem Inhalt auch in einem überwachten DMS-Ordner, wenn seine Mail gelöscht wird, dann bleibt die Quelle aktiv; wird später auch die DMS-Datei gelöscht, ist die Quelle nach dem Nachtlauf von PROJ-116 `deleted`.
+- [ ] AK-51: Angenommen eine `deleted`-Anhangs-Quelle, wenn die unveränderte Datei danach in einem überwachten DMS-Ordner abgelegt wird, dann ist die Quelle mit derselben `id` wieder aktiv, und es entsteht keine zweite.
+- [ ] AK-52: Angenommen eine gelöschte Mail wird aus dem Papierkorb zurückgeholt, wenn der nächste Takt läuft, dann sind Mail und Anhangs-Quellen mit denselben `id`s wieder aktiv, die Markdowns liegen an ihrem regulären Platz, und `extract` und `classify` laufen nicht erneut.
+- [ ] AK-53: Angenommen eine Mail wird archiviert oder in einen anderen Ordner verschoben, wenn der Nachtlauf läuft, dann bleiben Mail und Anhangs-Quellen aktiv.
+- [ ] AK-54: Angenommen ein Postfach wird in den Settings entfernt, wenn der Nachtlauf läuft, dann sind seine Mails `deleted` und deren bis dahin aktive Anhangs-Quellen weiterhin aktiv, auch nach weiteren Nachtläufen.
+- [ ] AK-55: Angenommen die 20-%-Grenze blockiert das Entfernen in einem Postfach, wenn der Nachtlauf läuft, dann wird keine Anhangs-Quelle dieses Postfachs `deleted`.
+- [ ] AK-56: Angenommen `deleted`-Anhangs-Quellen gelöschter Mails, wenn der Abgleich oder ein Neuaufbau läuft, dann werden sie weder als Lücke gemeldet noch wieder aktiv.
+- [ ] AK-57: Angenommen Mails, die vor dieser Änderung wegen Löschung auf dem Server `deleted` wurden und noch aktive Anhänge haben, wenn der erste Nachtlauf nach dem Deploy läuft, dann sind deren Anhangs-Quellen `deleted`, sofern keine Ausnahme aus AK-49 oder AK-50 gilt; Anhänge nur archivierter Mails bleiben aktiv.
+- [ ] AK-58 (Live-Test nach Deploy): Angenommen eine Testmail mit PDF-Anhang im produktiven Postfach, wenn sie im Mailprogramm gelöscht wird, dann findet der Chat den Anhang nach dem nächsten Nachtlauf nicht mehr; nach dem Zurückholen aus dem Papierkorb findet er ihn wieder.
 
 ### Nicht verarbeitete Anhänge
 - [ ] AK-34: Angenommen ein Lauf mit drei `zip`-, zwei `ics`- und einem `eml`-Anhang, wenn er abgeschlossen ist, dann nennt die gespeicherte Zusammenfassung diese Endungen mit Anzahl, gesamt und je Postfach, und es gibt weder Fehler noch Healthcheck-Warnung.
@@ -176,6 +201,10 @@ Anhänge erreichen die Pipeline damit innerhalb von Minuten nach dem Mail-Import
 - EC-8: Dateiname und tatsächlicher Inhalt passen nicht (z. B. `.pdf`, ist aber ein Bild) → die Art folgt der Endung; Fehler dabei behandelt die Stufe `extract` (PROJ-117).
 - EC-9: Sehr große Anhänge (>100 MB) → werden gehasht und registriert; Stufen mit eigenen Grenzen (PROJ-117) behandeln sie dort.
 - EC-10: Mail mit sehr vielen Anhängen (z. B. 300) → werden in Paketen registriert, andere Mails werden dadurch nicht blockiert.
+- EC-11: Mail und wichtiger Anhang: Der Nutzer legt die Datei erst nach dem Löschen der Mail im DMS-Ordner ab → die Quelle ist zwischenzeitlich `deleted` und wird mit dem neuen Fundort wieder aktiv (AK-51).
+- EC-12: Der heruntergeladene Anhang wird vor dem Ablegen verändert (anderer Inhalt) → es entsteht eine neue, eigene Quelle; die Anhangs-Quelle folgt weiter ihrer Mail.
+- EC-13: Der Dienst wird beendet, nachdem die Mail `deleted` ist, aber bevor alle Anhänge folgen → der Rest wird beim nächsten Lauf nachgeholt.
+- EC-14: Ein Postfach wird entfernt, dessen Mail auch in einem anderen, noch eingerichteten Postfach liegt → die Mail bleibt aktiv; für ihre Anhänge gelten die Regeln dieses Postfachs.
 
 ## Technische Anforderungen
 - Kein Kopieren von Anhängen in überwachte Ordner und kein Umweg über `/mnt/nas/ai/<Typ>/`; Originale bleiben im Mail-Archiv und werden nie verändert, verschoben oder gelöscht.
@@ -190,7 +219,11 @@ Anhänge erreichen die Pipeline damit innerhalb von Minuten nach dem Mail-Import
 - **Alle erkannten Endungen werden Quellen, Dedup per Hash**: gleiche Liste wie PROJ-116, kein doppelt gepflegtes Regelwerk; gleiche Inhalte laufen nur einmal durch LLM/OCR (2026-11-26)
 - **Kein Mindestgrößenfilter**: Das Rauschen von Logos/Signaturen entfällt bereits durch die `cid:`-Regel in PROJ-123; echte kleine Bild-Anhänge bleiben verlustfrei erfasst (2026-11-26)
 - **Rückverweis `id` im Frontmatter + Link auf Anhangs-Markdown**: maschinell und für Menschen nachvollziehbar, Links laufen über die `id` und überleben Umbenennungen (2026-11-26)
-- **Anhang bleibt aktiv, wenn die Mail `deleted` wird**: Fundort ist die nie gelöschte Archivdatei; passt zur Zusage „Mails/Wissen bleiben trotz gelöschter Mail im Postfach“ (2026-11-26)
+- **Anhang bleibt aktiv, wenn die Mail `deleted` wird**: Fundort ist die nie gelöschte Archivdatei; passt zur Zusage „Mails/Wissen bleiben trotz gelöschter Mail im Postfach“ (2026-11-26; **aufgehoben 2026-12-30**)
+- **Anhänge folgen ihrer Mail**: Eine gelöschte Mail ist nicht mehr relevant, ihre Anhänge sind es dann auch nicht. Bisher gab es keinen Weg, einen Mail-Anhang aus Alice zu entfernen. Wer einen Anhang behalten will, legt ihn vorher in einem überwachten DMS-Ordner ab (2026-12-30)
+- **Gelöscht wird nur über das Mailprogramm**: Löschen per Chat wäre ein zusätzliches Mail-Werkzeug und ist derzeit nicht gewünscht; ob es nötig wird, zeigt der Alltag (2026-12-30)
+- **Postfach entfernen lässt die Anhänge aktiv**: Es beendet nur den Abruf (z. B. Anbieterwechsel) und soll nicht mit einem Schlag tausende Dokumente entfernen (2026-12-30)
+- **Originaldateien bleiben im Mail-Archiv**: Rettungsweg für vergessene Anhänge; wird neu bewertet, falls das NAS vollläuft (2026-12-30)
 - **Kein automatisches `deleted` wegen fehlender Archivdatei, nur Lückenmeldung**: konservativ, passend zum Schutz gegen Massenverlust; ein fehlendes Archiv ist ein Fehler, keine Nutzeraktion (2026-11-26)
 - **Weitergeleitete Mails (`.eml`) werden nur gezählt**: rekursives Auspacken braucht eigene Regeln für Identität, Tiefe und Ablage; eigenes Feature, falls gewünscht (2026-11-26)
 - **Mail-Kontext (Betreff, Absender, Datum der ältesten Mail) bei der Klassifizierung**: hilft bei nichtssagenden Dateinamen, ohne den Mailtext ins LLM zu geben (2026-11-26)

@@ -155,3 +155,9 @@ Deploy-Schritte (Mensch):
 - **Beobachtung Mail-Karte:** Mails mit Markdown-Tabellen im Mailtext zeigen die Tabellenzeichen (`| --- |`) im Karten-Text. Spec-konform (Anfang des Inhaltsteils), nur optisch unruhig.
 - **Live-Test AK-38 (bestanden, 2026-12-01):** Nächtlicher Abgleich Nr. 8 (02:00, `complete`, 6 min 47 s) enthält Ebene 8 „Quelle ↔ Vorschaubild“ mit 0 Lücken. Die 52.375 Lücken auf Ebene 3 (`stage_pending_too_long`) sind `extract` von Bildern (Bestandsbeschreibung PROJ-125, noch gesperrt), nicht `thumbnail`.
 - Container `alice-dms-thumbnailer` bleibt für die Auslieferung des Altbestands in der WebApp und für `DELETE /thumbnail/{uuid}` aus `alice-dms-lifecycle`/`alice-mail-reconcile` in Betrieb, bis PROJ-128 umstellt.
+
+## Fehlerbehebung: Office-Dateien mit Endung der anderen Formatfamilie (2026-12-30)
+
+- **Befund:** Zwei intakte OpenDocument-Texte mit der Endung `.doc` (`6whzjydfdrtd`, `uxfnnjwup5xr`) bekamen kein Vorschaubild („beschädigt oder keine gültige .doc-Datei“). Gleiche Ursache wie in PROJ-117.
+- **Korrektur:** `office_precheck()` in `app/render.py` nimmt ZIP-Office-Formate mit alter Endung und alte OLE-Formate mit neuer Endung an, wenn der Inhalt sie als Office-Dokument ausweist. Abgeschnittene, unbekannte und passwortgeschützte Dateien werden weiter abgelehnt. Tests `test_office_extension_of_other_family`, `test_office_other_family_still_rejects`.
+- **Deploy 2026-12-30:** Container neu gebaut, `thumbnail` für beide Quellen neu angestoßen.

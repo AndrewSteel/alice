@@ -65,6 +65,31 @@ def test_pdf_fully_scanned_cleaned(tmp_path, settings):  # AK-8
     assert "\x0c" not in body and "\x07" not in body and "nnnnn" not in body and "\n\n\n" not in body
 
 
+def test_pdf_oversized_page_rendered_smaller(tmp_path, settings):  # A4 scan stored as 180 x 247 cm
+    import pymupdf
+
+    sizes = []
+
+    def ocr(png, page):
+        pix = pymupdf.Pixmap(png)
+        sizes.append((pix.width, pix.height))
+        return f"Gescannter Text der Seite {page}"
+
+    path = str(tmp_path / "huge.pdf")
+    doc = pymupdf.open()
+    for width, height in ((5100, 7015), (595, 842)):
+        page = doc.new_page(width=width, height=height)
+        pix = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 60, 60), False)
+        pix.clear_with(180)
+        page.insert_image(page.rect, stream=pix.tobytes("png"))
+    doc.save(path)
+    doc.close()
+    r = Extractor(settings, ocr=ocr).extract(path)
+    assert r.ocr_pages == [1, 2]
+    assert 30_000_000 < sizes[0][0] * sizes[0][1] <= 40_500_000
+    assert abs(sizes[1][0] - 595 / 72 * 300) < 2  # normal pages keep the configured 300 dpi
+
+
 def test_pdf_empty_pages_keep_numbers(tmp_path, extractor, ocr):  # AK-16
     path = make_pdf(tmp_path / "gaps.pdf", [DE, None, None, EN])
     r = extractor.extract(path)
@@ -436,10 +461,32 @@ def test_group_matching_extension_unchanged(tmp_path, settings, ocr, caplog):
     assert not [rec for rec in caplog.records if rec.levelname == "WARNING"]
 
 
-def test_precheck_unchanged_for_wrong_family(tmp_path, extractor):
-    # a zip file named .doc is still rejected by the precheck, content detection does not bypass it
+@pytest.mark.parametrize("name, make, target", [
+    ("odt.doc", lambda p: make_ods_zip(p, "application/vnd.oasis.opendocument.text"), "html"),
+    ("xlsx.doc", make_xlsx, "xlsx"),
+    ("word.docx", lambda p: make_ole(p, ["WordDocument"]), "html"),
+])
+def test_precheck_accepts_wrong_family(tmp_path, settings, ocr, name, make, target):  # EC-6
+    # new format with an old extension and the other way round: the content decides
+    files = {"xlsx": make_xlsx(tmp_path / "conv.xlsx"), "html": write(tmp_path / "out.html", HTML)}
+    factory, calls = fake_converter(files)
+    Extractor(settings, ocr=ocr, converter_factory=factory).extract(make(tmp_path / name))
+    assert [c[1] for c in calls] == [target]
+
+
+def test_precheck_wrong_family_still_rejects(tmp_path, extractor):  # AK-21, AK-22
+    # zip without a known marker, cut off zip, encrypted OpenDocument: all named .doc
     with pytest.raises(PermanentError, match="keine gültige .doc-Datei"):
-        extractor.extract(make_xlsx(tmp_path / "x.doc"))
+        extractor.extract(make_docx_zip(tmp_path / "unknown.doc"))
+    data = open(make_xlsx(tmp_path / "full.xlsx"), "rb").read()
+    with pytest.raises(PermanentError, match="keine gültige .doc-Datei"):
+        extractor.extract(write(tmp_path / "cut.doc", data[:-30]))
+    enc = str(tmp_path / "enc.doc")
+    with zipfile.ZipFile(enc, "w") as z:
+        z.writestr("mimetype", "application/vnd.oasis.opendocument.text")
+        z.writestr("META-INF/manifest.xml", "<manifest:encryption-data/>")
+    with pytest.raises(PermanentError, match="passwortgeschützt"):
+        extractor.extract(enc)
 
 
 # ---------------------------------------------------------------- LibreOffice process handling

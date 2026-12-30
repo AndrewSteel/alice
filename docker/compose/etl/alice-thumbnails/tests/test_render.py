@@ -318,6 +318,38 @@ def test_odf_encrypted(tmp_path):
         render.office_precheck(str(path), "odp")
 
 
+def _zip(path, files):
+    with zipfile.ZipFile(path, "w") as z:
+        for name, data in files.items():
+            z.writestr(name, data)
+    return str(path)
+
+
+ODT = {"mimetype": "application/vnd.oasis.opendocument.text"}
+
+
+def test_office_extension_of_other_family(tmp_path):
+    # new format with an old extension and the other way round: accepted, LibreOffice reads the content
+    render.office_precheck(_zip(tmp_path / "odt.doc", ODT), "doc")
+    render.office_precheck(_zip(tmp_path / "xlsx.xls", {"[Content_Types].xml": "<Types/>"}), "xls")
+    old = tmp_path / "word.docx"
+    old.write_bytes(render.OLE_MAGIC + b"\x00" * 100 + "WordDocument".encode("utf-16-le") + b"\x00" * 100)
+    render.office_precheck(str(old), "docx")
+
+
+def test_office_other_family_still_rejects(tmp_path):
+    full = open(_zip(tmp_path / "full.odt", ODT), "rb").read()
+    (tmp_path / "cut.doc").write_bytes(full[:-30])
+    (tmp_path / "ole.docx").write_bytes(render.OLE_MAGIC + b"\x00" * 200)
+    _zip(tmp_path / "any.doc", {"a.txt": "x"})
+    for name in ("cut.doc", "any.doc", "ole.docx"):
+        with pytest.raises(PermanentError, match="keine gültige"):
+            render.office_precheck(str(tmp_path / name), name.rsplit(".", 1)[1])
+    enc = _zip(tmp_path / "enc.doc", {**ODT, "META-INF/manifest.xml": "<manifest><encryption-data/></manifest>"})
+    with pytest.raises(PermanentError, match="passwortgeschützt"):
+        render.office_precheck(enc, "doc")
+
+
 def test_main_exit_codes(tmp_path, capsys):
     import json
 

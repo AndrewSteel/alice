@@ -45,7 +45,7 @@ Follow the order from the PR. Typical steps, each one shown to the user before i
 - Optional tag: `git tag -a deploy-PROJ-X-YYYY-MM-DD -m "Deploy PROJ-X: <Feature>"` and push it
 
 ## Rollback
-1. **Service:** `git checkout <previous commit> -- docker/compose/<component>/<service>`, sync, rebuild, then restore the files to main again. Or revert the merge commit on main and deploy again.
+1. **Service:** `git checkout <previous commit> -- docker/compose/<component>/<service>`, sync, rebuild, then restore the files to dev again. Or revert the merge commit on dev and deploy again.
 2. **Database:** only with a rollback migration written for that purpose; never improvise destructive SQL.
 3. **Frontend:** `git revert` the change, `./scripts/deploy-frontend.sh`, sync.
 
