@@ -11,6 +11,7 @@ import unicodedata
 
 import httpx
 
+from . import fold as F
 from .errors import Unavailable
 
 _DATE_VALUE = re.compile(r"^\d{4}-\d{2}-\d{2}T[\d:.]+(Z|[+-]\d{2}:\d{2})$")
@@ -91,16 +92,21 @@ def query_variants(query: str) -> list[str]:
     return out[:_MAX_FORMS]
 
 
-def like_words(path: str, term: str, *, prefix: bool = False):
+def like_words(path: str, term: str, *, prefix: bool = False, legacy: bool = True):
     """Substring on a word-tokenized property: every word of `term` (split like the tokenizer does) as `*word*`,
-    each word in all its accent spellings (OR), so Zaehler/Zähler and Cafe/Café match both ways.
+    each word in every spelling of the rule (PROJ-185, fold.py) on the property `<path>_fold`.
+    legacy=True additionally keeps the PROJ-151 spellings on the original property, so chunks the migration has
+    not reached yet (no `_fold` property) are still found as before.
     prefix=True matches `word*` only: a leading wildcard scans the whole term dictionary (~0.5 s per form on the
     mail text, live 2026-12-22), a prefix is an index lookup."""
-    words = re.findall(r"\w+", term.lower()) or [term.strip().lower()]
+    words = F.words(term) or [term.strip().lower()]
     lead = "" if prefix else "*"
     nodes = []
     for w in words:
-        likes = [(path, "Like", f"{lead}{f.lower()}*") for f in word_forms(w)]
+        likes = [(f"{path}_fold", "Like", f"{lead}{f}*") for f in F.forms(w)]
+        if legacy:
+            likes += [(path, "Like", f"{lead}{f.lower()}*") for f in word_forms(w)]
+        likes = list(dict.fromkeys(likes))
         nodes.append(likes[0] if len(likes) == 1 else ("or", likes))
     return all_of(nodes)
 
@@ -140,12 +146,13 @@ class Weaviate:
         return data.get("data") or {}
 
     async def get(self, collection: str, props: list[str], *, flt=None, query: str | None = None,
-                  sort: tuple[str, bool] | None = None, limit: int = 10, offset: int = 0) -> list[dict]:
+                  sort: tuple[str, bool] | None = None, limit: int = 10, offset: int = 0,
+                  search_props: tuple[str, ...] = ("text",)) -> list[dict]:
         """Chunks of `collection`. With `query`: hybrid search over `text` (+ `_score`), else filter only
         (optionally sorted: (property, descending))."""
         args = []
         if query:
-            h = [f"query: {gql_str(query)}", f"alpha: {self.alpha}", 'properties: ["text"]']
+            h = [f"query: {gql_str(query)}", f"alpha: {self.alpha}", "properties: [%s]" % ", ".join(gql_str(p) for p in search_props)]
             if self.vectorize is not None:
                 h.append(f"vector: {json.dumps(self.vectorize([query])[0])}")
             args.append("hybrid: {%s}" % ", ".join(h))

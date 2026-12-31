@@ -372,6 +372,134 @@
           "vectorizePropertyName": false
         }
       }
+    },
+    {
+      "name": "text_fold",
+      "description": "PROJ-185: text in the spelling rule (accents removed, umlauts also spelled ae/oe/ue), for the keyword search only",
+      "dataType": [
+        "text"
+      ],
+      "tokenization": "word",
+      "indexFilterable": false,
+      "indexSearchable": true,
+      "moduleConfig": {
+        "text2vec-transformers": {
+          "skip": true,
+          "vectorizePropertyName": false
+        }
+      }
+    },
+    {
+      "name": "title_fold",
+      "description": "PROJ-185: title in the spelling rule (see text_fold)",
+      "dataType": [
+        "text"
+      ],
+      "tokenization": "word",
+      "indexFilterable": true,
+      "indexSearchable": false,
+      "moduleConfig": {
+        "text2vec-transformers": {
+          "skip": true,
+          "vectorizePropertyName": false
+        }
+      }
+    },
+    {
+      "name": "from_name_fold",
+      "description": "PROJ-185: from_name in the spelling rule (see text_fold)",
+      "dataType": [
+        "text"
+      ],
+      "tokenization": "word",
+      "indexFilterable": true,
+      "indexSearchable": false,
+      "moduleConfig": {
+        "text2vec-transformers": {
+          "skip": true,
+          "vectorizePropertyName": false
+        }
+      }
+    },
+    {
+      "name": "from_address_fold",
+      "description": "PROJ-185: from_address in the spelling rule (see text_fold)",
+      "dataType": [
+        "text"
+      ],
+      "tokenization": "word",
+      "indexFilterable": true,
+      "indexSearchable": false,
+      "moduleConfig": {
+        "text2vec-transformers": {
+          "skip": true,
+          "vectorizePropertyName": false
+        }
+      }
+    },
+    {
+      "name": "to_names_fold",
+      "description": "PROJ-185: to_names in the spelling rule (see text_fold)",
+      "dataType": [
+        "text[]"
+      ],
+      "tokenization": "word",
+      "indexFilterable": true,
+      "indexSearchable": false,
+      "moduleConfig": {
+        "text2vec-transformers": {
+          "skip": true,
+          "vectorizePropertyName": false
+        }
+      }
+    },
+    {
+      "name": "to_addresses_fold",
+      "description": "PROJ-185: to_addresses in the spelling rule (see text_fold)",
+      "dataType": [
+        "text[]"
+      ],
+      "tokenization": "word",
+      "indexFilterable": true,
+      "indexSearchable": false,
+      "moduleConfig": {
+        "text2vec-transformers": {
+          "skip": true,
+          "vectorizePropertyName": false
+        }
+      }
+    },
+    {
+      "name": "cc_names_fold",
+      "description": "PROJ-185: cc_names in the spelling rule (see text_fold)",
+      "dataType": [
+        "text[]"
+      ],
+      "tokenization": "word",
+      "indexFilterable": true,
+      "indexSearchable": false,
+      "moduleConfig": {
+        "text2vec-transformers": {
+          "skip": true,
+          "vectorizePropertyName": false
+        }
+      }
+    },
+    {
+      "name": "cc_addresses_fold",
+      "description": "PROJ-185: cc_addresses in the spelling rule (see text_fold)",
+      "dataType": [
+        "text[]"
+      ],
+      "tokenization": "word",
+      "indexFilterable": true,
+      "indexSearchable": false,
+      "moduleConfig": {
+        "text2vec-transformers": {
+          "skip": true,
+          "vectorizePropertyName": false
+        }
+      }
     }
   ]
 }

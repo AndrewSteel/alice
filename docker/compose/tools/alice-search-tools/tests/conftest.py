@@ -11,6 +11,7 @@ from datetime import date
 import asyncpg
 import pytest
 
+from app import fold
 from app.config import Settings
 from app.errors import Unavailable
 from app.main import App
@@ -18,6 +19,8 @@ from app.register import RegistryDown, RegistryLocked, RegistryNotFound
 from app.store import Store
 
 DSN = os.environ.get("TEST_POSTGRES_DSN")
+FOLD_PROPS = {"title", "sender", "recipient", "tags", "from_name", "from_address", "to_names", "to_addresses",
+              "cc_names", "cc_addresses", "city", "district", "country"}
 COLLECTIONS = {"document": "DocumentChunk", "email": "EmailChunk", "image": "ImageChunk"}
 
 
@@ -65,6 +68,7 @@ class FakeWeaviate:
         self.data: dict[str, list[dict]] = {c: [] for c in COLLECTIONS.values()}
         self.down = False
         self.calls = 0
+        self.unfolded: set[str] = set()   # properties whose `_fold` twin is missing (bestand not migrated yet)
 
     def check(self):
         self.calls += 1
@@ -77,23 +81,30 @@ class FakeWeaviate:
     def add(self, kind: str, source_id: str, head: str, texts=(), **meta):
         """Head chunk + text chunks [(text, page|None)] of one source."""
         rows = self.data[COLLECTIONS[kind]]
-        rows.append({"source_id": source_id, "chunk_kind": "head", "chunk_index": 0, "text": head, **meta})
+        meta = {**meta, **{f"{k}_fold": (fold.index_list(v) if isinstance(v, list) else fold.index_text(v))
+                           for k, v in meta.items() if isinstance(v, (str, list)) and k in FOLD_PROPS
+                           and k not in self.unfolded}}
+        rows.append({"source_id": source_id, "chunk_kind": "head", "chunk_index": 0, "text": head,
+                     "text_fold": fold.index_text(head), **meta})
         for i, t in enumerate(texts, 1):
             text, page = (t, None) if isinstance(t, str) else t
-            row = {"source_id": source_id, "chunk_kind": "text", "chunk_index": i, "text": text, **meta}
+            row = {"source_id": source_id, "chunk_kind": "text", "chunk_index": i, "text": text,
+                   "text_fold": fold.index_text(text), **meta}
             if page:
                 row.update(page=page, page_type="Seite", page_number=int(page) if page.isdigit() else None)
             if kind == "image":
                 row["section"] = "Beschreibung"
             rows.append(row)
 
-    async def get(self, collection, props, *, flt=None, query=None, sort=None, limit=10, offset=0):
+    async def get(self, collection, props, *, flt=None, query=None, sort=None, limit=10, offset=0,
+                  search_props=("text",)):
         self.check()
         rows = [dict(r) for r in self.data[collection] if flt is None or matches(r, flt)]
         if query:
             words = re.findall(r"\w+", query.lower())
             for r in rows:
-                r["_score"] = float(sum(r["text"].lower().count(w) for w in words))
+                hay = f"{r['text']} {r.get('text_fold', '')}".lower() if "text_fold" in search_props else r["text"].lower()
+                r["_score"] = float(sum(hay.count(w) for w in words))
             rows = sorted((r for r in rows if r["_score"] > 0), key=lambda r: -r["_score"])
         else:
             for r in rows:

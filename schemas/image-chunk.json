@@ -356,6 +356,86 @@
           "vectorizePropertyName": false
         }
       }
+    },
+    {
+      "name": "text_fold",
+      "description": "PROJ-185: text in the spelling rule (accents removed, umlauts also spelled ae/oe/ue), for the keyword search only",
+      "dataType": [
+        "text"
+      ],
+      "tokenization": "word",
+      "indexFilterable": false,
+      "indexSearchable": true,
+      "moduleConfig": {
+        "text2vec-transformers": {
+          "skip": true,
+          "vectorizePropertyName": false
+        }
+      }
+    },
+    {
+      "name": "title_fold",
+      "description": "PROJ-185: title in the spelling rule (see text_fold)",
+      "dataType": [
+        "text"
+      ],
+      "tokenization": "word",
+      "indexFilterable": true,
+      "indexSearchable": false,
+      "moduleConfig": {
+        "text2vec-transformers": {
+          "skip": true,
+          "vectorizePropertyName": false
+        }
+      }
+    },
+    {
+      "name": "city_fold",
+      "description": "PROJ-185: city in the spelling rule (see text_fold)",
+      "dataType": [
+        "text"
+      ],
+      "tokenization": "word",
+      "indexFilterable": true,
+      "indexSearchable": false,
+      "moduleConfig": {
+        "text2vec-transformers": {
+          "skip": true,
+          "vectorizePropertyName": false
+        }
+      }
+    },
+    {
+      "name": "district_fold",
+      "description": "PROJ-185: district in the spelling rule (see text_fold)",
+      "dataType": [
+        "text"
+      ],
+      "tokenization": "word",
+      "indexFilterable": true,
+      "indexSearchable": false,
+      "moduleConfig": {
+        "text2vec-transformers": {
+          "skip": true,
+          "vectorizePropertyName": false
+        }
+      }
+    },
+    {
+      "name": "country_fold",
+      "description": "PROJ-185: country in the spelling rule (see text_fold)",
+      "dataType": [
+        "text"
+      ],
+      "tokenization": "word",
+      "indexFilterable": true,
+      "indexSearchable": false,
+      "moduleConfig": {
+        "text2vec-transformers": {
+          "skip": true,
+          "vectorizePropertyName": false
+        }
+      }
     }
   ]
 }

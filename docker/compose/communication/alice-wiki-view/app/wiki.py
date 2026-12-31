@@ -18,6 +18,8 @@ from zoneinfo import ZoneInfo
 
 import yaml
 
+from . import fold as F
+
 logger = logging.getLogger("alice-wiki-view")
 _Loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
 
@@ -55,6 +57,55 @@ _DATE = re.compile(r"^[0-9]{4}(-[0-9]{2}(-[0-9]{2})?)?$")
 
 class Unavailable(Exception):
     """The register (or its repo) cannot be reached."""
+
+
+# ---------------------------------------------------------------- spelling rule (PROJ-185)
+class Spell:
+    """A searchable text in the two spellings of the rule (fold.py): `b` (umlauts as a/o/u) and `x` (ae/oe/ue).
+    A query word is looked up in its own spellings (`F.forms`), so Müller = Mueller = Muller, Mueller <> Muller."""
+    __slots__ = ("b", "x")
+
+    def __init__(self, text: str):
+        n = norm(text)
+        self.b, self.x = F.base(n), F.expanded(n)
+
+    def has(self, forms) -> bool:
+        return any(f in self.b or f in self.x for f in forms)
+
+    def eq(self, forms) -> bool:
+        return any(f == self.b or f == self.x for f in forms)
+
+    def starts(self, forms) -> bool:
+        return any(self.b.startswith(f) or self.x.startswith(f) for f in forms)
+
+
+def _fold_map(text: str, expand: bool) -> tuple[str, list[int]]:
+    """`text` in one spelling of the rule plus, per output character, the offset of the original character."""
+    out: list[str] = []
+    where: list[int] = []
+    for i, c in enumerate(text):
+        piece = F.expanded(c) if expand else F.base(c)
+        if unicodedata.combining(c):
+            piece = ""
+        out.append(piece)
+        where.extend([i] * len(piece))
+    return "".join(out), where
+
+
+def locate(plain: str, term: str) -> tuple[int, int] | None:
+    """Offsets (start, end) of the first place in `plain` where `term` occurs in any spelling of the rule,
+    counted in the original text (so the highlight shows the original spelling)."""
+    best = None
+    for expand in (False, True):
+        folded, where = _fold_map(plain, expand)
+        for f in F.forms(norm(term)):
+            pos = folded.find(f)
+            if pos >= 0 and (best is None or where[pos] < best[0]):
+                end = where[pos + len(f) - 1] + 1
+                while end < len(plain) and unicodedata.combining(plain[end]):  # accent written as its own mark
+                    end += 1
+                best = (where[pos], end)
+    return best
 
 
 def norm(text) -> str:
@@ -118,6 +169,9 @@ class Entry:
     _plain: str | None = None
     _nplain: str | None = None
     ntitle: str = ""
+    _stitle: Spell | None = None
+    _salias: list | None = None
+    _splain: Spell | None = None
     naliases: list[str] = field(default_factory=list)
     nidents: set[str] = field(default_factory=set)
     plain_idents: list[str] = field(default_factory=list)  # lowercase, public kinds only (isin:/wkn:)
@@ -127,6 +181,24 @@ class Entry:
         if self._plain is None:
             self._plain = plain_text(self.body)
         return self._plain
+
+    @property
+    def stitle(self) -> Spell:
+        if self._stitle is None:
+            self._stitle = Spell(self.ntitle)
+        return self._stitle
+
+    @property
+    def salias(self) -> list[Spell]:
+        if self._salias is None:
+            self._salias = [Spell(a) for a in self.naliases]
+        return self._salias
+
+    @property
+    def splain(self) -> Spell:
+        if self._splain is None:
+            self._splain = Spell(self.plain)
+        return self._splain
 
     @property
     def nplain(self) -> str:
@@ -370,37 +442,42 @@ class Snapshot:
             words = [q]
         multi = len(words) > 1
         word_cands = {w: ident_candidates(w) for w in words} if multi else {}
+        # PROJ-185: every word (and the whole query) in all spellings of the rule
+        qf = F.forms(q)
+        wf = {w: F.forms(w) for w in words}
         hits: list[tuple[tuple, Entry, str]] = []
         partial: list[tuple[int, str, str, Entry, list[str]]] = []
         for e in entries:
             rank = None
             where = "text"
-            if e.ntitle == q:
+            if e.stitle.eq(qf):
                 rank, where = (0, 0), "title"
-            elif q in e.ntitle:
-                rank, where = (0, 1 if e.ntitle.startswith(q) else 2), "title"
+            elif e.stitle.has(qf):
+                rank, where = (0, 1 if e.stitle.starts(qf) else 2), "title"
             elif cands & e.nidents or (len(q) >= 4 and any(q in i for i in e.plain_idents)):
                 rank, where = (1, 0), "ident"
-            elif any(q in a for a in e.naliases):
-                rank, where = (2, 0 if q in e.naliases else 1), "alias"
+            elif any(a.has(qf) for a in e.salias):
+                rank, where = (2, 0 if any(a.eq(qf) for a in e.salias) else 1), "alias"
             if rank is None and multi:
                 in_head, in_any = [], []
                 for w in words:
-                    head = (w in e.ntitle or any(w in a for a in e.naliases) or word_cands[w] & e.nidents
+                    head = (e.stitle.has(wf[w]) or any(a.has(wf[w]) for a in e.salias) or word_cands[w] & e.nidents
                             or (len(w) >= 4 and any(w in i for i in e.plain_idents)))
                     if head:
                         in_head.append(w)
-                    if head or w in e.nplain:
+                    if head or e.splain.has(wf[w]):
                         in_any.append(w)
                 if len(in_any) == len(words):
-                    rank, where = ((2, 2), "title") if len(in_head) == len(words) else ((3, 0 if q in e.nplain else 1), "text")
+                    rank, where = ((2, 2), "title") if len(in_head) == len(words) else ((3, 0 if e.splain.has(qf) else 1), "text")
                 elif 2 * len(in_any) >= len(words) and in_any:
                     partial.append((-len(in_any), e.ntitle, e.id, e, [w for w in words if w not in in_any]))
             elif rank is None:
-                if q in e.nplain:
+                if e.splain.has(qf):
                     rank, where = (3, 0), "text"
             if rank is not None:
-                hits.append(((rank, e.ntitle, e.id), e, where))
+                # AK-12: on the same rank the page that contains the typed spelling comes first
+                typed = 0 if _typed(e, q, words) else 1
+                hits.append(((rank, typed, e.ntitle, e.id), e, where))
         if hits:
             hits.sort(key=lambda h: h[0])
             return [(e, where, []) for _, e, where in hits], False
@@ -416,30 +493,37 @@ class Snapshot:
                             for e, where, missing in found[:limit]]}
 
 
+def _typed(e: Entry, q: str, words: list[str]) -> bool:
+    """True if the page contains the query exactly as typed (case-insensitive, accents kept): whole or every word."""
+    if q in e.ntitle or any(q in a for a in e.naliases) or q in e.nplain:
+        return True
+    return all(w in e.ntitle or any(w in a for a in e.naliases) or w in e.nplain for w in words)
+
+
 def hit_term(e: Entry, q: str, missing: list[str]) -> str:
-    """The text to highlight: the whole query if it occurs in the text, else its first word that does."""
-    if q in e.nplain:
+    """The text to highlight: the whole query if it occurs in the text (in any spelling), else its first word that does."""
+    if e.splain.has(F.forms(q)):
         return q
     for w in q.split(" "):
-        if w not in missing and w in e.nplain:
+        if w not in missing and e.splain.has(F.forms(w)):
             return w
     return q
 
 
 def snippet(plain: str, q: str, width: int = 70) -> dict:
-    """A short excerpt around the first hit (or the start of the text) with the hit's offsets."""
-    low = norm(plain)
-    # normalisation can change lengths (NFKC); only highlight when the offsets are trustworthy
-    pos = low.find(q) if len(low) == len(plain.casefold()) and len(plain.casefold()) == len(plain) else -1
-    if pos < 0:
+    """A short excerpt around the first hit (or the start of the text) with the hit's offsets. The hit may be written
+    in another spelling than `q` (PROJ-185); offsets and text are the original ones."""
+    found = locate(plain, q)
+    if found is None:
         text = plain[:2 * width]
         return {"text": text + ("…" if len(plain) > len(text) else ""), "start": None, "end": None}
+    pos, end = found
     a = max(0, pos - width)
-    b = min(len(plain), pos + len(q) + width)
+    b = min(len(plain), end + width)
     pre = "…" if a > 0 else ""
     text = pre + plain[a:b] + ("…" if b < len(plain) else "")
     s = len(pre) + pos - a
-    return {"text": text, "start": s, "end": s + len(q)}
+    return {"text": text, "start": s, "end": s + (end - pos)}
 
 
 # ---------------------------------------------------------------- cache

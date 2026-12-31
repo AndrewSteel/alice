@@ -10,8 +10,9 @@ import time
 from datetime import date
 
 from . import fit
+from . import fold as F
 from . import params as P
-from .weaviate import all_of, fold, like_words, query_variants
+from .weaviate import all_of, like_words, query_variants
 
 HEAD_LABELS = ("Typ:", "Absender:", "Empfänger:", "Von:", "Kategorie:", "Ort:")
 COMMON = ["source_id", "chunk_kind", "chunk_index", "page_type", "page", "page_number", "text", "title", "parents"]
@@ -106,6 +107,9 @@ class Searcher:
             out.append(p)
         return out
 
+    def _like(self, path: str, term: str, *, prefix: bool = False):
+        return like_words(path, term, prefix=prefix, legacy=self.s.accent_legacy)
+
     async def _heads(self, kind: str, ids: list[str]) -> dict[str, dict]:
         """Head chunk and first text chunk of the hit sources (summary, description)."""
         if not ids:
@@ -122,12 +126,20 @@ class Searcher:
         """PROJ-151: hybrid search with the query as typed and with its accent-folded spelling; one chunk keeps
         its best score. A single variant (no accents in the query) costs one request as before."""
         merged: dict[tuple, dict] = {}
-        for variant in query_variants(query):
-            rows = await self.w.get(self.s.collections[kind], PROPS[kind], flt=flt, query=variant, limit=window)
+        # PROJ-185: BM25 over `text` and the folded `text_fold` with the folded words appended; until the migration
+        # has reached every chunk the PROJ-151 spellings still run as extra requests (accent_legacy)
+        variants = [F.query_text(query)]
+        if self.s.accent_legacy:
+            variants += [v for v in query_variants(query) if v not in variants]
+        for variant in variants:
+            rows = await self.w.get(self.s.collections[kind], PROPS[kind], flt=flt, query=variant, limit=window,
+                                    search_props=("text", "text_fold"))
             for r in rows:
                 key = (r["source_id"], r.get("chunk_kind"), r.get("chunk_index"))
                 if key not in merged or r["_score"] > merged[key]["_score"]:
                     merged[key] = r
+        for r in merged.values():  # AK-7: of otherwise equal texts the one with the typed spelling comes first
+            r["_score"] += 0.01 * F.typed_boost(query, r.get("text"))
         return sorted(merged.values(), key=lambda r: -r["_score"])[:window]
 
     async def _grouped(self, kind: str, flt, query: str, limit: int, include_spam: bool) -> tuple[list[dict], bool]:
@@ -164,9 +176,9 @@ class Searcher:
             ("doc_type", "Equal", dtype) if dtype else None,
             ("document_date", "GreaterThanEqual", P.utc(d_from)) if d_from else None,
             ("document_date", "LessThan", P.utc_next(d_to)) if d_to else None,
-            like_words("sender", sender) if sender else None,
-            like_words("recipient", recipient) if recipient else None,
-            *[like_words("tags", t) for t in tags],
+            self._like("sender", sender) if sender else None,
+            self._like("recipient", recipient) if recipient else None,
+            *[self._like("tags", t) for t in tags],
         ])
         groups, more = await self._grouped("document", flt, query, limit, include_spam=False)
         if sort == "recency":
@@ -207,11 +219,12 @@ class Searcher:
         if d_to:
             add("d.document_date <= {}", d_to)
         if sender:
-            add("d.sender ILIKE {}", f"%{_esc(sender)}%")
+            add("alice.fold_search(d.sender) LIKE ANY({}::text[])", _fold_patterns(sender))
         if recipient:
-            add("d.recipient ILIKE {}", f"%{_esc(recipient)}%")
+            add("alice.fold_search(d.recipient) LIKE ANY({}::text[])", _fold_patterns(recipient))
         for t in tags:
-            add("EXISTS (SELECT 1 FROM unnest(d.tags) x WHERE x ILIKE {})", f"%{_esc(t)}%")
+            add("EXISTS (SELECT 1 FROM unnest(d.tags) x WHERE alice.fold_search(x) LIKE ANY({}::text[]))",
+                _fold_patterns(t))
         base = ("FROM alice.doc_documents d JOIN alice.sources s ON s.id = d.id WHERE " + " AND ".join(conds) +
                 " AND (NOT EXISTS (SELECT 1 FROM alice.source_parents p WHERE p.source_id = d.id) OR EXISTS "
                 "(SELECT 1 FROM alice.source_parents p WHERE p.source_id = d.id AND NOT (p.parent_id = ANY($1::text[]))))")
@@ -247,8 +260,8 @@ class Searcher:
             cat,
             ("date", "GreaterThanEqual", P.utc(d_from)) if d_from else None,
             ("date", "LessThan", P.utc_next(d_to)) if d_to else None,
-            _sender_filter(sender) if sender else None,
-            ("or", [like_words(p, recipient) for p in ("to_names", "to_addresses", "cc_names", "cc_addresses")])
+            _sender_filter(self._like, sender) if sender else None,
+            ("or", [self._like(p, recipient) for p in ("to_names", "to_addresses", "cc_names", "cc_addresses")])
             if recipient else None,
             ("has_attachments", "Equal", has_att) if has_att is not None else None,
         ]
@@ -289,7 +302,7 @@ class Searcher:
         sort = P.sort_mode(args)
         backlog = backlog_note(await self.store.backlog("rag", ["image"]))
         flt = [
-            ("or", [like_words(p, location) for p in ("city", "district", "country")]) if location else None,
+            ("or", [self._like(p, location) for p in ("city", "district", "country")]) if location else None,
             ("taken", "GreaterThanEqual", P.utc(d_from)) if d_from else None,
             ("taken", "LessThan", P.utc_next(d_to)) if d_to else None,
         ]
@@ -346,14 +359,14 @@ class Searcher:
 FORWARD_WORDS = ("fwd", "fw", "wg", "weitergeleitet", "forwarded")
 
 
-def _sender_filter(sender: str):
+def _sender_filter(like, sender: str):
     """PROJ-151: a forwarded mail has the forwarding person as sender. So the sender also matches mails whose
     subject marks a forward (Fwd:/Fw:/WG:) and whose text names the original sender."""
-    # word_forms already covers the folded spellings; the mail text only by word prefix (an infix Like on the
+    # `_fold` covers the spellings; the mail text only by word prefix (an infix Like on the
     # text took seconds per spelling and ran into the Weaviate timeout, live 2026-12-22)
-    return ("or", [like_words("from_name", sender), like_words("from_address", sender),
-                   ("and", [("or", [like_words("title", w) for w in FORWARD_WORDS]),
-                            like_words("text", sender, prefix=True)])])
+    return ("or", [like("from_name", sender), like("from_address", sender),
+                   ("and", [("or", [like("title", w) for w in FORWARD_WORDS]),
+                            like("text", sender, prefix=True)])])
 
 
 def _recipients(g: dict, head: dict, recipient: str | None) -> dict:
@@ -366,10 +379,11 @@ def _recipients(g: dict, head: dict, recipient: str | None) -> dict:
     if len(to) > PREVIEW_TO:
         out["to_note"] = "Full recipient list available via get_source_details."
     if recipient:
-        words = [fold(w) for w in re.findall(r"\w+", recipient.lower()) or [recipient.strip().lower()]]
+        words = [F.forms(w) for w in F.words(recipient) or [recipient.strip().lower()]]
         cc = [dict(x, cc=True) for x in _zip(pick("cc_names"), pick("cc_addresses")) if x not in to]  # EC-2
         matched = [r for r in to + cc
-                   if all(w in fold(f"{r['name'] or ''} {r['address'] or ''}") for w in words)]
+                   if all(any(f in have for f in w)
+                          for have in [F.index_text(f"{r['name'] or ''} {r['address'] or ''}")] for w in words)]
         out["to_matched"] = matched[:MATCHED_MAX]
         out["to_matched_total"] = len(matched)
     return out
@@ -384,3 +398,8 @@ def _zip(names, addresses) -> list[dict]:
 
 def _esc(term: str) -> str:
     return term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def _fold_patterns(term: str) -> list[str]:
+    """PROJ-185: LIKE patterns of every spelling of `term` (rule in fold.py), matched against alice.fold_search()."""
+    return [f"%{_esc(f)}%" for f in F.forms(term)] or [f"%{_esc(term)}%"]

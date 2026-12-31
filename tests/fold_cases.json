@@ -1,0 +1,20 @@
+{
+  "match": [
+    ["Müller", "Müller"], ["Müller", "Mueller"], ["Müller", "Muller"],
+    ["Mueller", "Müller"], ["Mueller", "Mueller"],
+    ["Muller", "Müller"], ["Muller", "Muller"],
+    ["Mogan", "Mogán"], ["Mogán", "Mogan"], ["Mogán", "Mogán"],
+    ["Strasse", "Straße"], ["Straße", "Strasse"],
+    ["Peniscola", "Peñíscola"], ["Peñíscola", "Peniscola"],
+    ["Ecija de Sao Tome", "Écija de São Tomé"],
+    ["Lodz", "Łódź"], ["Soren", "Søren"],
+    ["Cafe", "Cafe\u0301"], ["Café", "Cafe"],
+    ["maedchen", "Mädchen"], ["madchen", "Mädchen"],
+    ["Aerger", "Ärger"], ["MUELLER", "müller"],
+    ["Zoe", "Zoë"], ["Coeur", "Cœur"]
+  ],
+  "no_match": [
+    ["Mueller", "Muller"], ["Muller", "Mueller"],
+    ["Aerger", "Arger"], ["Oel", "Ol"], ["Ol", "Oel"]
+  ]
+}
