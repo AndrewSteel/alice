@@ -8,10 +8,11 @@ from __future__ import annotations
 from datetime import date
 
 from . import fit
+from . import fold as F
 from . import params as P
 from .details import plain
 from .errors import InvalidParameter
-from .search import backlog_note, _esc
+from .search import backlog_note, _esc, _fold_patterns
 
 MODES = ("list", "summary")
 EVIDENCE_MAX = 10  # PROJ-151: documents named as evidence of a sum / count
@@ -32,6 +33,10 @@ class Q:
         self.conds.append(sql.format(*[f"${len(self.vals) + i + 1}" for i in range(len(values))]))
         self.vals.extend(values)
 
+    def add_fold(self, exprs, term: str) -> None:
+        """PROJ-185: `term` as substring of any of the SQL expressions, in every spelling of the rule (fold.py)."""
+        self.add(fold_cond(exprs, "{0}"), _fold_patterns(term))
+
     def where(self) -> str:
         return " AND ".join(["NOT s.deleted", *self.conds])
 
@@ -43,6 +48,13 @@ DOC_JOIN = "JOIN alice.doc_documents d ON d.id = {k} JOIN alice.sources s ON s.i
 
 def like(term: str) -> str:
     return f"%{_esc(term)}%"
+
+
+def fold_cond(exprs, placeholder: str) -> str:
+    """SQL condition: any expression (str or list) contains one of the patterns in `placeholder` (a text[])."""
+    exprs = [exprs] if isinstance(exprs, str) else list(exprs)
+    parts = [f"alice.fold_search({e}) LIKE ANY({placeholder}::text[])" for e in exprs]
+    return parts[0] if len(parts) == 1 else "(" + " OR ".join(parts) + ")"
 
 
 def group_sql(group_by: str | None, columns: dict[str, str]) -> str | None:
@@ -149,16 +161,16 @@ class Structured:
         elif direction == "debit":
             q.conds.append("t.amount < 0")
         if (v := P.text(args, "counterparty")):
-            q.add("t.counterparty ILIKE {}", like(v))
+            q.add_fold("t.counterparty", v)
         if (v := P.text(args, "purpose")):
-            q.add("t.purpose ILIKE {}", like(v))
+            q.add_fold("t.purpose", v)
         lo, hi = P.amount(args, "amount_min"), P.amount(args, "amount_max")
         if lo is not None:
             q.add("abs(t.amount) >= {}", lo)
         if hi is not None:
             q.add("abs(t.amount) <= {}", hi)
         if (v := P.text(args, "account")):
-            q.add("(b.iban ILIKE {} OR b.bank_name ILIKE {})", like(v), like(v))
+            q.add_fold(["b.iban", "b.bank_name"], v)
         if not P.boolean(args, "include_duplicates", False):
             q.conds.append("t.duplicate_of IS NULL")
         q.conds.append("TRUE" + NOT_SPAM_ATTACHMENT)
@@ -182,7 +194,7 @@ class Structured:
         if d_to:
             q.add("b.period_from <= {}", d_to)
         if (v := P.text(args, "account")):
-            q.add("(b.iban ILIKE {} OR b.bank_name ILIKE {})", like(v), like(v))
+            q.add_fold(["b.iban", "b.bank_name"], v)
         q.conds.append("TRUE" + NOT_SPAM_ATTACHMENT)
         base = "FROM alice.doc_bank_statements b " + DOC_JOIN.format(k="b.document_id")
         return await self._run(
@@ -202,7 +214,7 @@ class Structured:
         if d_to:
             q.add("i.invoice_date <= {}", d_to)
         if (v := P.text(args, "sender")):
-            q.add("d.sender ILIKE {}", like(v))
+            q.add_fold("d.sender", v)
         lo, hi = P.amount(args, "amount_min"), P.amount(args, "amount_max")
         if lo is not None:
             q.add("i.amount_gross >= {}", lo)
@@ -210,8 +222,8 @@ class Structured:
             q.add("i.amount_gross <= {}", hi)
         item = P.text(args, "item")
         if item:
-            q.add("EXISTS (SELECT 1 FROM alice.doc_invoice_line_items li WHERE li.document_id = i.document_id "
-                  "AND li.description ILIKE {})", like(item))
+            q.add("EXISTS (SELECT 1 FROM alice.doc_invoice_line_items li WHERE li.document_id = i.document_id AND "
+                  + fold_cond("li.description", "{0}") + ")", _fold_patterns(item))
         q.conds.append("TRUE" + NOT_SPAM_ATTACHMENT)
         base = "FROM alice.doc_invoices i " + DOC_JOIN.format(k="i.document_id")
         out = await self._run(
@@ -234,8 +246,8 @@ class Structured:
             for r in out["results"]:
                 items = by.get(r["source_id"], [])
                 if item:  # PROJ-183: positions that match the searched item stay in front when they are cut
-                    needle = item.lower()
-                    items = sorted(items, key=lambda x: needle not in (x.get("description") or "").lower())
+                    needles = F.forms(item)
+                    items = sorted(items, key=lambda x: not any(n in F.base(x.get("description")) or n in F.expanded(x.get("description")) for n in needles))
                 r["line_items"] = items
                 r["line_items_total"] = len(items)
         out = self._fit(out, [fit.count_step("line_items")])
@@ -252,9 +264,9 @@ class Structured:
             q.add("(c.start_date IS NULL OR c.start_date <= {})", today)
             q.add("(c.end_date IS NULL OR c.end_date >= {})", today)
         if (v := P.text(args, "contract_type")):
-            q.add("c.contract_type ILIKE {}", like(v))
+            q.add_fold("c.contract_type", v)
         if (v := P.text(args, "partner")):
-            q.add("c.contract_partner ILIKE {}", like(v))
+            q.add_fold("c.contract_partner", v)
         for name, col, op in (("start_from", "c.start_date", ">="), ("start_to", "c.start_date", "<="),
                               ("end_from", "c.end_date", ">="), ("end_to", "c.end_date", "<=")):
             if (v := P.day(args, name)):
@@ -290,11 +302,11 @@ class Structured:
         if d_to:
             q.add("x.transaction_date <= {}", d_to)
         if (v := P.text(args, "security")):
-            q.add("(x.security_name ILIKE {} OR x.isin ILIKE {})", like(v), like(v))
+            q.add_fold(["x.security_name", "x.isin"], v)
         if (v := P.text(args, "transaction_type")):
             q.add("lower(x.transaction_type) = lower({})", TYPE_ALIASES.get(v.lower(), v))
         if (v := P.text(args, "depot")):
-            q.add("(x.depot_number ILIKE {} OR x.bank ILIKE {})", like(v), like(v))
+            q.add_fold(["x.depot_number", "x.bank"], v)
         q.conds.append("TRUE" + NOT_SPAM_ATTACHMENT)
         base = "FROM alice.doc_security_settlements x " + DOC_JOIN.format(k="x.document_id")
         return await self._run(
@@ -326,11 +338,11 @@ class Structured:
         if d_to:
             q.add("d.document_date <= {}", d_to)
         if (v := P.text(args, "sender")):
-            q.add("d.sender ILIKE {}", like(v))
+            q.add_fold("d.sender", v)
         if (v := P.text(args, "recipient")):
-            q.add("d.recipient ILIKE {}", like(v))
+            q.add_fold("d.recipient", v)
         for t in P.tags(args):
-            q.add("EXISTS (SELECT 1 FROM unnest(d.tags) x WHERE x ILIKE {})", like(t))
+            q.add("EXISTS (SELECT 1 FROM unnest(d.tags) x WHERE " + fold_cond("x", "{0}") + ")", _fold_patterns(t))
         q.conds.append("TRUE" + NOT_SPAM_ATTACHMENT)
         gcol = group_sql(P.text(args, "group_by"), {"type": "d.type", "month": month("d.document_date"),
                                                     "year": year("d.document_date"), "sender": "d.sender"})

@@ -63,6 +63,22 @@ async def test_write_body_and_ids():
     assert chunk_id("A", "s", "g", 1) == chunk_id("A", "s", "g", 1) != chunk_id("A", "s", "g", 2)
 
 
+async def test_write_adds_folded_twins():
+    """PROJ-185 AK-19: a new source carries the `_fold` properties from the first write."""
+    seen = {}
+
+    def handler(r):
+        seen.update(json.loads(r.content))
+        return batch_result(None)
+    built = build("document", {"title": "Café Müller", "fields": {"sender": "Müller", "tags": ["Café"]}},
+                  "Peñíscola\n", Settings())
+    await index(handler).write("DocumentChunk", "abcdefabcdef", built, built.chunks)
+    props = seen["objects"][0]["properties"]
+    assert props["sender_fold"] == "muller mueller" and props["tags_fold"] == ["cafe"]
+    assert props["title_fold"].startswith("cafe muller")
+    assert any("peniscola" in o["properties"]["text_fold"] for o in seen["objects"])
+
+
 async def test_delete_loops_until_done():
     calls = []
 

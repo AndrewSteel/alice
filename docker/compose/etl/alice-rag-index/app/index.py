@@ -15,6 +15,7 @@ from typing import Callable
 
 import httpx
 
+from .fold import fold_props
 from .source import HEAD, Built
 
 NAMESPACE = uuid.UUID("5b0c1f3e-27a1-4c6b-9d1e-127127127127")
@@ -136,6 +137,7 @@ class Index:
                      "indexed_at": stamp, "generation": gen}
             if built.kind == "image":
                 props["section"] = c.section
+            props.update(fold_props(props))  # PROJ-185: spelling rule for the searches (`<prop>_fold`)
             objects.append({"class": collection, "id": chunk_id(collection, source_id, gen, c.index),
                             "properties": {k: v for k, v in props.items() if v is not None}})
         if self.vectorize is not None:

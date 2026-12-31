@@ -39,9 +39,10 @@ def test_umlaut_spelled_out_form():
 def test_sender_filter_is_small_and_text_only_by_prefix():
     """PROJ-151 live 2026-12-22: the duplicated infix filter on the mail text ran into the Weaviate timeout."""
     from app.search import _sender_filter
-    text_likes = [n[2] for n in _flat(_sender_filter("Koehler")) if n[0] == "text"]
+    like = lambda *a, **k: like_words(*a, legacy=False, **k)
+    text_likes = [n[2] for n in _flat(_sender_filter(like, "Koehler")) if n[0] == "text_fold"]
     assert text_likes and all(not v.startswith("*") and v.endswith("*") for v in text_likes)
-    names = [n[2] for n in _flat(_sender_filter("Koehler")) if n[0] == "from_name"]
+    names = [n[2] for n in _flat(_sender_filter(like, "Koehler")) if n[0] == "from_name_fold"]
     assert len(names) == len(set(names))        # no duplicated spellings
 
 
