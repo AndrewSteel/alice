@@ -99,6 +99,8 @@ Ein vollständiger Neuaufbau aller Daten aus den Originalen ist ausdrücklich ak
 | P2 | Doppelte Buchungen aus Exporten ohne IBAN — Summen zählen jede Buchung einmal (PROJ-187) | 4.6 | Roadmap |
 | P2 | Verb „Liste“ und Wörter wie „Preisliste“ nicht mehr als Aufgaben- oder Einkaufsliste verstehen (PROJ-188) | 4.6 | Roadmap |
 | P2 | Fußnotenziffern nicht als Teil von Buchungsbeträgen lesen, Bestand korrigieren (PROJ-189) | 4.6 | Roadmap |
+| P2 | Bildanfragen gehen direkt an die Bildsuche (PROJ-190) | 4.6 | Roadmap |
+| P2 | Skills für Alice — Steuerung der Werkzeuge je Aufgabengebiet an einer Stelle (PROJ-191) | 4.7 | Roadmap |
 | P2 | Depot und Kurse im Chat — Kurs, Bestand und Depotwert als Agent-Tools (PROJ-180) | 4.7 | Roadmap |
 | P2 | PDF-Passwörter — Passwortliste in den Einstellungen, geschützte PDFs werden entschlüsselt (PROJ-155) | 4.6 | Deployed |
 
