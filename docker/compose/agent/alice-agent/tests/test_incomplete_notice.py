@@ -1,8 +1,12 @@
 """PROJ-183: the fixed notice appears only when a tool reports missing entries (AK-13..24, AK-28)."""
+import json
 import logging
+from pathlib import Path
 
-from app import registry, streaming
+from app import answer_quality, fit, registry, streaming
 from tests.test_agent_core import _events, _run_stream, _tokens, _tool_call_round, _text_round, real_tools
+from tests.test_answer_quality import run
+from tests.test_streaming_calendar import _FakeLLMClient
 
 
 def _seq(values):
@@ -126,3 +130,59 @@ def test_documents_keep_all_cards_and_still_get_the_notice(monkeypatch):
 def _FakeLLMClient_tool_content():
     from tests.test_agent_core import _tool_msgs
     return "".join(m["content"] for m in _tool_msgs())
+
+
+# Live test 2026-12-31: the additional search with the user's terms (PROJ-151) made the merged result too large
+def _mails(prefix, n, text=900):
+    return [{"source_id": f"{prefix}{i}", "kind": "email", "title": f"Mail {prefix}{i}", "summary": "s" * 200,
+             "passages": [{"text": "p" * text}]} for i in range(n)]
+
+
+def _tool_result(hits, **extra):
+    """As the search tool delivers it: shortened to the limit, the full hits in `_meta`."""
+    out = {"kind": "email", "results": hits, "count": len(hits), "more_available": False, **extra}
+    return fit.fit_list(out, streaming.TOOL_RESULT_MAX_CHARS, "results",
+                        [fit.passage_step(), fit.field_step("summary")], keep_full=True)
+
+
+def _merged_run(monkeypatch, caplog, first, extra):
+    caplog.set_level(logging.WARNING)
+    out, calls = run(monkeypatch, "Gibt es eine Mail zum Zählerausbau?",
+                     [_tool_call_round("search_emails", {"query": "Gas Zähler"}), _text_round("Antwort.")],
+                     {"search_emails": [first, extra]})
+    assert len(calls) == 2, "the additional search did not run"
+    payload = next(m for m in _FakeLLMClient.payloads[1]["messages"] if m["role"] == "tool")["content"]
+    assert len(payload) <= streaming.TOOL_RESULT_MAX_CHARS
+    assert not any("Tool result cut" in r.getMessage() for r in caplog.records)
+    return json.loads(payload), _tokens([e for e, _ in out])
+
+
+def test_merged_results_are_shortened_without_a_notice(monkeypatch, caplog):
+    first, extra = _tool_result(_mails("a", 15)), _tool_result(_mails("b", 10))
+    assert len(json.dumps(first["results"])) + len(json.dumps(extra["results"])) > streaming.TOOL_RESULT_MAX_CHARS
+    seen, text = _merged_run(monkeypatch, caplog, first, extra)
+    assert [r["source_id"] for r in seen["results"]] == [f"a{i}" for i in range(15)] + [f"b{i}" for i in range(10)]
+    assert "Hinweis" not in text
+
+
+def test_merged_results_with_missing_hits_give_the_numbers(monkeypatch, caplog):
+    first, extra = _tool_result(_mails("a" * 200, 60)), _tool_result(_mails("b" * 200, 60))
+    assert first["incomplete"]["found"] == 60
+    seen, text = _merged_run(monkeypatch, caplog, first, extra)
+    n = len(seen["results"])
+    assert seen["incomplete"] == {"shown": n, "found": 120, "found_at_least": False}
+    assert f"nur {n} von 120 Einträgen" in text
+
+
+def test_merged_results_keep_all_hits_for_the_cards():
+    merged = answer_quality.merge_results(_tool_result(_mails("a", 100)), _tool_result(_mails("b", 100)),
+                                          streaming.TOOL_RESULT_MAX_CHARS)
+    full = merged["_meta"]["full_results"]
+    assert len(full) == 200 and full[-1]["passages"][0]["text"] == "p" * 900
+
+
+def test_fit_copies_are_identical():
+    compose = Path(__file__).resolve().parents[3]
+    copies = [compose / p / "app/fit.py" for p in
+              ("agent/alice-agent", "tools/alice-search-tools", "communication/alice-wiki-view")]
+    assert len({p.read_text() for p in copies}) == 1

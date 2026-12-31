@@ -14,7 +14,7 @@ import re
 import unicodedata
 from typing import Any
 
-from . import fixed_reply, mcp_guard
+from . import fit, fixed_reply, mcp_guard
 
 # --------------------------------------------------------------------------------------------------------------
 # Pre-decision "own data or not"
@@ -202,22 +202,34 @@ def item_key(item: dict) -> str | None:
     return None
 
 
-def merge_results(first: dict, extra: dict) -> dict:
-    """Add the hits of `extra` that `first` does not contain (result lists of the same tool)."""
-    seen = {item_key(i) for i in first.get("results") or [] if isinstance(i, dict)}
-    added = [i for i in extra.get("results") or [] if isinstance(i, dict) and item_key(i) not in seen]
+def _full_hits(result: dict) -> list:
+    """The hits before the tool shortened them (PROJ-183), otherwise the hits as delivered."""
+    meta = result.get("_meta")
+    full = meta.get("full_results") if isinstance(meta, dict) else None
+    return full if isinstance(full, list) else result.get("results") or []
+
+
+def merge_results(first: dict, extra: dict, limit: int) -> dict:
+    """Add the hits of `extra` that `first` does not contain (result lists of the same tool). Each result keeps the
+    limit on its own, both together may not: so the full hits are merged and shortened once, by the tools' rules."""
+    hits = _full_hits(first)
+    seen = {item_key(i) for i in hits if isinstance(i, dict)}
+    added = [i for i in _full_hits(extra) if isinstance(i, dict) and item_key(i) not in seen]
     if not added:
         return first
-    merged = dict(first)
-    merged["results"] = list(first.get("results") or []) + added
+    merged = {k: v for k, v in first.items() if k not in ("incomplete", "incomplete_note", "texts_shortened")}
+    if isinstance(first.get("incomplete"), dict):  # the tool sets `more_available` when it leaves out hits itself
+        merged["more_available"] = bool(first["incomplete"].get("found_at_least"))
+    if isinstance(first.get("_meta"), dict):
+        merged["_meta"] = {k: v for k, v in first["_meta"].items() if k != "full_results"}
+    merged["results"] = hits + added
     merged["count"] = len(merged["results"])
-    meta = first.get("_meta")
-    if isinstance(meta, dict) and isinstance(meta.get("full_results"), list):  # PROJ-183: cards of all hits
-        merged["_meta"] = {**meta, "full_results": meta["full_results"] + added}
     if isinstance(first.get("total"), int):
         merged["total"] = max(first["total"], len(merged["results"]))
     merged["also_searched_with_user_terms"] = True
-    return merged
+    return fit.fit_list(merged, limit, "results",
+                        [fit.passage_step(), fit.field_step("summary", "snippet"), fit.count_step("aliases")],
+                        keep_full=True)
 
 
 # --------------------------------------------------------------------------------------------------------------

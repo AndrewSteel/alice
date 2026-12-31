@@ -1046,7 +1046,7 @@ async def stream_chat(
                         extra_result = await tools.execute_tool(
                             tool_name, {"query": " ".join(terms)}, user_id, client, archive_access=archive_access)
                         if "error" not in extra_result:
-                            result = answer_quality.merge_results(result, extra_result)
+                            result = answer_quality.merge_results(result, extra_result, TOOL_RESULT_MAX_CHARS)
                     book.annotate(result)
                 if tool_name in answer_quality.SOURCE_TOOLS:
                     search_state.record(tool_name, result)

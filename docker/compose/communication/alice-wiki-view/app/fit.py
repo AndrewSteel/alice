@@ -3,7 +3,7 @@
 Order, each step only if the previous one was not enough: (1) shorten the texts of all entries equally,
 (2) shorten the secondary texts / lists, (3) leave out whole entries (the weakest first). An entry is never
 cut in the middle; the result is never empty. Measured like alice-agent measures: the JSON as it goes to the model.
-Identical copy in alice-wiki-view (separate container).
+Identical copies in alice-search-tools, alice-wiki-view and alice-agent (separate containers).
 """
 from __future__ import annotations
 
