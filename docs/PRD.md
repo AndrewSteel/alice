@@ -92,10 +92,11 @@ Ein vollständiger Neuaufbau aller Daten aus den Originalen ist ausdrücklich ak
 | P3 | Fehlertexte der WebApp über i18n (PROJ-177) | 4.6 | Roadmap |
 | P2 | Zugänge im Depot nachtragen (PROJ-179) | 4.6 | Roadmap |
 | P2 | Notenblätter erkennen — Titel und Komponist über das Vision-Modell statt OCR (PROJ-181) | 4.6 | Deployed |
-| P2 | Falscher Hinweis „Antwort unvollständig“ bei Fragen zu Dokumenten und Wiki (PROJ-183) | 4.6 | Planned |
+| P2 | Falscher Hinweis „Antwort unvollständig“ bei Fragen zu Dokumenten und Wiki (PROJ-183) | 4.6 | Deployed |
 | P2 | Trefferkacheln erst zum Ergebnis — nur passende Treffer, bei Dokumenten und Mails nur auf Wunsch (PROJ-184) | 4.6 | Roadmap |
 | P2 | Akzente bei allen Archiv-Suchen gleichsetzen — „Mogan“ findet „Mogán“ (PROJ-185) | 4.6 | Roadmap |
 | P2 | Insel und Region bei Bildern speichern und suchen (PROJ-186) | 4.6 | Roadmap |
+| P2 | Doppelte Buchungen aus Exporten ohne IBAN — Summen zählen jede Buchung einmal (PROJ-187) | 4.6 | Roadmap |
 | P2 | Depot und Kurse im Chat — Kurs, Bestand und Depotwert als Agent-Tools (PROJ-180) | 4.7 | Roadmap |
 | P2 | PDF-Passwörter — Passwortliste in den Einstellungen, geschützte PDFs werden entschlüsselt (PROJ-155) | 4.6 | Deployed |
 

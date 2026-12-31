@@ -46,3 +46,17 @@ Hinweis nur noch, wenn ein Werkzeug sagt, dass ganze Einträge fehlen (oder – 
 - `get_source_details`: Rechnungspositionen werden gekürzt (`line_items_shown`/`line_items_total`), danach das Textbudget.
 - `wiki_read_page`: Link-Listen werden gekürzt (`page_links_total`, `linked_from_total`, `links_shortened`).
 - Abweichung: keine. Live-Tests AK-30 bis AK-33 macht der Mensch nach dem Deploy.
+
+## Deployment
+Deployt am 2026-12-30 (PR #138), Nachbesserung am 2026-12-31 (Commit 61b3b2a, nur `alice-agent` neu gebaut).
+
+**Live-Tests**
+- **AK-30 bestanden:** Übersichtsfrage mit 116 Treffern, 27 davon im Ergebnis; der Hinweis nennt beide Zahlen und ist berechtigt, kein Notschnitt im Log.
+- **AK-31 bestanden:** Wiki-Seite mit 328 Quellen, kein Hinweis, kein Notschnitt.
+- **AK-32 bestanden:** 36 Buchungen einzeln gezeigt, Hinweis „nur 36 von mehr als 100 Einträgen“.
+- **AK-33 bestanden, knapp** (2026-12-31, ein Lauf, vor der Nachbesserung): Inhalt 90,0 %, Quelle 93,3 %, beim Durchlesen keine erfundene Antwort. Alle drei Inhaltsfehler sind Summen über Kontobuchungen, die wegen doppelt erfasster Buchungen zu hoch waren (PROJ-187), nicht wegen PROJ-183.
+
+**Befund und Nachbesserung**
+- Drei richtige Antworten des Testkatalogs trugen trotzdem den alten Hinweis ohne Zahlen. Formuliert das Modell die Suchbegriffe um, sucht der Agent zusätzlich mit den Begriffen des Nutzers (PROJ-151) und führt beide Ergebnisse zusammen. Jedes hält das Limit ein, zusammen waren es 13.600 bis 18.400 Zeichen, und der Rückfall schnitt ab. Die Annahme oben („greift der Rückfall“) gilt damit nicht mehr.
+- `merge_results` führt jetzt die ungekürzten Trefferlisten zusammen und kürzt das Ergebnis einmal nach den Regeln der Werkzeuge. Dafür liegt `fit.py` als dritte identische Kopie in `alice-agent`; ein Test prüft, dass die Kopien gleich sind.
+- **Offen:** Wiederholung der drei betroffenen Fragen nach der Nachbesserung.
