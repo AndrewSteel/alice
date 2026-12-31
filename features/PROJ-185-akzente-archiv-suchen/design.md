@@ -38,3 +38,33 @@ Schreibweisen gesucht (mit Umlaut: beide, ohne Umlaut: eine). So gilt Müller = 
 ## Umsetzungsnotizen
 Umgesetzt wie oben beschrieben. Tests: `test_accent_fold.py` (Suche, Postgres), `test_wiki_accents.py`,
 `test_index.py::test_write_adds_folded_twins`, `scripts/tests/test_accent_fold_migration.py`.
+
+## Deployment
+**Deployt am 2026-12-31** (PR #142, Merge `d6aec98`): Migration, Weaviate-Felder, `alice-rag-index`, `alice-search-tools`, `alice-wiki-view` neu gebaut, nginx neu geladen, Bestand umgestellt.
+
+**Umstellung des Bestands**
+- 217.942 Bild-, 121.731 Dokument- und 72.647 Mail-Abschnitte, zusammen unter einer Stunde (rund 300 Abschnitte pro Sekunde, `--pause 0.2`).
+- Kontrolllauf mit neuer Statusdatei: 0 Änderungen in allen drei Collections, Anzahl der Abschnitte unverändert. Stichprobe von 20 Bild-Abschnitten: Vektoren und Originalfelder unverändert.
+- 18 während der Umstellung neu importierte Mail-Abschnitte trugen die Felder bereits (AK-19).
+- Abweichung vom PR: Das Skript lief in einem temporären Container (`python:3.12-slim`, Netz `backend`), weil Weaviate vom Host aus nicht erreichbar ist.
+- Während und kurz nach dem Lauf brauchte die Bildsuche mit Suchtext 2 bis 3 s (vermutlich Nacharbeit von Weaviate), wenige Minuten später wieder rund 0,2 s.
+
+**Live-Tests**
+- **AK-20 bestanden:** Ort „Mogan“ und „Mogán“ liefern je 85 Bilder (vorher 0 und 85).
+- **AK-21 bestanden:** Median der zehn Suchen 108 ms statt 96 ms (erlaubt bis 296 ms), keine Zeitüberschreitung.
+- **AK-22 bestanden** (Test durch den Nutzer): „Zeige mir Fotos aus Mogan“ zeigt im Chat Bilder aus Mogán.
+
+| Suche (Median aus 7 Läufen am Suchdienst) | vorher | nachher |
+|---|---|---|
+| Bilder, Ort „Mogan“ | 39 ms | 46 ms |
+| Bilder, Ort „Mogán“ | 47 ms | 49 ms |
+| Bilder, „Strand“, Ort „Shanghai“ | 70 ms | 68 ms |
+| Bilder, „Sonnenuntergang am Meer“ | 225 ms | 212 ms |
+| Dokumente, „Stromrechnung“ | 94 ms | 96 ms |
+| Dokumente, „Zählerausbau“ | 121 ms | 141 ms |
+| Dokumente, Absender „Müller“ | 40 ms | 112 ms |
+| Mails, „Rechnung“ | 97 ms | 104 ms |
+| Mails, Absender „Müller“ | 238 ms | 279 ms |
+| Mails, „Termin“, Absender „Köhler“ | 476 ms | 564 ms |
+
+**Offen:** `SEARCH_ACCENT_LEGACY=false` in der `.env` von `alice-search-tools` setzen und den Dienst neu erstellen. Der Bestand ist vollständig umgestellt, die alte Suche kostet nur noch Zeit.
