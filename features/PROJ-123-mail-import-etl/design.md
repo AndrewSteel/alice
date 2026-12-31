@@ -188,3 +188,16 @@ Deploy-Schritte für den Menschen:
 - Beim Start um 19:47 UTC wurde die Neukategorisierung aller 7642 Mails freigegeben. Sie läuft parallel zur Neuklassifizierung der Dokumente aus PROJ-118. Eigene gesendete Mails werden laut Spec `important`.
 - `alice-wiki-ingest` ist gestoppt, solange #45 offen ist: Sonst würde die Neukategorisierung die Mails als neue Arbeit ins Wiki schieben.
 - **Offen:** AK-65 (Live-Stichprobe mit 50 Mails, nach Abschluss der Neukategorisierung).
+
+## Erweiterung 2026-12-30: archivierte Mails bleiben aktiv (AK-66–72)
+
+**Was gebaut wurde** (`alice-mail-import`, Nachtlauf)
+- Fehlt der Fundort einer Mail in `INBOX`/Gesendet, prüft der Nachtlauf vor dem Entfernen alle übrigen Ordner des Postfachs per Message-ID (Mails ohne Message-ID per Fingerabdruck der ganzen Mail). Liegt sie noch in einem Ordner außer Papierkorb/Spam, bleibt sie unverändert aktiv: kein Register-Aufruf, kein Commit, keine Stufe läuft erneut. Der Fundort bleibt bestehen und wird in jedem Nachtlauf erneut geprüft, so wird eine später gelöschte archivierte Mail beim nächsten Lauf `deleted` (AK-68).
+- Papierkorb und Spam werden über die IMAP-Kennzeichnung `\Trash`/`\Junk` erkannt. Fehlt sie, gelten Ordnernamen aus `MAIL_TRASH_FOLDER_NAMES` und `MAIL_SPAM_FOLDER_NAMES` (Vorgabe: Trash, Papierkorb, Deleted Items, … / Spam, Junk, …). Nicht auswählbare Ordner (`\Noselect`) werden übersprungen.
+- Lässt sich ein Ordner nicht lesen oder bricht die Verbindung ab, wird für das Postfach nichts entfernt; die Zusammenfassung des Nachtlaufs (`removal.reason`) nennt den Ordner (AK-69). Die 20-%-Grenze zählt nur Mails, die wirklich entfernt würden; `removal.kept` zeigt, wie viele archivierte Mails bleiben.
+- Bestand (AK-70): Beim ersten Nachtlauf je Postfach werden bereits `deleted` gesetzte Mails, die noch in einem anderen Ordner außer Papierkorb/Spam liegen, über `add_location` des Registers mit derselben `id` reaktiviert (Fundort im Fundordner). Der Marker liegt in `alice.mail_import_state` (`reactivate-archived:<archive_key>`), er wird erst nach einem vollständigen Durchlauf gesetzt; bei einem Fehler versucht es der nächste Nachtlauf erneut. Ergebnis in der Zusammenfassung unter `reactivation`.
+- Import und Abgleich-Ebene 5 lesen weiterhin nur `INBOX` und Gesendet; Mails in anderen Ordnern, die nie importiert waren, werden weder importiert noch als Lücke gemeldet (AK-71, per Test belegt).
+
+**Annahmen:** Keine Schemaänderung nötig (Tabelle `mail_import_state` existiert). Eine reaktivierte Mail hat danach ihren Fundort im Archiv-Ordner statt in `INBOX`. AK-72 ist der Live-Test des Menschen nach dem Deploy. PROJ-124 (Anhänge folgen ihrer Mail) ist nicht Teil davon.
+
+**Deploy:** `alice-mail-import` neu bauen. Optional `MAIL_TRASH_FOLDER_NAMES`/`MAIL_SPAM_FOLDER_NAMES` in der `.env` setzen, falls der Server keine IMAP-Kennzeichnung liefert und die Ordner anders heißen.

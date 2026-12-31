@@ -70,8 +70,9 @@ class FakeImapServer:
         self.drop_after_fetches: int | None = None
         self.fetch_count = 0
         self.down = False
+        self.unreadable: set[str] = set()  # listed folders whose EXAMINE fails
         for name, special in (("INBOX", ""), ("Gesendet", "\\Sent"), ("Spam", "\\Junk"), ("Papierkorb", "\\Trash"),
-                              ("Entwürfe", "\\Drafts"), ("Archiv", "")):
+                              ("Entwuerfe", "\\Drafts"), ("Archiv", "")):
             self.folders[name] = Folder(name, special)
         server = self
 
@@ -195,7 +196,7 @@ class FakeImapServer:
                     self.violations.append(f"SELECT {name}")
                 with self.lock:
                     f = self.folders.get(name)
-                    if f is None:
+                    if f is None or name in self.unreadable:
                         w.write(f"{tag} NO no such folder\r\n".encode())
                         continue
                     selected = f

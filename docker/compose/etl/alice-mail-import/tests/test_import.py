@@ -19,7 +19,7 @@ async def test_inbox_and_sent_only_read_only(env):  # AK-1, AK-4, AK-27
         env.imap.add("INBOX", _mail(i), NOV1, flags=["\\Flagged"] if i == 0 else [])
     for i in range(2):
         env.imap.add("Gesendet", _mail(i, "Gesendet"), NOV1, flags=["\\Seen"])
-    for folder in ("Spam", "Papierkorb", "Entwürfe", "Archiv"):
+    for folder in ("Spam", "Papierkorb", "Entwuerfe", "Archiv"):
         env.imap.add(folder, _mail(9, folder), NOV1)
     before = env.imap.flags()
     mb = await env.add_mailbox()
