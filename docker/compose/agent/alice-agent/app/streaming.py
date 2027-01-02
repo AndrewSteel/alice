@@ -656,10 +656,12 @@ async def stream_chat(
     fallback_used = False
     found: list[str] = []
     # PROJ-151: search duty for questions about own data, references/sources of the hits
-    force_search = archive_access and not (
-        (lists is not None and lists.halt_tools) or (calendar is not None and calendar.halt_tools)
-    ) and answer_quality.needs_search(user_message)
-    search_state = answer_quality.SearchState({t["function"]["name"] for t in base_tools})
+    search_allowed = archive_access and not (
+        (lists is not None and lists.halt_tools) or (calendar is not None and calendar.halt_tools))
+    # PROJ-190: requests for pictures go straight to the image search (first round, duty)
+    image_mode = answer_quality.image_request(user_message, history) if search_allowed else None
+    force_search = search_allowed and (image_mode is not None or answer_quality.needs_search(user_message))
+    search_state = answer_quality.SearchState({t["function"]["name"] for t in base_tools}, image_mode)
     book = answer_quality.SourceBook()
     markers = answer_quality.MarkerFilter()
     terms = answer_quality.user_terms(user_message) if archive_access else []
@@ -1039,6 +1041,17 @@ async def stream_chat(
                 else:
                     result = await tools.execute_tool(tool_name, args, user_id, client,
                                                       archive_access=archive_access)
+                if tool_name == answer_quality.IMAGE_TOOL and archive_access:
+                    # PROJ-190: exactly one second try with the location as search text, notes for the LLM
+                    retried = False
+                    retry_args = answer_quality.image_retry_args(args, result)
+                    if retry_args:
+                        retry_result = await tools.execute_tool(
+                            tool_name, retry_args, user_id, client, archive_access=archive_access)
+                        if "error" not in retry_result and answer_quality.has_hits(retry_result):
+                            result, retried = retry_result, True
+                    answer_quality.annotate_image_result(result, retried=retried)
+                    search_state.record(tool_name, result)
                 if tool_name in answer_quality.SOURCE_TOOLS and "error" not in result:
                     # PROJ-151: also search with the user's own terms when the LLM paraphrased them
                     if (tool_name in answer_quality.TEXT_SEARCH_TOOLS and
