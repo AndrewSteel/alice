@@ -88,6 +88,116 @@ def needs_search(message: str) -> bool:
 
 
 # --------------------------------------------------------------------------------------------------------------
+# PROJ-190: requests for pictures go straight to the image search
+# --------------------------------------------------------------------------------------------------------------
+IMAGE_TOOL = "search_images"
+FOLLOWUP_MAX_WORDS = 8
+
+# "Bild"/"Foto"/... as a word or as the end of a compound ("Urlaubsfotos"); not Bildschirm, Bilderrahmen, Bildung,
+# Fotovoltaik, Fotograf (nothing may follow the stem except the plural ending).
+_IMAGE_WORD = re.compile(
+    r"\w*(?:bild|bilder|bildern|bildes|foto|fotos|aufnahme|aufnahmen|schnappschuss|schnappschuesse)\b|"
+    r"\b(?:photos?|pictures?|images?|pics?|snapshots?)\b"
+)
+# Orders that merely mention a picture (devices, lists, timers, calendar entries, creating a picture): no image search.
+_ORDER = re.compile(
+    r"\bschalte|\bdimm|\bmach\b.*\b(an|aus|auf|zu)\b|turn (on|off)|switch (on|off)|\bsetz\b.*\bauf die\b|"
+    r"\bauf die \w*liste|einkaufsliste|todo-?liste|shopping list|to (my|the) \w*\s?list|"
+    r"\btimer\b|wecker|stoppuhr|erinner\w* mich|remind me|"
+    r"termin\w* (eintragen|anlegen|erstellen|verschieb)|\btrag\b.*\bein\b|\bin (den|meinen) kalender|"
+    r"(add|put)\b.*\b(calendar|appointment)|"
+    r"\bmale\b|\bzeichne|\bdraw\b|\bpaint\b|(erstell|generier)\w* (mir )?(ein |eine )?(bild|foto)|"
+    r"(create|generate|make) (me )?an? (image|picture|photo)"
+)
+
+
+def _is_order(text: str, message: str) -> bool:
+    return (bool(_ORDER.search(text)) or mcp_guard.is_confirmation(message) or is_pleasantry(text)
+            or fixed_reply.is_speech_order(message))
+
+
+def _base_kind(message: str) -> str | None:
+    """`image` / `mixed` for a message with a picture word (None for orders and everything else)."""
+    text = fold((message or "").strip())
+    if not text or not _IMAGE_WORD.search(text) or _is_order(text, message):
+        return None
+    return "mixed" if _OWN_DATA.search(text) else "image"
+
+
+# Shapes of a real follow-up: "Und aus Peking?", "Und 2023?", "Mehr davon", "Noch mehr", "And from X?", "More".
+_FOLLOWUP_SHAPE = re.compile(
+    r"^\s*(?:und|and)\s+(?:aus|von|vom|in|im|am|auf|bei|fuer|nach|from|at|for|of|during)\b|"
+    r"^\s*(?:und|and)\s+(?:19|20)\d\d\b|"
+    r"^\s*(?:und\s+)?(?:letzte[sn]?|vorletzte[sn]?|diese[sn]?|last|this)\s+(?:jahr|monat|woche|sommer|winter|year|month|week|summer)\b|"
+    r"^\s*(?:noch\s+)?(?:mehr|weitere|more|others?)\b(?:\s+(?:davon|bilder|fotos|of\s+(?:them|those)|images|photos|pictures))?\s*[?!.]*\s*$|"
+    r"^\s*(?:zeig\w*\s+(?:mir\s+)?)?(?:noch\s+)?(?:mehr|weitere)\s+(?:davon|bilder|fotos)\b|"
+    r"^\s*(?:show|any)\s+(?:me\s+)?more\b"
+)
+
+
+def _followup_candidate(message: str) -> bool:
+    text = fold((message or "").strip())
+    if not text or len(text.split()) > FOLLOWUP_MAX_WORDS or _IMAGE_WORD.search(text):
+        return False
+    if _is_order(text, message) or _OWN_DATA.search(text) or _NOT_OWN_DATA.search(text):
+        return False
+    return bool(_FOLLOWUP_SHAPE.search(text))    # only real follow-up shapes; other questions change the topic
+
+
+def image_request(message: str, history: list[dict] | None = None) -> str | None:
+    """PROJ-190: `image` (clear picture request), `mixed` (picture and archive word), `followup` (short question
+    right after a picture request) or None. No LLM. The follow-up chain runs back through the user messages of the
+    history: follow-ups only, up to a clear picture request; anything else in between breaks it (AK-9)."""
+    kind = _base_kind(message)
+    if kind:
+        return kind
+    if not _followup_candidate(message):
+        return None
+    earlier = [m.get("content") for m in (history or []) if isinstance(m, dict) and m.get("role") == "user"]
+    for previous in reversed(earlier):    # unreadable or empty history: no follow-up (EC-4)
+        if not isinstance(previous, str):
+            return None
+        if _base_kind(previous) == "image":
+            return "followup"
+        if not _followup_candidate(previous):
+            return None
+    return None
+
+
+def image_retry_args(args: dict[str, Any], result: dict[str, Any]) -> dict[str, Any] | None:
+    """PROJ-190 AK-13: arguments of the one second try when an image search with a location found nothing:
+    the location becomes part of the search text; period, sort order and count stay."""
+    location = str(args.get("location") or "").strip()
+    if not location or "error" in result or has_hits(result):
+        return None
+    query = " ".join(p for p in (location, str(args.get("query") or "").strip()) if p)
+    retry = {k: v for k, v in args.items() if k not in ("location", "query")}
+    retry["query"] = query
+    return retry
+
+
+IMAGE_NOTE_NO_HITS = ("No matching images were found. Say so plainly in the user's language and name what was "
+                      "searched (location, search text, period). Do not search other stores.")
+IMAGE_NOTE_ERROR = ("The image search is currently not available. Say so in the user's language; do not say that "
+                    "nothing was found.")
+IMAGE_NOTE_RETRY = ("These images were found by image description, not by the location of the shot (the location "
+                    "was searched as text). Tell the user this in their language and do not claim the images were "
+                    "taken at that place.")
+
+
+def annotate_image_result(result: dict[str, Any], *, retried: bool) -> None:
+    """Instruction for the LLM in the result itself (in place)."""
+    if "error" in result:
+        result["note"] = IMAGE_NOTE_ERROR
+    elif has_hits(result):
+        if retried:
+            result["match_basis"] = "image_description_not_location"
+            result["note"] = IMAGE_NOTE_RETRY
+    else:
+        result["note"] = IMAGE_NOTE_NO_HITS
+
+
+# --------------------------------------------------------------------------------------------------------------
 # Search stores
 # --------------------------------------------------------------------------------------------------------------
 STORE_TOOLS: dict[str, tuple[str, ...]] = {
@@ -127,15 +237,35 @@ def has_hits(result: dict[str, Any]) -> bool:
 
 
 class SearchState:
-    """Which stores were searched in this request, whether anything was found or a search failed."""
+    """Which stores were searched in this request, whether anything was found or a search failed.
+    `image_mode` (PROJ-190): None, `image`, `mixed` or `followup` (see `image_request`)."""
 
-    def __init__(self, available_tools: set[str]) -> None:
+    def __init__(self, available_tools: set[str], image_mode: str | None = None) -> None:
         self.stores = {s for s, names in STORE_TOOLS.items() if any(n in available_tools for n in names)}
+        self.image_mode = image_mode if IMAGE_TOOL in available_tools else None
+        if self.image_mode == "image":
+            self.stores = set()
+        if self.image_mode:
+            self.stores.add("images")
         self.searched: set[str] = set()
         self.found = False
         self.failed = False
+        self.image_empty = False
 
     def record(self, tool: str, result: dict[str, Any]) -> None:
+        if tool == IMAGE_TOOL:
+            if not self.image_mode:
+                return
+            if "error" in result:
+                self.failed = True
+                return
+            self.searched.add("images")
+            if has_hits(result) or (result.get("total") or 0) > 0:
+                if self.image_mode != "mixed":    # mixed: picture hits do not end the search (AK-11)
+                    self.found = True
+            else:
+                self.image_empty = True
+            return
         store = store_of(tool)
         if store is None:
             return
@@ -146,14 +276,23 @@ class SearchState:
         if has_hits(result):
             self.found = True
 
+    @staticmethod
+    def _tools_of(store: str) -> tuple[str, ...]:
+        return (IMAGE_TOOL,) if store == "images" else STORE_TOOLS[store]
+
     def missing_tools(self, available: set[str]) -> list[str]:
         """Tools of the stores not searched yet — while nothing was found and no search failed (AK-6, EC-1)."""
-        if self.found or self.failed:
+        if self.found or self.failed or self.image_mode == "image":
             return []
-        return [t for s in sorted(self.stores - self.searched) for t in STORE_TOOLS[s] if t in available]
+        if self.image_mode == "followup" and self.image_empty:    # AK-15: nothing else is forced
+            return []
+        return [t for s in sorted(self.stores - self.searched) for t in self._tools_of(s) if t in available]
 
     def first_round_tools(self, available: set[str]) -> list[str]:
-        return [t for names in STORE_TOOLS.values() for t in names if t in available]
+        if self.image_mode == "image":
+            return [IMAGE_TOOL]
+        names = [t for names in STORE_TOOLS.values() for t in names if t in available]
+        return names + [IMAGE_TOOL] if self.image_mode else names
 
 
 # --------------------------------------------------------------------------------------------------------------

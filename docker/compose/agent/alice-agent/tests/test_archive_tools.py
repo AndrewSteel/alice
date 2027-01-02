@@ -62,7 +62,8 @@ def test_every_archive_tool_goes_to_the_new_service(monkeypatch):
     rounds = [[{"choices": [{"delta": {"tool_calls": [
         {"index": i, "id": f"c{i}", "type": "function", "function": {"name": n, "arguments": json.dumps(a)}}
         for i, (n, a) in enumerate(calls)]}, "finish_reason": "tool_calls"}]}], _text_round("Fertig.")]
-    results = {"search_documents": DOC_RESULT, "query_bookings": {"kind": "booking", "mode": "summary",
+    results = {"search_documents": DOC_RESULT, "search_images": {"kind": "image", "results": [{"source_id": "img000000001"}], "count": 1},
+                   "query_bookings": {"kind": "booking", "mode": "summary",
                "totals": [{"currency": "EUR", "sum": "-150.30", "count": 3}]}}
     events = _run(monkeypatch, rounds, results)
     assert _ArchiveClient.posts == [
