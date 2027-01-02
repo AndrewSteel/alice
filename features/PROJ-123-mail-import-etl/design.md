@@ -201,3 +201,8 @@ Deploy-Schritte für den Menschen:
 **Annahmen:** Keine Schemaänderung nötig (Tabelle `mail_import_state` existiert). Eine reaktivierte Mail hat danach ihren Fundort im Archiv-Ordner statt in `INBOX`. AK-72 ist der Live-Test des Menschen nach dem Deploy. PROJ-124 (Anhänge folgen ihrer Mail) ist nicht Teil davon.
 
 **Deploy:** `alice-mail-import` neu bauen. Optional `MAIL_TRASH_FOLDER_NAMES`/`MAIL_SPAM_FOLDER_NAMES` in der `.env` setzen, falls der Server keine IMAP-Kennzeichnung liefert und die Ordner anders heißen.
+
+### Deployment Erweiterung 2026-12-30 (2026-12-31)
+
+- `alice-mail-import` neu gebaut, der Container läuft seit 2026-12-31 12:49 UTC mit der Erweiterung.
+- **Offen:** Ergebnis von `reactivation` und `removal` im Nachtlauf sowie AK-72. Die Prüfung wartet, bis der Rückstand durch ein neues großes DMS-Verzeichnis abgearbeitet ist (Stand 2027-01-02). Bis dahin wird PROJ-124 nicht ausgerollt.
