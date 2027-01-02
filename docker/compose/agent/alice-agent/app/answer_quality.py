@@ -124,11 +124,24 @@ def _base_kind(message: str) -> str | None:
     return "mixed" if _OWN_DATA.search(text) else "image"
 
 
+# Shapes of a real follow-up: "Und aus Peking?", "Und 2023?", "Mehr davon", "Noch mehr", "And from X?", "More".
+_FOLLOWUP_SHAPE = re.compile(
+    r"^\s*(?:und|and)\s+(?:aus|von|vom|in|im|am|auf|bei|fuer|nach|from|at|for|of|during)\b|"
+    r"^\s*(?:und|and)\s+(?:19|20)\d\d\b|"
+    r"^\s*(?:und\s+)?(?:letzte[sn]?|vorletzte[sn]?|diese[sn]?|last|this)\s+(?:jahr|monat|woche|sommer|winter|year|month|week|summer)\b|"
+    r"^\s*(?:noch\s+)?(?:mehr|weitere|more|others?)\b(?:\s+(?:davon|bilder|fotos|of\s+(?:them|those)|images|photos|pictures))?\s*[?!.]*\s*$|"
+    r"^\s*(?:zeig\w*\s+(?:mir\s+)?)?(?:noch\s+)?(?:mehr|weitere)\s+(?:davon|bilder|fotos)\b|"
+    r"^\s*(?:show|any)\s+(?:me\s+)?more\b"
+)
+
+
 def _followup_candidate(message: str) -> bool:
     text = fold((message or "").strip())
     if not text or len(text.split()) > FOLLOWUP_MAX_WORDS or _IMAGE_WORD.search(text):
         return False
-    return not (_is_order(text, message) or _OWN_DATA.search(text) or _NOT_OWN_DATA.search(text))
+    if _is_order(text, message) or _OWN_DATA.search(text) or _NOT_OWN_DATA.search(text):
+        return False
+    return bool(_FOLLOWUP_SHAPE.search(text))    # only real follow-up shapes; other questions change the topic
 
 
 def image_request(message: str, history: list[dict] | None = None) -> str | None:

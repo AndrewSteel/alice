@@ -80,6 +80,23 @@ def test_followup_rules_do_not_apply_to_other_topics(text):
     assert aq.image_request(text, [u("Zeige mir 3 Bilder aus Shanghai"), a("...")]) is None
 
 
+@pytest.mark.parametrize("text", ["Wie wird das Wetter?", "Wie spaet ist es?", "Wer ist der Bundeskanzler?"])
+def test_other_topic_question_is_no_followup(text):
+    assert aq.image_request(text, [u("Zeige mir 3 Bilder aus Shanghai"), a("...")]) is None
+
+
+def test_weather_in_between_breaks_chain():
+    h = [u("Zeige mir 3 Bilder aus Shanghai"), a("x"), u("Wie wird das Wetter?"), a("y")]
+    assert aq.image_request("Und aus Peking?", h) is None
+
+
+def test_more_english_followups():
+    h = [u("Show me pictures from Shanghai"), a("x")]
+    assert aq.image_request("And from Beijing?", h) == "followup"
+    assert aq.image_request("More", h) == "followup"
+    assert aq.image_request("Noch mehr", h) == "followup"
+
+
 def test_topic_change_or_new_conversation_breaks_followup():
     assert aq.image_request("Und aus Peking?", []) is None
     assert aq.image_request("Und aus Peking?", [u("Zeige mir Bilder aus Shanghai"), a("x"),
