@@ -150,3 +150,57 @@ Deploy-Schritte für den Menschen:
 - Zwei Mails aus 08/2014 „Mail nicht zerlegbar“ (PROJ-123, AK-42): bereits beim Absender kaputt (abgeschnittene bzw. fehlende Multipart-Boundary). Rohmail liegt unverändert im Archiv, korrektes Verhalten.
 - Die archivierten `.eml` sind für einen Standard-Parser lesbar (7.559 geprüft). Mails mit Anhängen enthalten statt der Binärdaten Verweise `message/external-body; access-type=local-file` (RFC 2017). Thunderbird löst diese Verweise nicht auf und zeigt den Anhang nicht an; die Datei liegt unter `<id>.attachments/`.
 - Ebene 1 meldete im Abgleich 6 (nicht im Nachtlauf davor) 593 `file_missing` unter `/mnt/nas/pictures/{Backup,Bilder}`: dort tatsächlich entfernte Bilddateien, betrifft PROJ-116, nicht PROJ-124. Bereinigung durch den nächsten Nachtlauf der Datei-Erkennung (20-%-Grenze beachten).
+
+## Erweiterung 2026-12-30: Anhänge folgen ihrer gelöschten Mail (Issue #143)
+
+**Ersetzt:** Abschnitt C.4 „Löschen“ (Anhang bleibt aktiv, AK-30) und die Zeile AK-30–33 im Testplan. Alles andere gilt unverändert.
+
+### Betroffene Bausteine
+```
+alice-mail-import (Schleife „Anhänge“, attachments.py)
++-- NEU Schritt „Löschen folgen“ je Takt: gelöschte Mail → Archiv-Fundorte ihrer Anhangs-Quellen entfernen;
+|   zurückgeholte Mail → Archiv-Fundorte wieder setzen
++-- Auswahl der fälligen Mails: gelöschte Mails werden nicht mehr registriert (AK-31)
++-- Ebene 7 (Abgleich): gelöschte Mails und ihre Anhänge sind keine Lücke (AK-56)
+PostgreSQL: mail_attachment_mails bekommt `detached_at` (Archiv-Fundorte dieser Mail sind entfernt)
+```
+Unverändert: Register (`alice-source-registry`), Datei-Erkennung, Folgestufen, Nachtlauf von PROJ-123, Neuaufbau (`alice-etl-rebuild`), Frontend, nginx. Keine neuen Variablen.
+
+### Idee
+Der Archivpfad einer Anhangsdatei ist ein ganz normaler Fundort im Register. Das Register setzt eine Quelle **automatisch `deleted`, wenn kein Fundort mehr vorhanden ist**, und wieder aktiv, sobald ein Fundort hinzukommt (PROJ-115/116). PROJ-124 muss deshalb nur die Archivpfade der Mail-Anhänge entfernen bzw. wieder setzen. Die Ausnahmen ergeben sich von selbst:
+- Anhang an zwei Mails → zwei Archivpfade, die zweite Mail hält die Quelle aktiv (AK-49).
+- Fundort in einem DMS-Ordner → bleibt Fundort, hält die Quelle aktiv; fällt er später weg (Nachtlauf PROJ-116), ist der letzte Fundort weg und die Quelle `deleted` (AK-50).
+- DMS-Datei erscheint später → PROJ-116 registriert denselben Hash, die `deleted`-Quelle wird mit gleicher `id` aktiv (AK-51, schon vorhanden).
+- Die Markdown wandert durch das Register nach `deleted/…`, die Folgestufen räumen Datenbank, Suche und Wiki auf (AK-47/48); `.eml` und Archivdateien werden nie angefasst.
+
+### Ablauf „Löschen folgen“ (je Takt, unter dem Lock der Schleife)
+1. **Mail gelöscht** (`sources.deleted`) und `detached_at` leer → je registriertem Anhang `POST /locations/gone` mit dem Archivpfad (schon entfernt = in Ordnung), danach `detached_at` setzen. Bricht der Dienst mittendrin ab, wird der Rest beim nächsten Takt nachgeholt (EC-13).
+2. **Mail wieder aktiv** und `detached_at` gesetzt → je Anhang `POST /locations` (Fundort zurück, Quelle mit gleicher `id` wieder aktiv, erledigte Stufen bleiben, AK-52), `detached_at` leeren. Die Links der Mail nachführen macht der vorhandene Schritt (Markdown zurück am regulären Platz).
+3. **Nicht gefolgt wird**, wenn
+   - der Nachtlauf von PROJ-123 für das Postfach die Bestands-Prüfung „nur archiviert, nicht gelöscht“ noch nicht abgeschlossen hat (Status `reactivate-archived:<Postfach>`): verhindert, dass im Bestand Anhänge nur archivierter Mails entfernt werden (AK-57, AK-53). Danach gilt die Regel auch für den Bestand.
+   - die Mail durch das **Entfernen des Postfachs** gelöscht wurde: der zuletzt weggefallene Fundort der Mail gehört zu einem Postfach, das in den Settings nicht mehr existiert (nicht erst `removed_at`: das wird erst nach dem Entfernen der Fundorte gesetzt) (AK-54, EC-14: liegt die Mail noch in einem anderen Postfach, ist sie nicht gelöscht; wird sie dort später gelöscht, folgen die Anhänge). Anhänge, die schon vorher gefolgt waren, bleiben `deleted`.
+   - die 20-%-Grenze das Entfernen blockiert hat: die Mail ist dann gar nicht `deleted` (AK-55, kein eigener Code).
+4. **Registrierung:** `deleted`-Mails sind nicht mehr „fällig“ (AK-31). Wird die Mail wieder aktiv, gilt sie als fällig (nie bearbeitet) und ihre Anhänge werden registriert. Hat sie schon Anhangs-Quellen (`detached_at` gesetzt), kommen sie durch Schritt 2 zurück.
+5. **Abgleich, Ebene 7:** Mails mit `deleted` sowie Anhänge mit entfernten Archivpfaden (`detached_at`) werden nicht geprüft und nicht nachgeholt (AK-56). Der Neuaufbau (PROJ-120) gibt `deleted`-Quellen nicht frei (Bestand des Registers), die Mail-Schleife registriert gelöschte Mails nicht.
+
+### Entscheidungen
+| Entscheidung | Alternative | Abwägung |
+|---|---|---|
+| Archiv-Fundort entfernen/setzen | direkt `deleted` setzen | Register kennt die Regeln Mehrfach-Mail und DMS-Fundort schon (Fundorte zählen); keine neue Schnittstelle |
+| Zustandsabgleich je Takt statt Ereignis aus dem Nachtlauf | Aufruf aus `_remove` | deckt Bestand, Neustart (EC-13) und Zurückholen ab; Mail-Import-Nachtlauf bleibt unverändert |
+| Tor über `reactivate-archived:<Postfach>` | sofort folgen | AK-57: sonst verlieren archivierte Bestands-Mails kurz ihre Anhänge samt Wiki-Aussagen |
+| Postfach-Entfernung über „zuletzt weggefallener Fundort“ | Markierung beim Entfernen | zustandslos, gilt auch für Bestand und nach Neustart |
+
+### Tests (ersetzen AK-30–33 im Plan oben)
+AK-31, AK-32, AK-33, AK-47 bis AK-57 als Integrationstests in `tests/test_attachments.py` (Fake-IMAP, echter Registry-Code, Test-Postgres, Temp-Repo). AK-58 prüft der Mensch.
+
+### Deploy-Schritte (Ergänzung)
+Keine Migration nötig außer `sql/migrations/2026-12-31_PROJ-124_detached.sql` (eine Spalte). Nur `alice-mail-import` neu bauen.
+**Reihenfolge:** erst ausrollen, wenn im Nachtlauf von PROJ-123 `reactivation` und `removal` bestätigt sind (sonst ohne Wirkung gegen Bestands-Mails, aber Tor prüft es; trotzdem abwarten). Danach im ersten Nachtlauf: Bestand der Anhänge gelöschter Mails folgt (AK-57).
+
+### Umsetzung (Bau, 2027-01-02, #143)
+- `attachments.py`: `follow_deletion()` (je Takt vor der Registrierung) entfernt die Archiv-Fundorte der Anhangs-Quellen einer gelöschten Mail (`POST /locations/gone`) bzw. setzt sie bei einer wieder aktiven Mail zurück (`POST /locations`); `mail_attachment_mails.detached_at` merkt den Zustand. Fundorte sind für das Register die einzige Lösch-Regel, daher gelten AK-49/50/51 ohne Sonderfall.
+- `_due` und `reconcile_check` überspringen gelöschte Mails, `reconcile_repair` meldet sie als nicht repariert (AK-31, AK-56).
+- Tor: gefolgt wird erst, wenn `reactivate-archived:<Postfach>` (PROJ-123, AK-70) abgeschlossen ist (AK-57), und nicht, wenn der zuletzt weggefallene Fundort der Mail zu einem in den Settings entfernten Postfach gehört (AK-54).
+- Schema: Spalte `detached_at` (Migration `sql/migrations/2026-12-31_PROJ-124_detached.sql`, auch in `init-schema.sql`).
+- Register, Datei-Erkennung und alle anderen Dienste unverändert.

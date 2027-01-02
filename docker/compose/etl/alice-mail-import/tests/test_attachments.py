@@ -348,35 +348,222 @@ async def test_attachment_document_goes_to_extract(env):  # AK-23, AK-28 (hand-o
 
 
 # ---------------------------------------------------------------- deleting
-async def test_mail_deleted_attachment_stays(env):  # AK-30
-    await _import(env, _mail(17, [pdf("a.pdf")]))
+# ---------------------------------------------------------------- deletion follows the mail (AK-31, AK-47–57)
+async def _setup_del(env, raws, filler=9):
+    """Mails with attachments + filler mails (stay below the 20 % guard), imported, extracted, attachments
+    registered. Returns (mailbox, UIDs of the given mails)."""
+    uids = [env.imap.add("INBOX", raw, NOV1) for raw in raws]
+    for i in range(filler):
+        env.imap.add("INBOX", mails.make(f"Fueller {i}", msgid=f"<fill-{i}@example.invalid>"), NOV1)
+    mb = await env.add_mailbox()
+    await env.sync(mb)
+    await env.extract_all()
     await env.attachments.step()
-    (kid,) = await _children(env)
+    return mb, uids
+
+
+async def _night(env, rounds=1):
+    for _ in range(rounds):
+        out = await env.importer.nightly()
+        await env.attachments.step()
+    return out
+
+
+async def _kid(env, title):
+    return next(k for k in await _children(env) if k["title"] == title)
+
+
+async def test_mail_deleted_attachments_follow(env):  # AK-47, AK-48, AK-53 (archive stays)
+    mb, (u,) = await _setup_del(env, [_mail(17, [pdf("a.pdf"), pdf("b.pdf", mails.PDF2)])])
     mid = await _mail_id(env, "Mail 17")
-    archive_file = next(f for f in env.files() if f.endswith("a.pdf"))
-    data = (env.archive / archive_file).read_bytes()
-    for loc in await env.locations(mid):
-        await env.reg.remove_location(mid, {k: loc[k] for k in ("mailbox", "folder", "message_id")})
+    kids = await _children(env)
+    assert len(kids) == 2 and not any(k["deleted"] for k in kids)
+    files = env.files()
+    env.imap.remove("INBOX", u)
+    await _night(env)
     assert (await _src(env, mid))["deleted"]
-    await env.attachments.step()  # references follow the moved mail markdown
-    src = await _src(env, kid["id"])
-    assert not src["deleted"] and src["parents"] == [mid] and src["path"] == kid["path"]
-    assert (env.archive / archive_file).read_bytes() == data
+    for k in kids:
+        src = await _src(env, k["id"])
+        assert src["deleted"] and src["path"].startswith("deleted/documents/2026/11/") and src["parents"] == [mid]
+        assert (env.repo / src["path"]).is_file() and not (env.repo / k["path"]).exists()
+        assert _read(env, src["path"])[0]["deleted"]
+        assert src["stages"]["database"]["state"] == "pending"  # the stages remove the derived data (AK-48)
+    assert env.files() == files  # .eml and attachment files stay in the archive
+    # the mail references follow the moved markdowns
     mail_path = (await _src(env, mid))["path"]
-    assert mail_path.startswith("deleted/")
     _, content = env.doc(mid)
-    rel = content.split("→ [Markdown](<", 1)[1].split(">)", 1)[0]
-    assert (env.repo / posixpath.normpath(posixpath.join(posixpath.dirname(mail_path), rel))).is_file()
+    for line in content.split("## Anhänge", 1)[1].splitlines():
+        if "→ [Markdown](<" in line:
+            rel = line.split("→ [Markdown](<", 1)[1].split(">)", 1)[0]
+            assert (env.repo / posixpath.normpath(posixpath.join(posixpath.dirname(mail_path), rel))).is_file()
+    commits = env.commits()
+    await _night(env)  # nothing more happens
+    assert env.commits() == commits
 
 
-async def test_deleted_mail_still_registered(env):  # AK-31
-    await _import(env, _mail(18, [pdf("a.pdf")]))
+async def test_attachment_of_two_mails_stays_until_second_is_deleted(env):  # AK-49
+    mb, (u1, u2) = await _setup_del(env, [_mail(9, [pdf("vertrag.pdf")]), _mail(10, [pdf("vertrag_v2.pdf")])])
+    (kid,) = await _children(env)
+    env.imap.remove("INBOX", u1)
+    await _night(env)
+    assert (await _src(env, await _mail_id(env, "Mail 9")))["deleted"]
+    src = await _src(env, kid["id"])
+    assert not src["deleted"] and src["path"] == kid["path"]
+    env.imap.remove("INBOX", u2)
+    await _night(env)
+    assert (await _src(env, kid["id"]))["deleted"]
+
+
+async def test_dms_location_keeps_attachment_and_later_drop_deletes(env):  # AK-50
+    mb, (u,) = await _setup_del(env, [_mail(12, [pdf("a.pdf")])])
+    (kid,) = await _children(env)
+    await env.reg.register(kind="document", hash=_sha(mails.PDF), title="a.pdf",
+                           location={"path": "/mnt/nas/dms/a.pdf"}, complete=True)  # PROJ-116
+    env.imap.remove("INBOX", u)
+    await _night(env)
+    assert not (await _src(env, kid["id"]))["deleted"]
+    out = await env.reg.remove_location(kid["id"], {"path": "/mnt/nas/dms/a.pdf"})  # nightly run of PROJ-116
+    assert out["deleted"] is True and (await _src(env, kid["id"]))["deleted"]
+
+
+async def test_later_dms_copy_reactivates_deleted_attachment(env):  # AK-51, EC-11, EC-12
+    mb, (u,) = await _setup_del(env, [_mail(13, [pdf("a.pdf")])])
+    (kid,) = await _children(env)
+    env.imap.remove("INBOX", u)
+    await _night(env)
+    assert (await _src(env, kid["id"]))["deleted"]
+    r = await env.reg.register(kind="document", hash=_sha(mails.PDF), title="a.pdf",
+                               location={"path": "/mnt/nas/dms/a.pdf"}, complete=True)
+    assert r["id"] == kid["id"] and r["reactivated"] and not r["created"]
+    src = await _src(env, kid["id"])
+    assert not src["deleted"] and src["path"] == kid["path"]
+    await _night(env)  # the deleted mail does not take it away again
+    assert not (await _src(env, kid["id"]))["deleted"] and len(await _children(env)) == 1
+    # EC-12: a changed file is a source of its own
+    r2 = await env.reg.register(kind="document", hash=_sha(mails.PDF + b"x"), title="a.pdf",
+                                location={"path": "/mnt/nas/dms/a2.pdf"}, complete=True)
+    assert r2["created"] and r2["id"] != kid["id"]
+
+
+async def test_mail_back_from_trash_reactivates_attachments(env):  # AK-52
+    mb, (u,) = await _setup_del(env, [_mail(14, [pdf("a.pdf"), pdf("b.pdf", mails.PDF2)])])
+    mid = await _mail_id(env, "Mail 14")
+    kids = await _children(env)
+    before = {k["id"]: await env.stages(k["id"]) for k in kids}
+    mail = env.imap.remove("INBOX", u)
+    await _night(env)
+    for k in kids:
+        assert (await _src(env, k["id"]))["deleted"]
+    env.imap.add("INBOX", mail.raw, NOV1)  # back from the trash
+    await env.sync(mb)
+    await env.attachments.step()
+    assert not (await _src(env, mid))["deleted"]
+    for k in kids:
+        src = await _src(env, k["id"])
+        assert not src["deleted"] and src["path"] == k["path"] and (env.repo / k["path"]).is_file()
+        assert await env.stages(k["id"]) == before[k["id"]]  # nothing runs again
+        assert len(src["locations"]) == 1
+    assert len(await _children(env)) == 2
+    assert env.doc(mid)[0]["attachments"][0]["id"] == kids[0]["id"]
+
+
+async def test_archived_or_moved_mail_keeps_attachments(env):  # AK-53
+    mb, (u,) = await _setup_del(env, [_mail(15, [pdf("a.pdf")])])
+    (kid,) = await _children(env)
+    env.imap.move("INBOX", u, "Archiv")
+    await _night(env, 2)
+    assert not (await _src(env, await _mail_id(env, "Mail 15")))["deleted"]
+    assert not (await _src(env, kid["id"]))["deleted"]
+
+
+async def test_removed_mailbox_keeps_attachments(env):  # AK-54
+    mb, _ = await _setup_del(env, [_mail(16, [pdf("a.pdf")])], filler=2)
+    (kid,) = await _children(env)
+    async with env.pool.acquire() as con:
+        await con.execute("DELETE FROM alice.imap_mailboxes WHERE id = $1", mb["id"])
+    await _night(env, 3)
+    assert all(s["deleted"] for s in await env.sources())
+    assert not (await _src(env, kid["id"]))["deleted"] and (await _src(env, kid["id"]))["path"] == kid["path"]
+
+
+async def test_mailbox_removal_does_not_revert_earlier_deletion(env):  # AK-54 (earlier deleted stay deleted)
+    mb, (u1, u2) = await _setup_del(env, [_mail(30, [pdf("a.pdf")]), _mail(31, [pdf("b.pdf", mails.PDF2)])])
+    env.imap.remove("INBOX", u1)
+    await _night(env)
+    async with env.pool.acquire() as con:
+        await con.execute("DELETE FROM alice.imap_mailboxes WHERE id = $1", mb["id"])
+    await _night(env, 2)
+    assert (await _src(env, (await _kid(env, "a.pdf"))["id"]))["deleted"]
+    assert not (await _src(env, (await _kid(env, "b.pdf"))["id"]))["deleted"]
+
+
+async def test_blocked_removal_deletes_no_attachment(env):  # AK-55
+    mb, us = await _setup_del(env, [_mail(40, [pdf("a.pdf")]), _mail(41, [pdf("b.pdf", mails.PDF2)])], filler=2)
+    env.imap.remove("INBOX", us[0])
+    env.imap.remove("INBOX", us[1])  # 2 of 4 locations: over the 20 % guard
+    out = await _night(env)
+    assert next(iter(out["mailboxes"].values()))["removal"]["blocked"]
+    assert not any(s["deleted"] for s in await env.sources())
+    assert not any(k["deleted"] for k in await _children(env))
+    async with env.pool.acquire() as con:
+        assert await con.fetchval("SELECT count(*) FROM alice.mail_attachment_mails WHERE detached_at IS NOT NULL") == 0
+
+
+async def test_deleted_attachments_no_gap_and_no_rebuild(env):  # AK-56
+    mb, (u,) = await _setup_del(env, [_mail(42, [pdf("a.pdf")])])
+    (kid,) = await _children(env)
+    mid = await _mail_id(env, "Mail 42")
+    env.imap.remove("INBOX", u)
+    await _night(env)
+    assert (await _src(env, kid["id"]))["deleted"]
+    out = await env.attachments.reconcile_check()
+    assert not any(g["mail_id"] == mid for g in out["missing"])
+    assert (await env.attachments.reconcile_repair([mid]))[0]["repaired"] is False
+    async with env.pool.acquire() as con:  # rebuild from extract: the loop registers nothing for deleted mails
+        await con.execute("UPDATE alice.source_stages SET updated_at = NOW() WHERE source_id = $1 AND stage = 'extract'",
+                          mid)
+    await env.attachments.step()
+    await env.attachments.step()
+    assert (await _src(env, kid["id"]))["deleted"] and len(await _children(env)) == 1
+
+
+async def test_existing_deleted_mails_follow_only_after_archive_check(env):  # AK-57, AK-53
+    mb, (u_arch, u_gone) = await _setup_del(env, [_mail(50, [pdf("a.pdf")]), _mail(51, [pdf("b.pdf", mails.PDF2)])])
+    arch, gone = await _mail_id(env, "Mail 50"), await _mail_id(env, "Mail 51")
+    k_arch, k_gone = await _kid(env, "a.pdf"), await _kid(env, "b.pdf")
+    mail = env.imap.remove("INBOX", u_arch)
+    env.imap.remove("INBOX", u_gone)
+    env.settings.delete_limit_percent = 100
+    async with env.pool.acquire() as con:  # state before PROJ-123 AK-66: deleted although archived
+        locs = [dict(r) for r in await con.fetch(
+            "SELECT source_id, folder, message_id FROM alice.source_locations WHERE source_id = ANY($1)",
+            [arch, gone])]
+    await env.importer._remove((await env.locations())[0]["mailbox"], locs)
+    assert (await _src(env, arch))["deleted"] and (await _src(env, gone))["deleted"]
+    await env.attachments.step()  # no nightly run yet: nothing follows
+    assert not (await _src(env, k_arch["id"]))["deleted"] and not (await _src(env, k_gone["id"]))["deleted"]
+    env.imap.add("Archiv", mail.raw, NOV1)
+    await _night(env)  # reactivation check first, then the attachments follow
+    assert not (await _src(env, arch))["deleted"] and not (await _src(env, k_arch["id"]))["deleted"]
+    assert (await _src(env, gone))["deleted"] and (await _src(env, k_gone["id"]))["deleted"]
+
+
+async def test_deleted_mail_not_registered_until_active(env):  # AK-31
+    uid = env.imap.add("INBOX", _mail(18, [pdf("a.pdf")]), NOV1)
+    for i in range(9):
+        env.imap.add("INBOX", mails.make(f"Fueller {i}", msgid=f"<fill-{i}@example.invalid>"), NOV1)
+    mb = await env.add_mailbox()
+    await env.sync(mb)
+    await env.extract_all()
     mid = await _mail_id(env, "Mail 18")
     for loc in await env.locations(mid):
         await env.reg.remove_location(mid, {k: loc[k] for k in ("mailbox", "folder", "message_id")})
     await env.attachments.step()
-    (kid,) = await _children(env)
-    assert (await _src(env, kid["id"]))["parents"] == [mid]
+    assert await _children(env) == []
+    await env.reg.add_location(mid, {"mailbox": loc["mailbox"], "folder": loc["folder"], "uid": uid,
+                                     "message_id": loc["message_id"]})  # mail active again
+    await env.attachments.step()
+    assert [k["title"] for k in await _children(env)] == ["a.pdf"]
 
 
 # ---------------------------------------------------------------- reconciliation (level 7)
