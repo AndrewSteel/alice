@@ -152,8 +152,15 @@ async def turn_start(body: TurnStart, caller: Caller = Depends(verify)):
     except Exception as exc:  # Redis hiccup must not disable the lists
         logger.warning("pending lookup failed: %s", exc)
         pending = None
+    # PROJ-188: names of the lists this caller may see (own private + shared), so alice-agent can tell an own list
+    # ("Preisliste") from an archive question. Lists of other users never appear here.
+    try:
+        list_names = [l["name"] for l in await db.visible_lists(None if caller.is_unknown_speaker else caller.user_id)]
+    except Exception as exc:
+        logger.warning("list names lookup failed: %s", exc)
+        list_names = None
     return {"enabled": True, "reason": None, "unknown_speaker": caller.is_unknown_speaker,
-            "pending": pending}
+            "pending": pending, "list_names": list_names}
 
 
 _TOOLS = {

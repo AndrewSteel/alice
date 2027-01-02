@@ -4,7 +4,7 @@ import time
 
 import pytest
 
-from tests.conftest import ADMIN, GUEST, USER
+from tests.conftest import ADMIN, GUEST, USER, USER2
 
 pytestmark = pytest.mark.usefixtures("pool")
 NIL = "00000000-0000-0000-0000-000000000000"
@@ -89,6 +89,16 @@ async def test_turn_start(client, keys):
     assert r["enabled"] and r["unknown_speaker"]
     r = (await client.post("/internal/turn", headers=_auth(keys, USER), json={"session_id": "s", "turn": 1})).json()
     assert r["enabled"] and r["pending"] is None
+
+
+async def test_turn_start_list_names_hide_private_lists_of_others(client, keys):
+    # PROJ-188 AK-7: the names handed to alice-agent are only the lists the caller may see
+    res = await _tool(client, keys, USER, "manage_list", {"action": "create", "name": "Preisliste"})
+    assert res["status"] == "list_created"
+    mine = (await client.post("/internal/turn", headers=_auth(keys, USER), json={"session_id": "n", "turn": 1})).json()
+    other = (await client.post("/internal/turn", headers=_auth(keys, USER2), json={"session_id": "n", "turn": 1})).json()
+    assert "Preisliste" in mine["list_names"]
+    assert "Preisliste" not in other["list_names"]
 
 
 async def test_unknown_tool_404(client, keys):

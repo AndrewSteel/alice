@@ -234,6 +234,23 @@ SEARCH_ROUND_HINT = (
     "that one of them is missing."
 )
 
+# PROJ-188: an archive question with a weak trigger ("fällig", "Frist" ...) found nothing: the user's tasks are
+# queried once, and the answer says where an information comes from.
+TASK_ROUND_HINT = (
+    "The archive search found nothing. Query the user's tasks now (lists_query_items) with the words of the "
+    "question; this is the only remaining search."
+)
+TASK_ANSWER_HINT = (
+    "The archive had no hit, so the user's tasks were queried instead. Answer in the language of the user. "
+    "If a task matches, say that the information comes from the tasks (not from the archive). If the task query "
+    "returned an error, say that the tasks could not be checked. If nothing matches, say that neither the archive "
+    "nor the tasks contain anything about it."
+)
+LISTS_DOWN_HINT = (
+    "The archive had no hit. The lists service was not reachable, so the user's own lists could not be checked: "
+    "say that in the language of the user, in addition to the missing result."
+)
+
 # Hard cap per LLM round (reasoning + answer). Without it a degenerate model
 # output ran for 14 799 tokens / 93 s, read aloud sentence by sentence on the
 # Voice PE until the device was unplugged (PROJ-87 live test 2026-10-05).
@@ -660,7 +677,12 @@ async def stream_chat(
         (lists is not None and lists.halt_tools) or (calendar is not None and calendar.halt_tools))
     # PROJ-190: requests for pictures go straight to the image search (first round, duty)
     image_mode = answer_quality.image_request(user_message, history) if search_allowed else None
-    force_search = search_allowed and (image_mode is not None or answer_quality.needs_search(user_message))
+    force_search = search_allowed and (image_mode is not None or answer_quality.needs_search(user_message)
+                                       or (lists is not None and lists.intent == "archive"))
+    # PROJ-188: one forced query of the tasks after an empty archive (only while the lists are usable)
+    task_pending = bool(search_allowed and lists is not None and lists.enabled and lists.task_fallback)
+    task_round_done = False
+    answer_hint: str | None = None
     search_state = answer_quality.SearchState({t["function"]["name"] for t in base_tools}, image_mode)
     book = answer_quality.SourceBook()
     markers = answer_quality.MarkerFilter()
@@ -732,6 +754,22 @@ async def stream_chat(
                     tool_choice = "required"
                     duty = "search"
                     payload["messages"] = messages + [{"role": "user", "content": SEARCH_ROUND_HINT}]
+            task_round = False
+            if (force_search and rounds > 1 and rounds <= MAX_TOOL_ROUNDS and tool_choice != "required"
+                    and not search_state.found and not search_state.failed and search_state.searched
+                    and not search_state.missing_tools({t["function"]["name"] for t in base_tools})):
+                # the archive is searched completely and empty (EC-2: a failed search never gets here)
+                if task_pending and not task_round_done and not lists.halt_tools:
+                    task_round = task_round_done = True
+                    round_tool_list = [t for t in lists_tools.schema() if t["function"]["name"] == "lists_query_items"]
+                    tool_choice = "required"
+                    duty = "tasks"
+                    payload["messages"] = messages + [{"role": "user", "content": TASK_ROUND_HINT}]
+                    answer_hint = TASK_ANSWER_HINT
+                elif lists is not None and lists.lists_down and answer_hint is None:
+                    answer_hint = LISTS_DOWN_HINT
+            if answer_hint and not task_round and rounds <= MAX_TOOL_ROUNDS and tool_choice != "required":
+                payload["messages"] = messages + [{"role": "user", "content": answer_hint}]
             fallback_round = fallback_pending is not None
             if fallback_round:
                 # PROJ-165 AK-1: one fallback round — same messages, all tools of the role, no duty, no thinking
@@ -1033,7 +1071,7 @@ async def stream_chat(
                     result = await lists_tools.execute(tool_name, args, client, lists, calendar)
                     # PROJ-106: same template approach as the calendar.
                     reply = lists_replies.compose(result, lists.lang, lists.channel)
-                    if reply is not None:
+                    if reply is not None and not task_round:    # PROJ-188: the LLM words the task answer
                         template_replies.append(reply)
                         round_terminal = round_terminal and lists_replies.is_terminal(result)
                 elif mcp_view and mcp_view.owns(tool_name):

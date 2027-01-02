@@ -581,6 +581,8 @@ async def stream_chat_endpoint(
                             lists_client, raw_token, session_id, turn_no, source,
                         )
                     lists_turn.lang = (profile.get("preferences") or {}).get("sprache") or "de"
+                    # PROJ-188: list or archive, decided with the user's own lists
+                    lists_kind = lists_tools.refine_kind(lists_turn, user_message, lists_kind, lists_open, archive_ok)
                     lists_tools.prepare(lists_turn, user_message, lists_kind, lists_open)
                     if lists_turn.prompt_lines:
                         llm_system_prompt += "\n" + "\n".join(lists_turn.prompt_lines)

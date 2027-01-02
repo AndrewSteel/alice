@@ -29,7 +29,7 @@ from typing import Any
 
 import httpx
 
-from . import calendar_tools
+from . import calendar_tools, list_intent
 
 logger = logging.getLogger("alice-agent.lists")
 
@@ -72,6 +72,12 @@ class ListsTurn:
     lang: str = "de"
     force_tool: list[str] | None = None
     halt_tools: bool = False
+    # PROJ-188: names of the lists visible to the user (None = lists service not readable) and the decision
+    # list or archive made with them (see list_intent)
+    list_names: list[str] | None = None
+    intent: str | None = None          # "lists" | "archive" | None
+    task_fallback: bool = False        # archive question with a weak trigger: check the tasks after an empty archive
+    lists_down: bool = False           # "...liste" judged without the own lists (EC-1)
     # The user's message is an explicit "yes" — the only case in which a
     # delete is confirmed (server-side guard, not left to the model).
     affirmed: bool = False
@@ -137,6 +143,7 @@ def classify(message: str, open_question: tuple[str, str] | None = None) -> str 
         return None
     if calendar_tools.is_explicit_calendar_intent(msg):
         return "calendar"
+    msg = list_intent.strip_verb(msg)[0]    # PROJ-188: the verb "Liste"/"list" is no list trigger
     if _LISTS_INTENT_RE.search(msg):
         return "lists"
     if _AGENDA_RE.search(msg):
@@ -286,6 +293,8 @@ async def start_turn(client: httpx.AsyncClient, token: str, session_id: str, tur
     if data.get("enabled"):
         lt.enabled = True
         lt.unknown_speaker = bool(data.get("unknown_speaker"))
+        names = data.get("list_names")
+        lt.list_names = [n for n in names if isinstance(n, str)] if isinstance(names, list) else None
         lt.prompt_lines = (_PROMPT_ENABLED + (_PROMPT_UNKNOWN_SPEAKER if lt.unknown_speaker else [])
                            + _pending_lines(data.get("pending")))
     else:
@@ -294,10 +303,27 @@ async def start_turn(client: httpx.AsyncClient, token: str, session_id: str, tur
     return lt
 
 
+def refine_kind(lt: ListsTurn, message: str, kind: str | None, open_question: tuple[str, str] | None,
+                archive_access: bool) -> str | None:
+    """PROJ-188: list or archive? Returns the (possibly changed) kind and sets the intent on the turn.
+    Works also when the lists are not usable (names unknown): a question for the archive must not be declined
+    with a lists notice."""
+    intent = list_intent.decide(message, lt.list_names, old_kind=kind, open_question=open_question is not None,
+                                archive_access=archive_access)
+    lt.intent = intent.target
+    if intent.target == "archive":
+        lt.task_fallback = intent.weak and lt.enabled
+        lt.lists_down = intent.lists_down and not lt.enabled
+        return None if kind in ("lists", "lists_soft", "agenda") else kind
+    if intent.target == "lists" and kind is None:
+        return "lists"
+    return kind
+
+
 def prepare(lt: ListsTurn, message: str, kind: str | None, open_question: tuple[str, str] | None) -> None:
     lt.affirmed = bool(_AFFIRMATIVE_RE.match(message or ""))
     if lt.enabled:
-        lt.force_tool = force_decision(message, kind, open_question)
+        lt.force_tool = force_decision(list_intent.strip_verb(message)[0], kind, open_question)
 
 
 # ---------------------------------------------------------------------------
