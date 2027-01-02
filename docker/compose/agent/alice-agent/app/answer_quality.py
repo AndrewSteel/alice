@@ -124,9 +124,14 @@ def _base_kind(message: str) -> str | None:
     return "mixed" if _OWN_DATA.search(text) else "image"
 
 
-# Shapes of a real follow-up: "Und aus Peking?", "Und 2023?", "Mehr davon", "Noch mehr", "And from X?", "More".
+# Shapes of a real follow-up: "Und aus Peking?", "Und 3 aus Peking", "Und 2023?", "Mehr davon", "Noch mehr",
+# "And from X?", "More". A count ("3", "drei", "noch 3") may stand before the preposition, also without "und".
+_COUNT = (r"(?:\d{1,3}|ein(?:e[sn]?|s)?|zwei|drei|vier|fuenf|sechs|sieben|acht|neun|zehn|"
+          r"one|two|three|four|five|six|seven|eight|nine|ten)")
+_PREPOSITION = r"(?:aus|von|vom|in|im|am|auf|bei|fuer|nach|from|at|for|of|during)\b"
 _FOLLOWUP_SHAPE = re.compile(
-    r"^\s*(?:und|and)\s+(?:aus|von|vom|in|im|am|auf|bei|fuer|nach|from|at|for|of|during)\b|"
+    rf"^\s*(?:und|and)\s+(?:noch\s+)?(?:{_COUNT}\s+(?:(?:weitere|more)\s+)?)?{_PREPOSITION}|"
+    rf"^\s*(?:noch\s+)?{_COUNT}\s+(?:(?:weitere|more)\s+)?{_PREPOSITION}|"
     r"^\s*(?:und|and)\s+(?:19|20)\d\d\b|"
     r"^\s*(?:und\s+)?(?:letzte[sn]?|vorletzte[sn]?|diese[sn]?|last|this)\s+(?:jahr|monat|woche|sommer|winter|year|month|week|summer)\b|"
     r"^\s*(?:noch\s+)?(?:mehr|weitere|more|others?)\b(?:\s+(?:davon|bilder|fotos|of\s+(?:them|those)|images|photos|pictures))?\s*[?!.]*\s*$|"

@@ -80,6 +80,20 @@ def test_followup_rules_do_not_apply_to_other_topics(text):
     assert aq.image_request(text, [u("Zeige mir 3 Bilder aus Shanghai"), a("...")]) is None
 
 
+@pytest.mark.parametrize("text", ["Und 3 aus Peking.", "Und drei aus Peking", "3 aus Peking", "Und noch 3 aus Peking",
+                                  "Noch fünf aus Peking", "Und 3 weitere aus Peking", "And 3 from Beijing",
+                                  "And three more from Beijing"])
+def test_followup_with_a_count(text):
+    assert aq.image_request(text, [u("Zeige mir 3 Bilder aus Hongkong."), a("...")]) == "followup"
+    assert aq.image_request(text, []) is None
+
+
+@pytest.mark.parametrize("text", ["Und 3 Eier auf die Einkaufsliste", "Und 3 Rechnungen aus Peking",
+                                  "Und 3 Grad mehr", "3 Eier", "Was sind 3 aus 49?"])
+def test_count_without_followup_shape_is_no_followup(text):
+    assert aq.image_request(text, [u("Zeige mir 3 Bilder aus Hongkong."), a("...")]) is None
+
+
 @pytest.mark.parametrize("text", ["Wie wird das Wetter?", "Wie spaet ist es?", "Wer ist der Bundeskanzler?"])
 def test_other_topic_question_is_no_followup(text):
     assert aq.image_request(text, [u("Zeige mir 3 Bilder aus Shanghai"), a("...")]) is None

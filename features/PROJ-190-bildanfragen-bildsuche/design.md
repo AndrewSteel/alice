@@ -47,4 +47,4 @@ Streaming (erste Runde, Treffer, gemischt, zweiter Versuch, leer, Fehler, Gast).
 - **AK-21 bestanden:** „Zeige mir Bilder vom Eiffelturm“.
 - **AK-22 bestanden:** Frage zur Stromrechnung wie bisher, ohne Bildsuche.
 
-**Befund aus dem Alltag (offen):** „Und 3 aus Peking.“ nach „Zeige mir 3 Bilder aus Hongkong.“ wird nicht als Folgefrage erkannt, weil `_FOLLOWUP_SHAPE` in `answer_quality.py` keine Anzahl zwischen „Und“ und „aus“ zulässt. Die erste Runde bietet dann die Bildsuche nicht an, die Bilder kommen erst nach den anderen Suchen. Gleiches gilt für „Und drei aus …“, „3 aus …“, „Und noch 3 aus …“ und „And 3 from …“.
+**Nachbesserung 2027-01-02:** „Und 3 aus Peking.“ nach „Zeige mir 3 Bilder aus Hongkong.“ galt nicht als Folgefrage, weil das Muster keine Anzahl vor „aus“ zuließ. Die erste Runde bot die Bildsuche deshalb nicht an. `_FOLLOWUP_SHAPE` in `answer_quality.py` erlaubt jetzt eine Anzahl (Ziffern oder Zahlwort bis zehn, auch mit „noch“/„weitere“/„more“, auch ohne „Und“), Tests ergänzt.
