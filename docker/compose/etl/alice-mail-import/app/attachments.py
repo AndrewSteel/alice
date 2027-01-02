@@ -122,7 +122,7 @@ class AttachmentWorker:
         self.last_tick = time.monotonic()
         self.paused_reason = ""
         self.stats = {"mails": 0, "registered": 0, "new_sources": 0, "not_processed": 0, "links_written": 0,
-                      "links_failed": 0, "paused_mails": 0}
+                      "links_failed": 0, "paused_mails": 0, "detached": 0, "reattached": 0}
 
     # ================================================================ loop
     async def run(self) -> None:
@@ -169,6 +169,7 @@ class AttachmentWorker:
         started = datetime.now(timezone.utc)
         try:
             exts = await self._ready()
+            followed_del = await self.follow_deletion()
             mails = await self._due(self.s.attachment_batch_size, sorted(exts))
             batch = len(mails) > self.s.batch_threshold
             counter: Counter = Counter()
@@ -190,7 +191,7 @@ class AttachmentWorker:
         except Paused as exc:
             self._pause(str(exc))
             return 0
-        return len(mails) + followed
+        return len(mails) + followed + followed_del
 
     async def _due(self, limit: int, recognised: list[str]) -> list[dict]:
         """Mails whose extract finished after their attachments were handled, and mails with an attachment
@@ -204,7 +205,7 @@ class AttachmentWorker:
                   JOIN alice.source_stages ss ON ss.source_id = a.source_id AND ss.stage = 'extract'
                                              AND ss.state = 'done'
                   LEFT JOIN alice.mail_attachment_mails m ON m.mail_id = a.source_id
-                 WHERE jsonb_array_length(a.attachments) > 0
+                 WHERE jsonb_array_length(a.attachments) > 0 AND NOT s.deleted  -- AK-31: deleted mails register nothing
                    AND (m.processed_at IS NULL OR m.processed_at < ss.updated_at
                         OR EXISTS (SELECT 1 FROM alice.mail_attachments x WHERE x.mail_id = a.source_id
                                       AND x.status = 'unsupported' AND x.extension = ANY($2::text[])))
@@ -217,7 +218,7 @@ class AttachmentWorker:
     async def _mail_row(self, mail_id: str) -> dict | None:
         async with self.pool.acquire() as con:
             row = await con.fetchrow(
-                "SELECT a.source_id, a.archive_key, a.attachments, s.captured, ss.updated_at AS extract_at "
+                "SELECT a.source_id, a.archive_key, a.attachments, s.captured, s.deleted, ss.updated_at AS extract_at "
                 "FROM alice.mail_archive a JOIN alice.sources s ON s.id = a.source_id "
                 "LEFT JOIN alice.source_stages ss ON ss.source_id = a.source_id AND ss.stage = 'extract' "
                 "AND ss.state = 'done' WHERE a.source_id = $1", mail_id)
@@ -311,7 +312,7 @@ class AttachmentWorker:
             await con.execute(
                 "INSERT INTO alice.mail_attachment_mails (mail_id, processed_at) VALUES ($1, $2) "
                 "ON CONFLICT (mail_id) DO UPDATE SET processed_at = EXCLUDED.processed_at, next_try_at = NULL, "
-                "pause_reason = NULL, updated_at = NOW()",
+                "pause_reason = NULL, detached_at = NULL, updated_at = NOW()",
                 mid, mail["extract_at"] or datetime.now(timezone.utc))
         self.stats["mails"] += 1
         logger.info("Mail %s: %d attachment(s) registered, %d not processed", mid,
@@ -431,6 +432,75 @@ class AttachmentWorker:
             except Exception as exc:
                 logger.warning("Event for mail %s not stored: %s", mid, exc.__class__.__name__)
 
+    # ================================================================ deletion follows the mail (PROJ-124, AK-47–57)
+    async def follow_deletion(self) -> int:
+        """Attachments follow their mail. The archive path of an attachment is a location of its source in the
+        register, and the register deletes a source without present locations (and reactivates it with a new
+        location). So: mail deleted → remove the archive locations of its attachments (another mail or a DMS
+        location keeps the source active, AK-49/50); mail active again → set them again (AK-52). Not followed:
+        mails of a mailbox whose „only archived, not deleted“ check has not run yet (AK-57, AK-53) and mails
+        deleted because their mailbox was removed in the settings (AK-54). The archive is never touched."""
+        async with self.pool.acquire() as con:
+            rows = await con.fetch(
+                """
+                SELECT m.mail_id, ms.deleted
+                  FROM alice.mail_attachment_mails m
+                  JOIN alice.sources ms ON ms.id = m.mail_id
+                  JOIN alice.mail_archive a ON a.source_id = m.mail_id
+                 WHERE (NOT ms.deleted AND m.detached_at IS NOT NULL)
+                    OR (ms.deleted AND m.detached_at IS NULL
+                        AND EXISTS (SELECT 1 FROM alice.mail_attachments x
+                                     WHERE x.mail_id = m.mail_id AND x.status = 'registered')
+                        AND EXISTS (SELECT 1 FROM alice.mail_import_state st
+                                     WHERE st.name = 'reactivate-archived:' || a.archive_key
+                                       AND st.done_at IS NOT NULL)
+                        AND COALESCE((SELECT NOT EXISTS (SELECT 1 FROM alice.imap_mailboxes i
+                                                          WHERE i.id = mb.mailbox_id)
+                                        FROM alice.source_locations l
+                                        JOIN alice.mail_import_mailboxes mb ON mb.archive_key = l.mailbox
+                                       WHERE l.source_id = m.mail_id AND NOT l.present
+                                       ORDER BY l.gone_at DESC NULLS LAST, l.id DESC LIMIT 1), FALSE) IS NOT TRUE)
+                 ORDER BY m.mail_id LIMIT $1
+                """, LINK_FOLLOW_LIMIT)
+        done = 0
+        for r in rows:
+            try:
+                await self._follow_deletion_of(r["mail_id"], bool(r["deleted"]))
+            except RegistryUnavailable as exc:
+                raise Paused(str(exc)) from None
+            except (RegistryError, RegistryConflict) as exc:
+                logger.warning("Attachments of mail %s not adjusted to its state: %s", r["mail_id"], str(exc)[:300])
+                continue
+            done += 1
+        return done
+
+    async def _follow_deletion_of(self, mid: str, mail_deleted: bool) -> None:
+        async with self.pool.acquire() as con:
+            paths = [self.archive.path(r["path"]) for r in await con.fetch(
+                "SELECT path FROM alice.mail_attachments WHERE mail_id = $1 AND status = 'registered' "
+                "AND source_id IS NOT NULL ORDER BY position", mid)]
+            sources = {self.archive.path(r["path"]): r["source_id"] for r in await con.fetch(
+                "SELECT path, source_id FROM alice.mail_attachments WHERE mail_id = $1 AND status = 'registered' "
+                "AND source_id IS NOT NULL", mid)}
+        gone = 0
+        for path in paths:
+            sid = sources[path]
+            try:
+                if mail_deleted:
+                    res = await self.registry.remove_location(sid, {"path": path})
+                    gone += bool(res.get("deleted"))
+                else:
+                    await self.registry.add_location(sid, {"path": path})
+            except RegistryNotFound:
+                continue  # location already removed (repeat after an abort, EC-13) / source unknown
+        async with self.pool.acquire() as con:
+            await con.execute("UPDATE alice.mail_attachment_mails SET detached_at = CASE WHEN $2 THEN NOW() END, "
+                              "updated_at = NOW() WHERE mail_id = $1", mid, mail_deleted)
+        self.stats["detached" if mail_deleted else "reattached"] += 1
+        logger.info("Mail %s %s: %d attachment location(s) %s, %d source(s) deleted", mid,
+                    "deleted" if mail_deleted else "active again", len(paths),
+                    "removed" if mail_deleted else "restored", gone)
+
     async def follow_links(self) -> int:
         """Renamed attachment markdown (title change, AK-20) or moved mail markdown, and references whose
         retry is due → write the section again."""
@@ -488,7 +558,8 @@ class AttachmentWorker:
                 "SELECT a.source_id, a.archive_key, a.attachments, s.title, m.processed_at, m.links_ok, m.link_error "
                 "FROM alice.mail_archive a JOIN alice.sources s ON s.id = a.source_id "
                 "LEFT JOIN alice.mail_attachment_mails m ON m.mail_id = a.source_id "
-                "WHERE jsonb_array_length(a.attachments) > 0 ORDER BY a.source_id")
+                # AK-56: deleted mails and their attachments are no gap
+                "WHERE jsonb_array_length(a.attachments) > 0 AND NOT s.deleted ORDER BY a.source_id")
             rows = await con.fetch(
                 """
                 SELECT ma.mail_id, ma.position, ma.path, ma.size, ma.mtime_ns, ma.hash, ma.status, ma.source_id,
@@ -557,6 +628,10 @@ class AttachmentWorker:
                     if mail is None:
                         results.append({"type": "attachment_register", "source_id": mid, "repaired": False,
                                         "detail": "kein Archiv-Eintrag der Mail"})
+                        continue
+                    if mail["deleted"]:  # AK-56: attachments of deleted mails are never registered again
+                        results.append({"type": "attachment_register", "source_id": mid, "repaired": False,
+                                        "detail": "Mail ist gelöscht"})
                         continue
                     ok = await self.process_mail(mail, exts)
                     if ok:

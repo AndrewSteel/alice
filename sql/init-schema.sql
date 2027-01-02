@@ -1876,8 +1876,12 @@ CREATE TABLE IF NOT EXISTS alice.mail_attachment_mails (
     link_attempts   INTEGER      NOT NULL DEFAULT 0,
     link_retry_at   TIMESTAMPTZ,
     mail_path       TEXT,                              -- mail markdown path the links were built for
+    detached_at     TIMESTAMPTZ,                       -- archive locations of the attachments removed (mail deleted, PROJ-124)
     updated_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW()
 );
+
+-- existing installations: sql/migrations/2026-12-31_PROJ-124_detached.sql
+ALTER TABLE alice.mail_attachment_mails ADD COLUMN IF NOT EXISTS detached_at TIMESTAMPTZ;
 
 CREATE INDEX IF NOT EXISTS idx_mail_attachment_mails_links
     ON alice.mail_attachment_mails(link_retry_at) WHERE NOT links_ok;
